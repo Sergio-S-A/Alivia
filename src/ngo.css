@@ -171,6 +171,14 @@
 .ngo-stock-info { min-width: 0; flex: 1; }
 .ngo-stock-info strong { display: block; font-size: 15px; }
 .ngo-stock-info small { display: block; font-size: 12px; color: var(--muted); }
+.ngo-need-cta { width: 100%; justify-content: center; margin-top: 6px; }
+.ngo-locate-btn { justify-content: center !important; color: var(--muted); font-weight: 600; }
+@media (max-width: 760px) {
+  .ngo-task { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 12px; }
+  .ngo-task-actions { display: flex; flex-direction: column; gap: 6px; max-width: none; width: 100%; }
+  .ngo-task-actions .btn.primary { width: 100%; justify-content: center; padding: 10px 14px; }
+  .ngo-task-actions .ngo-locate-btn { align-self: flex-start; min-height: 36px; padding: 4px 0; }
+}
 @media (max-width: 480px) {
   .ngo-row-end { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
 }

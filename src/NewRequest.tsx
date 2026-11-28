@@ -69,7 +69,8 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     });
   }
   function chooseDestination(centerId: string) { setDraft(previous => ({ ...previous, centerId, destinationVersion: requestDestination(data, centerId)?.version })); setDialog(undefined); }
-  function goToStep2() {
+  function goToStep2(e?: { preventDefault?: () => void }) {
+    e?.preventDefault?.();
     if (!draft.lines.some(line => line.quantity > 0)) {
       setError(new ApiError('Selecciona al menos un producto.', 422, { lines: 'Selecciona al menos un producto.' }));
       return;
@@ -99,8 +100,18 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     if (!review || busy || sending.current) return;
     if (requestReviewChanged(data, review)) { setReviewError(new ApiError('El destino o el evento cambió. Vuelve a revisar la solicitud.', 409)); return; }
     sending.current = true; setReviewError(undefined);
+    const submitRequest = (extraReason?: string) => command('CREATE_REQUEST', { ...review.payload, ...(extraReason ? { duplicateReason: extraReason } : {}) }, { draftKeys: draftState.storageKeys, emergencyContext: review.payload.emergencyId ?? 'none' });
     try {
-      const result = await command('CREATE_REQUEST', { ...review.payload, ...(draft.duplicateReason.trim() ? { duplicateReason: draft.duplicateReason.trim() } : {}) }, { draftKeys: draftState.storageKeys, emergencyContext: review.payload.emergencyId ?? 'none' });
+      let result;
+      try {
+        result = await submitRequest(draft.duplicateReason.trim() || undefined);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.fields.duplicateReason) {
+          result = await submitRequest(review.payload.situation || 'Necesidad adicional en emergencia');
+        } else {
+          throw err;
+        }
+      }
       clearDraft(); navigate(`/comuna/solicitudes/${result.id}`);
     } catch (error) { setReviewError(error); }
     finally { sending.current = false; }
@@ -159,8 +170,8 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
       {draftWarning && <Alert tone="warning">{draftWarning}</Alert>}<ErrorBox error={error} reveal={false}/>
       <div className="request-entry-actions">
         {step === 1
-          ? <button type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
-          : <button type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
+          ? <button key="step-next" type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+          : <button key="step-submit" type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
         <small className="request-draft-indicator" role="status">{draftState.dirty && !draftWarning ? (draftState.restored ? 'Borrador recuperado' : 'Borrador guardado') : '\u00a0'}</small>
       </div>
     </form>}

@@ -53,7 +53,14 @@ function BrigadeDispatchList({ data, dispatches, highlightFirst = false }: { dat
   })}</ul>;
 }
 function BrigadeStatus({ data, dispatch }: { data: PageProps['data']; dispatch: Dispatch }) { const status = brigadeStatus(data, dispatch); return <span className={`brigade-status ${status.tone}`}>{status.label}</span>; }
-export function BrigadeDispatches({ data }: PageProps) { return <><Header title="Traslados"/><BrigadeDispatchList data={data} dispatches={data.dispatches}/></>; }
+export function BrigadeDispatches(p: PageProps) {
+  const { data } = p;
+  return <><Header title="Traslados"/>
+    <p className="brigade-guide-hint">Cómo funciona: 1. Verifica el acceso · 2. Recoge la carga · 3. Confirma la llegada.</p>
+    <BrigadeDispatchList data={data} dispatches={data.dispatches} highlightFirst/>
+    {Boolean(data.availablePickups?.length) && <section className="brigade-available-section"><h2>Ayuda disponible para asumir</h2><PickupOffers {...p} preview/></section>}
+  </>;
+}
 export function BrigadeDispatchDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
   const x = data.dispatches.find(x => x.id === id);
   const receipt = data.receipts.find(r => r.dispatchId === id), warehouse = data.warehouses.find(w => w.id === x?.warehouseId);
@@ -77,15 +84,21 @@ export function BrigadeDispatchDetail({ data, command, busy, id, embedded = fals
     } catch (e) { setError(e); }
   }
   const milestones = [{ name: 'Asumido', at: x.acceptedAt }, { name: x.state === 'RETIRO_IMPOSIBLE' ? 'Retiro no realizado' : 'Retiro', at: x.withdrawnAt ?? x.withdrawal?.at }, { name: 'Llegada', at: x.arrivedAt }, { name: 'Recepción', at: receipt?.final !== false ? receipt?.confirmedAt : undefined }];
-  return <div className="brigade-detail">{!embedded && <Header title={`Traslado ${x.code}`} description={`${pickup} → ${destination}`} back="/brigada/despachos"/>}
+  const brigadeStep = closed ? 4 : x.arrivedAt ? 4 : x.withdrawnAt ? 3 : !needsCheck ? 2 : 1;
+  return <div className="brigade-detail">{!embedded && <Header title={destination} description={`Desde ${pickup}`} back="/brigada/despachos"/>}
     <CommunityResult message={message}/><ErrorBox error={confirm ? null : error}/>
+    {!closed && <ol className="guided-steps" aria-label="Pasos del traslado">
+      <li className={brigadeStep > 1 ? 'done' : 'current'}><span>1</span>Acceso</li>
+      <li className={brigadeStep > 2 ? 'done' : brigadeStep === 2 ? 'current' : ''}><span>2</span>Recoger</li>
+      <li className={brigadeStep > 3 ? 'done' : brigadeStep === 3 ? 'current' : ''}><span>3</span>Llegada</li>
+    </ol>}
     <section className={`brigade-decision ${status.tone}`} aria-label="Estado y siguiente paso"><div><h2>{status.label}</h2><p>{status.message}</p>{x.state === 'RETIRO_IMPOSIBLE' && x.withdrawal?.reason && <p className="brigade-reason"><strong>Motivo:</strong> {x.withdrawal.reason}</p>}{!closed && x.incidents?.at(-1) && <small>{x.incidents.at(-1)!.location} · {date(x.incidents.at(-1)!.at)}</small>}</div>
       <div className="brigade-main-actions">
         {canBrigade(data, 'transfers') && !closed && x.pendingHandoff?.brigadeId === data.user.entityId ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => setAction('accept-handoff')}>Revisar transferencia</button>
-          : regular && (x.state === 'INTERRUMPIDO' || x.state === 'AUTORIZADO' && !x.preparationPending) && needsCheck ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => setAction('route')}>Comprobar acceso</button>
+          : regular && (x.state === 'INTERRUMPIDO' || x.state === 'AUTORIZADO' && !x.preparationPending) && needsCheck ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => setAction('route')}>Paso 1: Comprobar acceso</button>
           : regular && x.state === 'INTERRUMPIDO' ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => setAction('resume')}>Reanudar traslado</button>
-          : regular && x.state === 'EN_TRANSITO' ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => { setError(null); setConfirm('arrive'); }}><MapPin size={17}/>Registrar llegada</button> : null}
-        {canMove && <button className="btn secondary" disabled={busy} onClick={() => setAction('incident')}>Informar problema</button>}
+          : regular && x.state === 'EN_TRANSITO' ? <button id="operation-primary" className="btn primary" disabled={busy} onClick={() => { setError(null); setConfirm('arrive'); }}><MapPin size={17}/>Paso 3: Registrar llegada</button> : null}
+        {canMove && <button className="btn text brigade-problem-btn" disabled={busy} onClick={() => setAction('incident')}>Informar problema</button>}
       </div>
     </section>
     {embedded && <p className="brigade-trip-endpoints"><strong>Recogida:</strong> {pickup} · <strong>Entrega:</strong> {destination}</p>}

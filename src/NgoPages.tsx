@@ -97,7 +97,7 @@ export function NgoTeam(p: PageProps) {
 }
 export function NgoWarehouses(p: PageProps) {
   const [editor, setEditor] = useState<Warehouse | 'new' | null>(null), [error, setError] = useState<{ id: string; value: unknown }>();
-  const [result, setResult] = useState<{ id: string; message: string }>(), [selectedId, setSelectedId] = useState(''), [focus, setFocus] = useState(0), [mapOpen, setMapOpen] = useState(false);
+  const [result, setResult] = useState<{ id: string; message: string }>(), [selectedId, setSelectedId] = useState(''), [focus, setFocus] = useState(0), [mapOpen, setMapOpen] = useState(false), [mapViewed, setMapViewed] = useState(false);
   const warehouses = p.data.warehouses, selected = warehouses.find(w => w.id === selectedId) ?? warehouses.find(w => w.active !== false) ?? warehouses[0];
   const sites = warehouses.flatMap(w => w.position ? [{ id: w.id, name: w.name, position: w.position, active: w.active }] : []);
   function select(id: string, showMap = false) { setSelectedId(id); setFocus(n => n + 1); if (showMap && window.matchMedia('(max-width: 1050px)').matches) setMapOpen(true); }
@@ -107,7 +107,7 @@ export function NgoWarehouses(p: PageProps) {
       <div className="point-row-summary"><button type="button" className="point-select" aria-pressed={selected?.id === w.id} onClick={() => select(w.id, true)}><strong>{w.name}</strong></button><span className={`badge ${w.active === false ? 'neutral' : 'green'}`}>{w.active === false ? 'Desactivado' : 'Habilitado'}</span></div>
       {canNgo(p.data, 'inventory') && <div className="point-row-actions"><button className="btn text" disabled={p.busy} onClick={() => setEditor(structuredClone(w))}>Editar</button><button className="btn text" disabled={p.busy} onClick={async () => { setError(undefined); try { const saved = await localNgoCommand(p)('SET_WAREHOUSE_ACTIVE', { id: w.id, version: w.version ?? 1, active: w.active === false }); setResult({ id: w.id, message: saved.message }); } catch (value) { setError({ id: w.id, value }); } }}>{w.active === false ? 'Habilitar' : 'Desactivar'}</button></div>}
       <ErrorBox error={error?.id === w.id ? error.value : undefined}/><NgoResult message={result?.id === w.id ? result.message : undefined}/>
-    </article>)}</section><section className="community-points-map" aria-label="Ubicación del almacén"><div className="point-map-heading"><h2>{selected?.name}</h2><p>{selected?.geography?.reference}</p></div>{map}</section></div>}
+    </article>)}</section><details className="details community-points-map" onToggle={event => { if (event.currentTarget.open) setMapViewed(true); }}><summary>Ver mapa de almacenes</summary>{mapViewed && <><div className="point-map-heading"><h2>{selected?.name}</h2><p>{selected?.geography?.reference}</p></div>{map}</>}</details></div>}
     {mapOpen && selected && <NgoDialog title={selected.name} close={() => setMapOpen(false)} map>{map}</NgoDialog>}
     {editor && <NgoDialog title={editor === 'new' ? 'Registrar almacén' : 'Editar almacén'} busy={p.busy} close={() => setEditor(null)}><WarehouseForm {...p} warehouse={editor === 'new' ? undefined : editor} done={saved => { select(saved.id!); setResult({ id: saved.id!, message: saved.message }); setEditor(null); }} cancel={() => setEditor(null)}/></NgoDialog>}
   </>;

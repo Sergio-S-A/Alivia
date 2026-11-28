@@ -277,6 +277,79 @@
 .floating-toast > .alert { border: 0; background: transparent; flex: 1; margin: 0; padding: 8px 10px; }
 .floating-toast > .icon-btn { border: 0; background: transparent; flex-shrink: 0; }
 
+/* Shared 3-step visual progress bar for ONG deliveries and Brigade transfers. */
+.guided-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.guided-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.guided-steps > li > span {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e6eff1;
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.guided-steps > li.current {
+  border-color: var(--primary);
+  background: #e6f4f6;
+  color: var(--primary-dark);
+}
+.guided-steps > li.current > span {
+  background: var(--primary);
+  color: #fff;
+}
+.guided-steps > li.done {
+  color: #237458;
+  border-color: #b7ded0;
+  background: #eff9f5;
+}
+.guided-steps > li.done > span {
+  background: #237458;
+  color: #fff;
+}
+.brigade-guide-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.brigade-main-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.brigade-main-actions > .btn.primary {
+  width: 100%;
+  justify-content: center;
+}
+.brigade-problem-btn {
+  align-self: flex-start;
+  color: var(--muted);
+  min-height: 36px;
+  padding: 4px 0;
+}
+
 /* Mobile one-handed bottom navigation with clear active section pill. */
 .mobile-bottom-nav { display: none; }
 @media (max-width: 760px) {

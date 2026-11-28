@@ -24,10 +24,10 @@ export function App({ search }: { search: string }) {
       {intent === null && <>
         <div className="help-entry-actions">
           <button type="button" className="help-entry-action is-solid" onClick={() => navigate('/?opcion=ayudar')}>
-            <HandHeart size={30} aria-hidden="true"/><span><strong>Quiero ayudar</strong><small>Aportar o trasladar ayuda</small></span><ArrowRight size={22} aria-hidden="true"/>
+            <HandHeart size={40} aria-hidden="true"/><span><strong>Quiero ayudar</strong><small>Aportar o trasladar ayuda</small></span><ArrowRight size={24} aria-hidden="true"/>
           </button>
           <button type="button" className="help-entry-action" onClick={() => navigate(`/login?acceso=${community.code}`)}>
-            <PackageOpen size={30} aria-hidden="true"/><span><strong>Necesito ayuda</strong><small>Pedir ayuda para mi comunidad</small></span><ArrowRight size={22} aria-hidden="true"/>
+            <PackageOpen size={40} aria-hidden="true"/><span><strong>Necesito ayuda</strong><small>Pedir ayuda para mi comunidad</small></span><ArrowRight size={24} aria-hidden="true"/>
           </button>
         </div>
         <details className="help-entry-about">

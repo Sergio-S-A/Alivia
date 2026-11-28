@@ -68,7 +68,7 @@ export function OngDashboard({ data }: PageProps) {
       </div>
       <div className="ngo-task-actions">
         {next ? <Link to={to} className="btn primary">{action}</Link> : <ActionLink to={to}>{action}</ActionLink>}
-        {target && <button type="button" className="btn text" aria-label={`Ubicar ${community}, ${target.code}`} onClick={() => selectLocation(id)}>Ubicar</button>}
+        {target && <button type="button" className="btn text ngo-locate-btn" aria-label={`Ubicar ${community}, ${target.code}`} onClick={() => selectLocation(id)}>Ver ubicación</button>}
       </div>
     </article>;
   };
@@ -108,34 +108,35 @@ function NgoSetup({ needsWarehouse, inventory, secondary = false }: { needsWareh
 }
 
 export function NgoRequestsPage({ data }: PageProps) {
-  const action = canNgo(data, 'contributions') ? 'Apoyar solicitud' : 'Ver solicitud';
-  return <><Header title="Solicitudes"/><ContributionNavigation active="needs"/>
+  const action = canNgo(data, 'contributions') ? 'Apoyar esta necesidad' : 'Ver solicitud';
+  return <><Header title="Atender"/><ContributionNavigation active="needs"/>
     {data.requests.length ? <ul className="ngo-needs-list">{data.requests.map((request, index) => <li key={request.id}>
       <div className="ngo-need">
         <h2>{communeName(data, request.communeId)}</h2>
         <LineItems data={data} lines={request.balance.filter(line => line.unassigned > 0).map(line => ({ productId: line.productId, quantity: line.unassigned }))}/>
-        <small>{request.priority === 'Alta' && 'Prioridad alta · '}{request.code}</small>
+        {request.priority === 'Alta' && <small className="ngo-priority">Prioridad alta</small>}
       </div>
-      {index === 0 ? <Link className="btn primary" to={`/ong/solicitudes/${request.id}`}>{action}</Link> : <ActionLink to={`/ong/solicitudes/${request.id}`}>{action}</ActionLink>}
-    </li>)}</ul> : <Empty title="No hay necesidades sin cubrir en esta selección"/>}
+      {index === 0 ? <Link className="btn primary ngo-need-cta" to={`/ong/solicitudes/${request.id}`}>{action}</Link> : <ActionLink to={`/ong/solicitudes/${request.id}`}>{action}</ActionLink>}
+    </li>)}</ul> : <Empty title="No hay necesidades pendientes"/>}
+    <ContributionMore active="needs"/>
   </>;
 }
 function ContributionNavigation({ active }: { active: 'needs' | 'pending' | 'confirmed' | 'history' | 'recoverable' }) {
+  return <nav className="tabs contribution-nav" aria-label="Solicitudes">
+    <Link to="/ong/solicitudes" className={active === 'needs' ? 'active' : ''}>Por atender</Link>
+    <Link to="/ong/asignaciones" className={active === 'confirmed' ? 'active' : ''}>Con aporte</Link>
+  </nav>;
+}
+function ContributionMore({ active }: { active: 'needs' | 'pending' | 'confirmed' | 'history' | 'recoverable' }) {
   const secondary = ['pending', 'recoverable', 'history'].includes(active);
-  return <div className="ngo-section-nav">
-    <nav className="tabs contribution-nav" aria-label="Solicitudes">
-      <Link to="/ong/solicitudes" className={active === 'needs' ? 'active' : ''}>Necesidades</Link>
-      <Link to="/ong/asignaciones" className={active === 'confirmed' ? 'active' : ''}>Con aporte</Link>
-    </nav>
-    <details className="ngo-more-views" open={secondary}>
-      <summary>Otras vistas</summary>
-      <div className="ngo-more-links">
-        <Link to="/ong/propuestas" className={active === 'pending' ? 'active' : ''}>Recomendadas</Link>
-        <Link to="/ong/propuestas?tab=recoverable" className={active === 'recoverable' ? 'active' : ''}>Para retomar</Link>
-        <Link to="/ong/propuestas?tab=history" className={active === 'history' ? 'active' : ''}>Historial</Link>
-      </div>
-    </details>
-  </div>;
+  return <details className="ngo-more-views" open={secondary}>
+    <summary>Otras vistas</summary>
+    <div className="ngo-more-links">
+      <Link to="/ong/propuestas" className={active === 'pending' ? 'active' : ''}>Recomendadas</Link>
+      <Link to="/ong/propuestas?tab=recoverable" className={active === 'recoverable' ? 'active' : ''}>Para retomar</Link>
+      <Link to="/ong/propuestas?tab=history" className={active === 'history' ? 'active' : ''}>Historial</Link>
+    </div>
+  </details>;
 }
 export function ProposalsPage({ data }: PageProps) {
   const [tab] = useWorkspaceFilter('tab', 'pending'), rows = data.proposals.filter(p => tab === 'recoverable' ? p.state === 'EXPIRADA' : tab === 'pending' ? p.state === 'PENDIENTE' : p.state !== 'PENDIENTE');
@@ -257,12 +258,18 @@ export function OngDispatchDetail({ data, command, busy, id, embedded = false }:
   const needsReview = Boolean(x.pendingReturn || x.pendingHandoff || x.state === 'INTERRUMPIDO' || receipt?.state === 'CON_OBSERVACIONES');
   const managementCommand: PageProps['command'] = async (type, payload, options) => { const result = await command(type, payload, { ...options, feedback: 'local' }); if (!embedded) setMessage(result.message); setManaging(false); return result; };
   if (assignment && !assignment.preparedAt && !x.withdrawnAt) return <AssignmentDetail data={data} command={command} busy={busy} id={assignment.id} embedded/>;
-  return <>{!embedded && <Header title={`Entrega ${x.code}`} description={communeName(data, x.communeId)} back="/ong/despachos" action={<NgoStatus state={receiptStatus(receipt, x.state)}/>}/>}
+  const stepIndex = receipt?.final !== false && receipt ? 3 : x.arrivedAt ? 3 : x.withdrawnAt ? 2 : 1;
+  return <>{!embedded && <Header title={communeName(data, x.communeId)} back="/ong/despachos" action={<NgoStatus state={receiptStatus(receipt, x.state)}/>}/>}
     <NgoResult message={message}/>
+    <ol className="guided-steps" aria-label="Etapa de la entrega">
+      <li className={stepIndex > 1 ? 'done' : 'current'}><span>1</span>Preparado</li>
+      <li className={stepIndex > 2 ? 'done' : stepIndex === 2 ? 'current' : ''}><span>2</span>En camino</li>
+      <li className={stepIndex >= 3 ? 'current' : ''}><span>3</span>Entregado</li>
+    </ol>
 
     {assignment?.issues?.length && !x.withdrawnAt ? <ReservationActions data={data} command={command} busy={busy} assignment={assignment}/> : null}
-    <section className="ngo-contribution ngo-delivery"><div className="ngo-cargo-heading"><h2>{x.withdrawnAt ? 'Productos retirados' : 'Productos por recoger'}</h2><span>{x.code}</span></div><LineItems data={data} lines={x.lines}/>
-      <dl className="ngo-delivery-facts"><div><dt>Brigada</dt><dd>{data.brigades.find(b => b.id === x.brigadeId)?.name}</dd></div><div><dt>Retiro</dt><dd>{x.withdrawnAt ? date(x.withdrawnAt) : 'Pendiente'}</dd></div><div><dt>Llegada</dt><dd>{x.arrivedAt ? date(x.arrivedAt) : 'Pendiente'}</dd></div></dl>
+    <section className="ngo-contribution ngo-delivery"><div className="ngo-cargo-heading"><h2>{x.withdrawnAt ? 'Productos retirados' : 'Productos por recoger'}</h2></div><LineItems data={data} lines={x.lines}/>
+      <dl className="ngo-delivery-facts"><div><dt>Brigada</dt><dd>{data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Por asignar'}</dd></div><div><dt>Retiro</dt><dd>{x.withdrawnAt ? date(x.withdrawnAt) : 'Pendiente'}</dd></div><div><dt>Llegada</dt><dd>{x.arrivedAt ? date(x.arrivedAt) : 'Pendiente'}</dd></div></dl>
     </section>
     {receipt && <Panel title={receiptTitle(receipt)}><p className="ngo-receipt-date">{date(receipt.confirmedAt)}</p><Table columns={['Producto', 'Enviado', 'Conforme', 'Diferencia']}>{receipt.lines.map(l => <tr key={l.productId}><Cell label="Producto">{productName(data, l.productId)}<small>{unit(data, l.productId)}</small></Cell><Cell label="Enviado" className="numeric">{x.lines.find(s => s.productId === l.productId)?.quantity}</Cell><Cell label="Conforme" className="numeric highlight">{l.conforming}</Cell><Cell label="Diferencia">{l.missing + l.damaged + l.wrong}<small>{l.reason}</small></Cell></tr>)}</Table></Panel>}
     <button type="button" className={`btn ${needsReview ? 'primary' : 'secondary'}`} onClick={() => setManaging(true)}>{x.pendingReturn ? 'Verificar devolución' : needsReview ? 'Revisar incidencia' : 'Gestionar entrega'}</button>
