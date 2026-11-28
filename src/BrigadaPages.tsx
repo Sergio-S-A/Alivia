@@ -22,7 +22,6 @@ export function BrigadaDashboard(p: PageProps) {
       {pending.length > 0 && <section>
         <h2>Traslados del equipo</h2>
         <BrigadeDispatchList data={data} dispatches={pending} highlightFirst/>
-        <ActionLink to="/brigada/despachos">Todos los traslados</ActionLink>
       </section>}
       {Boolean(data.availablePickups?.length) && <section>
         <h2>Ayuda disponible para recoger</h2>

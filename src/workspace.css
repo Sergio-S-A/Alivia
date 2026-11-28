@@ -161,16 +161,38 @@
     margin-block-end: 12px;
   }
 
-  .page-heading.has-back .heading-title-wrap {
+  .page-heading h1 {
+    font-size: 22px;
+    line-height: 1.22;
+  }
+
+  .page-heading .heading-row-compact {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
+  }
+
+  .page-heading .heading-row-compact .heading-action {
+    margin-top: 0;
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .page-heading .heading-action > .page-refresh > span {
+    display: none;
+  }
+
+  .page-heading.has-back .heading-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
   }
 
   .page-heading.has-back .back {
     margin: 0;
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 38px;
+    min-height: 38px;
     padding: 0;
     display: inline-flex;
     align-items: center;

@@ -92,8 +92,8 @@ export function OngDashboard({ data }: PageProps) {
       }}>
         <summary>Ubicación de la solicitud seleccionada</summary>
         {mapViewed && <>{(selectedDispatch?.destination ?? request.destination)?.name !== communeName(data, request.communeId) && <h2>{communeName(data, request.communeId)}</h2>}{map}</>}
+        <Link className="btn text" to="/ong/dashboard?map=1">Mapa de todas las solicitudes</Link>
       </details>
-      <Link className="btn text" to="/ong/dashboard?map=1">Mapa de todas las solicitudes</Link>
     </aside>}{missingSelection && <aside className="ngo-home-map"><p>La selección quedó fuera de esta lista.</p><button type="button" className="btn secondary" onClick={() => setSelection({ id: '', context })}>Ver primer pendiente</button></aside>}</div>
     {mapDialog && request && <NgoDialog title={communeName(data, request.communeId)} close={() => setMapDialog(false)} map>{map}</NgoDialog>}
   </>;
@@ -274,8 +274,14 @@ export function OngDispatchDetail({ data, command, busy, id, embedded = false }:
     {!embedded && <ActionLink to={`/ong/asignaciones/${x.assignmentId}`}>Ver aporte confirmado</ActionLink>}
   </>;
 }
-function InventoryTable({ data, rows = data.stock }: { data: PageProps['data']; rows?: PageProps['data']['stock'] }) {
-  return <Table columns={['Producto', 'Disponible', 'Reservado', 'Físico utilizable', 'Detalle']}>{rows.map(stock => <tr key={stock.productId}><Cell label="Producto"><strong>{productName(data, stock.productId)}</strong><small>{unit(data, stock.productId)}</small></Cell><Cell label="Disponible" className="numeric highlight">{stock.available}</Cell><Cell label="Reservado" className="numeric">{stock.reserved}</Cell><Cell label="Físico utilizable" className="numeric">{stock.physical}</Cell><Cell label="Detalle"><ActionLink to={`/ong/inventario/productos/${stock.productId}`}>Ver producto</ActionLink></Cell></tr>)}</Table>;
+function InventoryList({ data, rows = data.stock }: { data: PageProps['data']; rows?: PageProps['data']['stock'] }) {
+  return <ul className="ngo-stock-list">{rows.map(stock => <li key={stock.productId}>
+    <div className="ngo-stock-info">
+      <strong>{productName(data, stock.productId)}</strong>
+      <small>{stock.available} disponibles · {stock.reserved} reservados · {unit(data, stock.productId)}</small>
+    </div>
+    <ActionLink to={`/ong/inventario/productos/${stock.productId}`}>Ver</ActionLink>
+  </li>)}</ul>;
 }
 export function InventoryPage(p: PageProps) {
   const { data } = p;
@@ -285,8 +291,8 @@ export function InventoryPage(p: PageProps) {
   const hasWarehouse = data.warehouses.some(w => w.active !== false);
   return <><Header title="Inventario" action={canNgo(data, 'inventory') && (hasWarehouse ? <button className="btn primary" disabled={p.busy} onClick={() => setEntry(true)}><Plus size={17}/>Registrar ingreso</button> : <Link className="btn primary" to="/ong/almacenes">Registrar almacén</Link>)}/>
     <nav className="ngo-inventory-nav"><span aria-current="page">Inventario</span><Link to="/ong/almacenes">Almacenes</Link></nav><NgoResult message={message}/>
-    {data.workspace.summary.lots > 0 && <dl className="ngo-stock-summary"><div><dt>Productos disponibles</dt><dd>{data.stock.filter(stock => stock.available > 0).length}</dd></div><div><dt>Con reservas</dt><dd>{data.stock.filter(stock => stock.reserved > 0).length}</dd></div><div><dt>Lotes registrados</dt><dd>{data.workspace.summary.lots}</dd></div></dl>}
-    <Panel>{current.length ? <InventoryTable data={data} rows={current}/> : <p className="empty-inline">{data.workspace.summary.lots ? 'No hay existencias disponibles.' : 'Aún no hay existencias registradas.'}</p>}{empty.length > 0 && data.workspace.summary.lots > 0 && <details className="dashboard-stock"><summary>Productos sin existencias · {empty.length}</summary><InventoryTable data={data} rows={empty}/></details>}</Panel>
+    {current.length ? <InventoryList data={data} rows={current}/> : <p className="empty-inline">{data.workspace.summary.lots ? 'Sin existencias disponibles.' : 'Sin existencias registradas.'}</p>}
+    {empty.length > 0 && data.workspace.summary.lots > 0 && <details className="dashboard-stock"><summary>Sin existencias ({empty.length})</summary><InventoryList data={data} rows={empty}/></details>}
     {entry && <NgoDialog title="Registrar ingreso" busy={p.busy} close={() => setEntry(false)}><StockEntry {...p} embedded cancel={() => setEntry(false)} saved={text => { setMessage(text); setEntry(false); }}/></NgoDialog>}
   </>;
 }

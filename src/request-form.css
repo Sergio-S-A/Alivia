@@ -105,6 +105,7 @@
 }
 @media (max-width: 760px) {
   .page-heading:has(+.request-entry) .page-refresh { display: none; }
+  .request-entry-actions { position: static; background: transparent; padding: 8px 0 0; }
   .request-entry-actions > .primary { width: 100%; justify-content: center; }
   .request-entry-actions > small { flex-basis: 100%; margin: 0; }
 }
