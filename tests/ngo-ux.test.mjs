@@ -106,6 +106,9 @@ test('Inicio renderiza una reserva autorizada inutilizable aunque no queden sali
     const { OngDashboard } = await vite.ssrLoadModule('/src/OngPages.tsx');
     const html = renderToStaticMarkup(createElement(OngDashboard, { data }));
     assert.match(html, /Productos por revisar/); assert.match(html, /Revisar productos/);
+    assert.ok(html.indexOf('Revisar productos') < html.indexOf('Ubicación de la solicitud seleccionada'));
+    assert.doesNotMatch(html, /aria-label="Ubicación de entrega"|class="location-picker"/);
+    assert.match(html, /href="\/ong\/dashboard\?map=1(?:&amp;emergency=all)?"/);
     assert.ok(html.includes(`/ong/asignaciones/${data.assignments[0].id}`));
     assert.doesNotMatch(html, /No hay solicitudes ni salidas pendientes/);
     assert.deepEqual(f.store.read(), before);

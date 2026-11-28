@@ -1,7 +1,7 @@
 /* Shared navigation, operation tracking and result states. */
 .app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 .main-content{flex:1;min-height:0}
-.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:#f8fcfdf5;backdrop-filter:blur(8px);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
+.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:var(--surface);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
 .operation-result{display:flex;align-items:flex-start;gap:12px;border:1px solid #a9d5c7;background:#edf8f3;border-radius:10px;padding:16px;margin-bottom:20px;color:#205b49;scroll-margin-top:80px}
 .operation-result>div{flex:1;min-width:0}.operation-result p{margin:3px 0 5px}.operation-result small{color:#376c5b}.operation-result .icon-btn{border:0;flex-shrink:0}
 .page-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:160px;color:var(--muted)}
@@ -15,7 +15,7 @@
 .error-feedback{position:relative;inset:auto;width:auto;max-width:none;z-index:1;margin-bottom:16px}.error-feedback .alert{margin:0;padding-right:50px}
 @media(max-width:1100px){.attention-grid{grid-template-columns:1fr}.attention-item+.attention-item{border-left:0;border-top:1px solid var(--border)}.attention-item{padding:16px 20px}}
 @media(max-width:760px){
-  .mobile-bar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1000;height:64px;padding:8px 18px;border-bottom:1px solid var(--border);background:#f8fcfdf5;backdrop-filter:blur(8px)}
+  .mobile-bar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1000;height:64px;padding:8px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
   .mobile-bar>.alivia-logo{width:112px;height:38px;color:var(--primary)}.mobile-menu{display:inline-flex;position:static;box-shadow:none;min-height:44px;padding:8px 12px}
   .main-content{padding:20px 16px 24px}
   .operation-next{padding:14px;flex-wrap:wrap}.operation-next h2{font-size:19px}.operation-next>div{width:100%}.operation-next .badge{max-width:100%}.operation-result{padding:14px;gap:9px}.operation-result>svg{display:none}
@@ -39,7 +39,7 @@
 .access-links{display:flex;flex-direction:column;gap:12px;margin-top:20px;font-size:14px;color:var(--primary-dark)}
 
 .heading-action{display:flex;align-items:center;justify-content:flex-end;gap:12px}.heading-action .page-refresh{flex:0 0 auto;min-width:44px;min-height:44px;padding:8px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
-.sidebar-environment{margin:0 8px 20px;font-size:11px}.sidebar-brand>.alivia-logo{color:#fff;width:155px;max-width:100%;height:auto}.profile>div:last-child{min-width:0}.profile strong{overflow-wrap:anywhere}
+.sidebar-environment{margin:0 8px 20px;font-size:11px}.sidebar-brand>.alivia-logo{color:var(--primary-dark);width:155px;max-width:100%;height:auto}.profile>div:last-child{min-width:0}.profile strong{overflow-wrap:anywhere}
 @media(max-width:760px){.heading-action>.btn:not(.page-refresh){flex:1 1 100%;justify-content:center}.heading-action>.page-refresh{min-height:36px;padding:6px 0}.heading-row{gap:12px}.operation-result p{margin:0}}
 
 .ngo-cargo>.line-items{padding:16px 22px 0;margin:0}.ngo-cargo>.line-items li{gap:12px;font-size:15px}.ngo-cargo>.line-items strong{font-size:22px;line-height:1.35}.ngo-cargo>.line-items small{margin-top:3px}@media(max-width:760px){.ngo-cargo>.line-items{padding:16px 18px 0}}
@@ -55,7 +55,7 @@
 @media(min-width:761px) and (max-width:1180px){.mobile-bar{margin-left:225px;padding-inline:24px}}
 @media(max-width:760px){.mobile-bar{margin-left:0;height:auto;min-height:72px;padding:8px 12px;gap:8px}.mobile-bar>.alivia-logo{display:block;width:70px;height:34px}.mobile-bar>.mobile-menu{display:inline-flex;width:44px;min-width:44px;padding:8px;justify-content:center}.session-account{display:block;font-size:12px;line-height:1.4}.session-account>span{display:block;font-size:11px}.session-entity{font-size:11px}.session-identity{gap:5px}.session-environment{font-size:10px;padding:3px 5px}}
 
-.sidebar-session-mobile{display:none}@media(max-width:760px){.sidebar-session-mobile{display:block;margin:0 4px 20px}.sidebar-session-mobile .session-account>span,.sidebar-session-mobile .session-entity{color:#bad8df}.sidebar-session-mobile .session-account strong{color:#fff}}
+.sidebar-session-mobile{display:none}@media(max-width:760px){.sidebar-session-mobile{display:block;margin:0 4px 20px}.sidebar-session-mobile .session-account>span,.sidebar-session-mobile .session-entity{color:var(--muted)}.sidebar-session-mobile .session-account strong{color:var(--text)}}
 
 /* Shared context stays visible; filtering remains optional. */
 .emergency-context{margin:0 0 20px;padding:0;border:0;background:transparent}
@@ -125,4 +125,288 @@
   background: #f0f7f8;
   color: #183540;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .mobile-bar {
+    min-height: 50px;
+    padding: 5px 12px;
+  }
+
+  .mobile-bar > .alivia-logo {
+    width: 64px;
+    height: 30px;
+  }
+
+  .mobile-bar .session-account > span {
+    display: none;
+  }
+
+  .mobile-bar .session-account strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-bar > .mobile-menu {
+    width: auto;
+    min-width: 40px;
+    min-height: 40px;
+    flex: 0 0 auto;
+    gap: 5px;
+    padding: 6px 10px;
+    font-size: .8125rem;
+  }
+
+  .page-heading {
+    margin-block-end: 12px;
+  }
+
+  .page-heading h1 {
+    font-size: 22px;
+    line-height: 1.22;
+  }
+
+  .page-heading .heading-row-compact {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .page-heading .heading-row-compact .heading-action {
+    margin-top: 0;
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .page-heading .heading-action > .page-refresh > span {
+    display: none;
+  }
+
+  .page-heading.has-back .heading-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .page-heading.has-back .back {
+    margin: 0;
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .page-heading.has-back .back > span {
+    display: none;
+  }
+
+  .page-heading.has-back .page-refresh {
+    display: none;
+  }
+
+  .main-content {
+    padding: 12px 16px 24px;
+  }
+
+  .heading-action > .page-refresh {
+    min-height: 40px;
+  }
+}
+
+/* Emergency context stays visible as one line; the selector opens on demand. */
+.heading-emergency { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.heading-emergency > summary { display: list-item; min-height: 44px; padding: 11px 0; cursor: pointer; overflow-wrap: anywhere; }
+.heading-emergency > summary strong { color: var(--primary-dark); font-weight: 600; }
+.heading-emergency[open] > .operational-emergency-filter { margin-top: 0; }
+.heading-filters > .heading-emergency { margin-top: 0; }
+
+/* Smooth route transitions without blanking the viewport. */
+.route-switching { opacity: .62; pointer-events: none; transition: opacity .15s; }
+
+/* Clear "Where am I?" identity in the top bar: bold entity + subtle role pill. */
+.session-role-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e6f4f6;
+  color: var(--primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.session-entity-name {
+  color: var(--deep);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating top notifications: NEVER push or shift screen content. */
+.operation-result,
+.continuity-notice,
+.floating-toast,
+.main-content > .error-feedback {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  z-index: 1600;
+  box-shadow: 0 8px 24px #0f2c3629;
+}
+.floating-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #edf8f3;
+  border: 1px solid #96ccb9;
+  border-radius: 10px;
+  padding: 4px 8px 4px 4px;
+}
+.floating-toast > .alert { border: 0; background: transparent; flex: 1; margin: 0; padding: 8px 10px; }
+.floating-toast > .icon-btn { border: 0; background: transparent; flex-shrink: 0; }
+
+/* Shared 3-step visual progress bar for ONG deliveries and Brigade transfers. */
+.guided-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.guided-steps > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.guided-steps > li > span {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e6eff1;
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.guided-steps > li.current {
+  border-color: var(--primary);
+  background: #e6f4f6;
+  color: var(--primary-dark);
+}
+.guided-steps > li.current > span {
+  background: var(--primary);
+  color: #fff;
+}
+.guided-steps > li.done {
+  color: #237458;
+  border-color: #b7ded0;
+  background: #eff9f5;
+}
+.guided-steps > li.done > span {
+  background: #237458;
+  color: #fff;
+}
+.brigade-guide-hint {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.brigade-main-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.brigade-main-actions > .btn.primary {
+  width: 100%;
+  justify-content: center;
+}
+.brigade-problem-btn {
+  align-self: flex-start;
+  color: var(--muted);
+  min-height: 36px;
+  padding: 4px 0;
+}
+
+/* Mobile one-handed bottom navigation with clear active section pill. */
+.mobile-bottom-nav { display: none; }
+@media (max-width: 760px) {
+  .mobile-bar .session-account { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+  .mobile-bar .session-account > span.session-role-pill { display: inline-block; }
+  .mobile-bottom-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 1000;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  }
+  .mobile-bottom-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 50px;
+    padding: 4px 4px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 10px;
+    text-align: center;
+  }
+  .mobile-bottom-item.active {
+    color: var(--primary-dark);
+    background: #e6f4f6;
+    font-weight: 700;
+  }
+  .mobile-bottom-icon { position: relative; display: inline-flex; }
+  .mobile-bottom-icon > b {
+    position: absolute;
+    top: -4px;
+    right: -10px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .app-shell:has(.mobile-bottom-nav) .main-content {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .app-shell:has(.mobile-bottom-nav) .ngo-operation-actions,
+  .app-shell:has(.mobile-bottom-nav) .request-entry-actions,
+  .app-shell:has(.mobile-bottom-nav) form > .form-actions {
+    bottom: calc(56px + env(safe-area-inset-bottom));
+  }
 }

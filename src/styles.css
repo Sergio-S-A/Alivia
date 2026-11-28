@@ -188,42 +188,40 @@ details:not([open])>:not(summary){display:none}
 .brand-light{color:#fff}.brand-light>span{color:#bfeaf0}
 .login-home{display:inline-flex;margin:14px 0;color:var(--primary-dark);font-size:13px;font-weight:500}
 .alivia-logo{overflow:hidden}
-/* Shared operational theme, drawn from the public Alivía landing. */
-.app-shell { background: linear-gradient(145deg, #f4fafb, #edf5f7); }
+/* Operational screens share the same light surface and action hierarchy. */
+.app-shell { background: #f8fbfb; }
 .sidebar {
-  background: radial-gradient(ellipse at 0 0, #0a526655, transparent 65%), #0f2c36;
-  border-right-color: #1d424e;
+  background: var(--surface);
+  border-right-color: var(--border);
 }
-.sidebar .brand { color: #f4fafb; }
-.sidebar .brand>span, .sidebar .workspace-label { color: #9dc7d2; }
-.sidebar .entity-card strong, .sidebar .profile strong { color: #f4fafb; }
-.sidebar .entity-card span, .sidebar .profile small { color: #a5c7d0; }
-.sidebar .entity-symbol { color: #bfeaf0; background: #143e4b; border-color: #285562; }
-.sidebar .nav-item { color: #c2dce3; border-radius: 9px; }
-.sidebar .nav-item:hover { color: #fff; background: #143b48; }
+.sidebar .brand, .sidebar .entity-card strong, .sidebar .profile strong { color: var(--text); }
+.sidebar .brand>span, .sidebar .workspace-label,
+.sidebar .entity-card span, .sidebar .profile small { color: var(--muted); }
+.sidebar .entity-symbol, .sidebar .avatar {
+  color: var(--primary-dark); background: #e7f4f5; border-color: var(--border);
+}
+.sidebar .nav-item { color: var(--text); border-radius: 8px; }
+.sidebar .nav-item:hover, .sidebar .logout:hover { background: #edf6f7; color: var(--primary-dark); }
 .sidebar .nav-item.active {
-  color: #fff; background: #155367; border-color: #286b7e;
-  box-shadow: inset 3px 0 0 #55c6d7;
+  color: var(--primary-dark); background: #e6f2f4; border-color: transparent;
+  box-shadow: inset 3px 0 0 var(--primary);
 }
-.sidebar .nav-item.active svg { color: var(--tint); }
-.sidebar .nav-item b { background: #bfeaf0; color: #0a5266; }
-.sidebar .sidebar-demo { background: #143641; border-color: #28505d; border-radius: 10px; }
-.sidebar .demo-pill, .sidebar .refresh-link { color: #bfeaf0; }
-.sidebar .avatar { color: #0a5266; background: #bfeaf0; }
-.sidebar .logout { color: #a9cdd6; }
-.sidebar .logout:hover { color: #fff; background: #143b48; }
-.sidebar .mobile-close { color: #bfeaf0; background: #143e4b; }
+.sidebar .nav-item.active svg { color: var(--primary-dark); }
+.sidebar .nav-item b { background: #cfe7ea; color: var(--primary-dark); }
+.sidebar .sidebar-demo { background: #edf6f7; border-color: var(--border); }
+.sidebar .demo-pill, .sidebar .refresh-link, .sidebar .logout { color: var(--primary-dark); }
+.sidebar .mobile-close { color: var(--primary-dark); background: #edf6f7; }
 .app-shell .page-heading h1 {
-  font-size: clamp(26px, 2.3vw, 36px); font-weight: 650;
-  letter-spacing: -.045em; line-height: 1.18;
+  font-size: clamp(24px, 2.3vw, 32px);
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.2;
 }
-.app-shell .eyebrow { color: var(--primary); font-weight: 600; letter-spacing: .09em; }
-.app-shell .panel { border-radius: 13px; box-shadow: 0 4px 18px #0f2c3604; }
-.app-shell .panel-heading {
-  background: linear-gradient(110deg, #f8fcfd, #fff 70%); border-bottom-color: #e2edf0;
-}
-.app-shell .panel-heading h2 { font-weight: 600; letter-spacing: -.025em; }
-.app-shell .kpi { border-radius: 13px; border-top-color: #74c2d0; box-shadow: 0 4px 18px #0f2c3604; }
+.app-shell .eyebrow { color: var(--primary-dark); font-weight: 600; letter-spacing: .05em; }
+.app-shell .panel { border-radius: 8px; box-shadow: none; }
+.app-shell .panel-heading { background: transparent; border-bottom-color: var(--border); }
+.app-shell .panel-heading h2 { font-weight: 650; letter-spacing: -.02em; }
+.app-shell .kpi { border-radius: 8px; border-top-color: var(--border); box-shadow: none; }
 .app-shell .kpi strong { letter-spacing: -.045em; font-weight: 650; }
 .app-shell .kpi-icon:not(.red):not(.amber):not(.green) { background: #e4f3f6; color: #087f9c; }
 .app-shell .kpi-label { color: #405f6d; font-weight: 500; }
@@ -237,8 +235,8 @@ details:not([open])>:not(summary){display:none}
 .app-shell .page-footer { color: #607c87; border-top-color: #dce9ed; }
 .app-shell .btn, .login-page .btn { border-radius: 8px; }
 .app-shell .btn.primary, .login-page .btn.primary {
-  background: linear-gradient(135deg, #087f9c, #0a667e); border-color: #087f9c;
-  color: #fff; box-shadow: 0 2px 5px #087f9c16;
+  background: #0b6a80; border-color: #0b6a80;
+  color: #fff; box-shadow: none;
 }
 .app-shell .btn.primary:hover:not(:disabled), .login-page .btn.primary:hover:not(:disabled) {
   background: #0a5266; border-color: #0a5266;

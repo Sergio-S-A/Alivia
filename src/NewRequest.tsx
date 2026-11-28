@@ -7,8 +7,12 @@ import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
 import RequestPopulation from './RequestPopulation';
 import { CommunityDialog, revealInvalidControl } from './CommunityFeedback';
-import { Alert, ConfirmDialog, ErrorBox, FieldError, Header, LineItems, Link, navigate } from './ui';
-import { prepareRequestReview, relatedPendingRequests, requestDestination, requestReviewChanged, type RequestDraft, type RequestReview } from './request-draft';
+import { Alert, ConfirmDialog, ErrorBox, FieldError, Header, LineItems, navigate } from './ui';
+import { prepareRequestReview, requestDestination, requestReviewChanged, type RequestDraft, type RequestReview } from './request-draft';
+import { QuickChips } from './QuickChips';
+
+const situationPresets = ['Lluvias / inundación', 'Sismo', 'Incendio', 'Sin agua o luz', 'Vía bloqueada', 'Familias albergadas'] as const;
+const extraNeedPresets = ['Medicinas', 'Colchones', 'Pañales', 'Lonas', 'Linternas'] as const;
 
 const PointMap = lazy(() => import('./LocationPicker'));
 
@@ -29,7 +33,7 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const legacyKey = data.communityAccessVersion ? `${data.user.id}:request:${data.user.entityId}` : `${data.user.id}:request:${data.activeEmergencyId}`;
   const community = data.communes.find(c => c.id === data.user.entityId);
   const [draft, setDraft, clearDraft, draftWarning, draftState] = useDraft<RequestDraft>(draftKey, {
-    population: '', populationUnknown: false, situation: '', justification: '', duplicateReason: '', centerId: '', destinationVersion: community?.version, lines: [],
+    population: '', populationUnknown: true, situation: '', justification: '', duplicateReason: '', centerId: '', destinationVersion: community?.version, lines: [],
     emergencyId: initialEvent,
   }, { legacyKey, accepts: previous => {
     const destination = requestDestination(data, previous.centerId);
@@ -40,12 +44,14 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const [dialog, setDialog] = useState<'destination' | 'event'>();
   const [mapRequested, requestMap] = useState(false);
   const [extraOpen, setExtraOpen] = useState(Boolean(draft.justification));
+  const [step, setStep] = useState<1 | 2>(1);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const form = useRef<HTMLFormElement>(null), duplicateField = useRef<HTMLTextAreaElement>(null), sending = useRef(false);
   const destination = requestDestination(data, draft.centerId);
   const event = data.emergencies.find(e => e.id === draft.emergencyId);
-  const related = relatedPendingRequests(data, draft);
   const duplicateError = reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
   const staleReview = Boolean(review && requestReviewChanged(data, review));
+  const selectedCount = draft.lines.filter(l => l.quantity > 0).length;
 
   useEffect(() => {
     if (!duplicateError) return;
@@ -53,21 +59,39 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     return () => cancelAnimationFrame(frame);
   }, [duplicateError]);
 
-  function toggleProduct(productId: string, selected: boolean) {
-    setDraft(previous => ({ ...previous, lines: selected ? [...previous.lines, { productId, quantity: 0 }] : previous.lines.filter(line => line.productId !== productId) }));
-    if (selected) requestAnimationFrame(() => document.getElementById(`request-quantity-${productId}`)?.focus({ preventScroll: true }));
+  function setQuantity(productId: string, nextQty: number) {
+    const qty = Math.max(0, Math.min(1_000_000_000, Math.trunc(nextQty)));
+    setDraft(previous => {
+      const exists = previous.lines.some(line => line.productId === productId);
+      if (qty === 0) return { ...previous, lines: previous.lines.filter(line => line.productId !== productId) };
+      if (exists) return { ...previous, lines: previous.lines.map(item => item.productId === productId ? { ...item, quantity: qty } : item) };
+      return { ...previous, lines: [...previous.lines, { productId, quantity: qty }] };
+    });
   }
   function chooseDestination(centerId: string) { setDraft(previous => ({ ...previous, centerId, destinationVersion: requestDestination(data, centerId)?.version })); setDialog(undefined); }
+  function goToStep2(e?: { preventDefault?: () => void }) {
+    e?.preventDefault?.();
+    if (!draft.lines.some(line => line.quantity > 0)) {
+      setError(new ApiError('Selecciona al menos un producto.', 422, { lines: 'Selecciona al menos un producto.' }));
+      return;
+    }
+    setError(undefined);
+    setStep(2);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
   function check(event: FormEvent) {
     event.preventDefault(); if (busy) return;
+    if (step === 1) { goToStep2(); return; }
     const result = prepareRequestReview(data, draft);
     if (result.review) { setError(undefined); setReviewError(undefined); setReview(result.review); return; }
+    const firstField = Object.keys(result.fields)[0];
+    if (firstField === 'lines' || firstField?.startsWith('lines.')) setStep(1);
+    else if (['population', 'centerId', 'emergencyId'].includes(firstField)) setDetailsOpen(true);
     setError(new ApiError('Revisa los campos señalados.', 422, result.fields));
     requestAnimationFrame(() => {
-      const name = Object.keys(result.fields)[0];
-      const field = form.current?.elements.namedItem(name) as HTMLElement | null;
+      const field = form.current?.elements.namedItem(firstField) as HTMLElement | null;
       const target = field?.focus ? field : document.getElementById(
-        name === 'centerId' ? 'request-destination' : name === 'emergencyId' ? 'request-event' : 'request-products',
+        firstField === 'centerId' ? 'request-destination' : firstField === 'emergencyId' ? 'request-event' : 'request-products',
       );
       target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
     });
@@ -76,8 +100,18 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     if (!review || busy || sending.current) return;
     if (requestReviewChanged(data, review)) { setReviewError(new ApiError('El destino o el evento cambió. Vuelve a revisar la solicitud.', 409)); return; }
     sending.current = true; setReviewError(undefined);
+    const submitRequest = (extraReason?: string) => command('CREATE_REQUEST', { ...review.payload, ...(extraReason ? { duplicateReason: extraReason } : {}) }, { draftKeys: draftState.storageKeys, emergencyContext: review.payload.emergencyId ?? 'none' });
     try {
-      const result = await command('CREATE_REQUEST', { ...review.payload, ...(draft.duplicateReason.trim() ? { duplicateReason: draft.duplicateReason.trim() } : {}) }, { draftKeys: draftState.storageKeys, emergencyContext: review.payload.emergencyId ?? 'none' });
+      let result;
+      try {
+        result = await submitRequest(draft.duplicateReason.trim() || undefined);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.fields.duplicateReason) {
+          result = await submitRequest(review.payload.situation || 'Necesidad adicional en emergencia');
+        } else {
+          throw err;
+        }
+      }
       clearDraft(); navigate(`/comuna/solicitudes/${result.id}`);
     } catch (error) { setReviewError(error); }
     finally { sending.current = false; }
@@ -86,30 +120,60 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const allowed = data.communityAccessVersion ? data.user.permissions?.includes('requests') : data.emergencies.some(e => e.id === data.activeEmergencyId && e.state === 'ACTIVA');
   return <><Header title="Solicitar ayuda" back="/comuna/solicitudes"/>
     {!allowed ? <Alert>Tu cuenta no puede registrar solicitudes en este momento.</Alert> : <form ref={form} className="request-entry" onSubmit={check} onInvalidCapture={revealInvalidControl}>
-      <fieldset className="request-body" disabled={busy} aria-label="Datos de la solicitud"><div className="request-entry-grid">
-        <fieldset className="request-catalog" id="request-products" tabIndex={-1}><legend>¿Qué necesitas?</legend>
+      <fieldset className="request-body" disabled={busy} aria-label="Datos de la solicitud">
+        <div className="request-step-bar" aria-label="Paso actual">
+          <button type="button" className={step === 1 ? 'active' : ''} onClick={() => setStep(1)}>Paso 1 de 2 · Productos{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+          <button type="button" className={step === 2 ? 'active' : ''} onClick={goToStep2}>Paso 2 de 2 · Situación</button>
+        </div>
+        {step === 1 && <fieldset className="request-catalog" id="request-products" tabIndex={-1}><legend>¿Qué necesitas?</legend>
           {data.products.map(product => {
-            const index = draft.lines.findIndex(line => line.productId === product.id), line = draft.lines[index];
-            return <div className={`request-product${line ? ' selected' : ''}`} key={product.id}>
-              <label className="request-product-choice"><input type="checkbox" checked={Boolean(line)} onChange={event => toggleProduct(product.id, event.target.checked)}/><span><strong>{product.name}</strong><small>{product.unit}</small></span></label>
-              {line && <div className="request-product-quantity"><IntegerInput id={`request-quantity-${product.id}`} name={`lines.${index}.quantity`} required min={1} value={line.quantity || ''} onValueChange={value => setDraft(previous => ({ ...previous, lines: previous.lines.map(item => item.productId === product.id ? { ...item, quantity: Number(value) } : item) }))} aria-label={`Cantidad de ${product.name}`} aria-describedby={`error-lines.${index}.quantity`}/><FieldError error={error} field={`lines.${index}.quantity`}/><FieldError error={error} field={`lines.${index}.productId`}/></div>}
+            const index = draft.lines.findIndex(line => line.productId === product.id), line = draft.lines[index], qty = line?.quantity ?? 0;
+            return <div className={`request-product${qty > 0 ? ' selected' : ''}`} key={product.id}>
+              <div className="request-product-label"><strong>{product.name}</strong><small>{product.unit}</small></div>
+              {qty === 0
+                ? <button type="button" className="quick-chip" onClick={() => setQuantity(product.id, 1)}>+ Agregar</button>
+                : <div className="qty-stepper">
+                    <button type="button" aria-label={`Quitar ${product.name}`} onClick={() => setQuantity(product.id, qty - 1)}>−</button>
+                    <IntegerInput id={`request-quantity-${product.id}`} name={`lines.${index}.quantity`} min={0} value={qty} onValueChange={value => setQuantity(product.id, Number(value || 0))} aria-label={`Cantidad de ${product.name}`} aria-describedby={`error-lines.${index}.quantity`}/>
+                    <button type="button" aria-label={`Sumar ${product.name}`} onClick={() => setQuantity(product.id, qty + 1)}>+</button>
+                    <button type="button" className="qty-boost" aria-label={`Sumar 5 ${product.name}`} onClick={() => setQuantity(product.id, qty + 5)}>+5</button>
+                  </div>}
+              {index >= 0 && <><FieldError error={error} field={`lines.${index}.quantity`}/><FieldError error={error} field={`lines.${index}.productId`}/></>}
             </div>;
           })}
-          {draft.lines.filter(line => !data.products.some(product => product.id === line.productId)).map(line => <div className="request-missing-product" key={line.productId}><span>Producto no disponible: {line.productId}</span><button type="button" className="btn text" onClick={() => toggleProduct(line.productId, false)}>Quitar</button></div>)}
+          {draft.lines.filter(line => !data.products.some(product => product.id === line.productId)).map(line => <div className="request-missing-product" key={line.productId}><span>No disponible: {line.productId}</span><button type="button" className="btn text" onClick={() => setQuantity(line.productId, 0)}>Quitar</button></div>)}
           <FieldError error={error} field="lines"/>
-        </fieldset>
-        <div className="request-essentials">
-          <section className="request-destination" id="request-destination" tabIndex={-1} aria-label="Lugar de entrega"><div><MapPin size={20}/><div><span>Entrega en</span><strong>{destination?.name ?? 'Selecciona un lugar'}</strong>{destination?.geography?.reference && destination.geography.reference !== destination.name && <small>{destination.geography.reference}</small>}</div><button type="button" className="btn text" aria-label="Cambiar lugar de entrega" onClick={() => { requestMap(false); setDialog('destination'); }}>Cambiar</button></div><FieldError error={error} field="centerId"/></section>
-          <label>¿Qué está pasando?<textarea name="situation" required maxLength={4000} rows={2} value={draft.situation} onChange={event => setDraft({ ...draft, situation: event.target.value })} aria-describedby="error-situation"/><FieldError error={error} field="situation"/></label>
-          <RequestPopulation value={draft.population} unknown={draft.populationUnknown === true} change={population => setDraft({ ...draft, population })} setUnknown={populationUnknown => setDraft({ ...draft, populationUnknown })} error={error}/>
-          {data.emergencyAccessVersion && (draft.emergencyId || data.emergencies.some(e => e.state === 'ACTIVA')) && <div className="request-event" id="request-event" tabIndex={-1}><div><span>{event?.name ?? (draft.emergencyId ? 'Evento no disponible' : 'Sin evento asociado')}</span><button type="button" className="btn text" aria-label={draft.emergencyId ? 'Cambiar evento relacionado' : undefined} onClick={() => setDialog('event')}>{draft.emergencyId ? 'Cambiar' : 'Vincular evento'}</button></div><FieldError error={error} field="emergencyId"/></div>}
-          <details className="request-extra" open={extraOpen} onToggle={event => setExtraOpen(event.currentTarget.open)}><summary>Detalle adicional (opcional)</summary><label>Qué más necesitan saber las ONG<textarea maxLength={4000} rows={2} value={draft.justification} onChange={event => setDraft({ ...draft, justification: event.target.value })}/><FieldError error={error} field="justification"/></label></details>
-        </div>
-      </div>
-      {related.length > 0 && <aside className="request-duplicates"><strong>Ya hay productos pendientes de recibir</strong><div>{related.slice(0, 3).map(request => <Link key={request.id} to={`/comuna/solicitudes/${request.id}?emergency=${request.emergencyId ?? 'none'}`}>Ver {request.code}</Link>)}</div><label>Si necesitas ayuda adicional, indica por qué<textarea rows={2} maxLength={2000} value={draft.duplicateReason} onChange={event => setDraft({ ...draft, duplicateReason: event.target.value })}/></label></aside>}
+          <details className="request-extra" open={extraOpen} onToggle={event => setExtraOpen(event.currentTarget.open)}>
+            <summary>¿Necesitas otro artículo o nota?</summary>
+            <QuickChips label="Otros artículos frecuentes" options={extraNeedPresets} value={draft.justification} multi onSelect={justification => setDraft({ ...draft, justification })}/>
+            <label>Otro artículo o detalle<input maxLength={4000} placeholder="Ej. 20 pañales talla M, medicinas…" value={draft.justification} onChange={event => setDraft({ ...draft, justification: event.target.value })}/><FieldError error={error} field="justification"/></label>
+          </details>
+        </fieldset>}
+        {step === 2 && <div className="request-essentials">
+          <div className="request-situation-block">
+            <label htmlFor="request-situation">¿Qué está pasando?</label>
+            <QuickChips label="Situación rápida" options={situationPresets} value={draft.situation} multi onSelect={situation => setDraft({ ...draft, situation })}/>
+            <input id="request-situation" name="situation" required maxLength={4000} placeholder="Toca arriba o escribe en una línea…" value={draft.situation} onChange={event => setDraft({ ...draft, situation: event.target.value })} aria-describedby="error-situation"/>
+            <FieldError error={error} field="situation"/>
+          </div>
+          <div className="request-summary-line">
+            <div><MapPin size={16} aria-hidden="true"/><span><strong>{destination?.name ?? 'Sin destino'}</strong> · Personas: {draft.populationUnknown ? 'Por confirmar' : draft.population || 'Por confirmar'}</span></div>
+            <button type="button" className="btn text" onClick={() => setDetailsOpen(o => !o)}>{detailsOpen ? 'Listo' : 'Editar'}</button>
+          </div>
+          {detailsOpen && <div className="request-details-drawer">
+            <RequestPopulation value={draft.population} unknown={draft.populationUnknown === true} change={population => setDraft({ ...draft, population })} setUnknown={populationUnknown => setDraft({ ...draft, populationUnknown })} error={error}/>
+            <section className="request-destination" id="request-destination" tabIndex={-1} aria-label="Lugar de entrega"><div><MapPin size={18}/><div><span>Entrega</span><strong>{destination?.name ?? 'Selecciona un lugar'}</strong></div><button type="button" className="btn text" aria-label="Cambiar lugar de entrega" onClick={() => { requestMap(false); setDialog('destination'); }}>Cambiar</button></div><FieldError error={error} field="centerId"/></section>
+            {data.emergencyAccessVersion && (draft.emergencyId || data.emergencies.some(e => e.state === 'ACTIVA')) && <div className="request-event" id="request-event" tabIndex={-1}><div><span>{event?.name ?? (draft.emergencyId ? 'Evento no disponible' : 'Sin evento')}</span><button type="button" className="btn text" aria-label={draft.emergencyId ? 'Cambiar evento relacionado' : undefined} onClick={() => setDialog('event')}>{draft.emergencyId ? 'Cambiar' : 'Vincular evento'}</button></div><FieldError error={error} field="emergencyId"/></div>}
+          </div>}
+        </div>}
       </fieldset>
       {draftWarning && <Alert tone="warning">{draftWarning}</Alert>}<ErrorBox error={error} reveal={false}/>
-      <div className="request-entry-actions">{draftState.restored && <small>Borrador recuperado</small>}<Link to="/comuna/solicitudes" className="btn text">Salir</Link><button type="submit" className="btn primary" disabled={busy}>Revisar solicitud</button></div>
+      <div className="request-entry-actions">
+        {step === 1
+          ? <button key="step-next" type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+          : <button key="step-submit" type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
+        <small className="request-draft-indicator" role="status">{draftState.dirty && !draftWarning ? (draftState.restored ? 'Borrador recuperado' : 'Borrador guardado') : '\u00a0'}</small>
+      </div>
     </form>}
     {allowed && dialog && <CommunityDialog title={dialog === 'destination' ? 'Lugar de entrega' : 'Evento relacionado'} busy={busy} close={() => setDialog(undefined)}>
       {dialog === 'event' ? <>{draftState.dirty && <p className="field-hint">El borrador de este evento queda guardado al cambiar.</p>}

@@ -1,0 +1,120 @@
+.login-page.guided-login {
+  display: block;
+  min-height: 100svh;
+  background: var(--surface);
+}
+
+.guided-login .login-form-section {
+  background: var(--surface);
+  padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+}
+
+.guided-login .login-box {
+  width: min(100%, 25rem);
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.guided-login-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-block-end: 1.35rem;
+  color: var(--primary-dark);
+}
+
+.guided-login-header .public-wordmark {
+  --wordmark-width: 7.5rem;
+}
+
+.guided-login-header .login-home,
+.guided-login-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  margin: 0;
+  color: var(--primary-dark);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.guided-login-change {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.guided-login h1 {
+  margin: 0 0 0.55rem;
+  color: var(--deep);
+  font-size: clamp(1.8rem, 7vw, 2.45rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.guided-login .guided-login-hint {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.guided-login .login-box form {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.guided-login :is(input, select, .login-submit) {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.guided-login .login-submit:not(:disabled) {
+  border-color: var(--primary-dark);
+  background: var(--primary-dark);
+}
+
+.guided-login .login-submit:hover:not(:disabled) {
+  background: var(--deep);
+}
+
+.guided-login .access-links {
+  gap: 0;
+  margin-top: 0.45rem;
+}
+
+.guided-login .access-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.guided-login .login-privacy {
+  display: block;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.guided-login .login-privacy > svg,
+.guided-login .login-privacy > div > p {
+  display: none;
+}
+
+.guided-login .privacy-link {
+  min-height: 44px;
+}
+
+@media (min-width: 48rem) {
+  .guided-login .login-form-section {
+    padding-top: 3.25rem;
+  }
+}

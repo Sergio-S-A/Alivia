@@ -48,12 +48,18 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
     <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={dispatch.id} embedded/></Suspense>
     <details className="details operation-background"><summary>Solicitud y seguimiento</summary><OperationSummary data={data} requestId={requestId} dispatch={dispatch}/></details>
   </>;
-  if (data.user.role === 'COM' && kind === 'solicitudes' && request) return <>
-    <Header title={`Solicitud ${request.code}`} description={communeName(data, request.communeId)} back={back} action={<div className="request-header-actions"><Badge state={request.state}/><RequestCorrection {...p} request={request}/></div>}/>
-    <RequestOverview data={data} request={request} dispatch={active} deliveryTo={active ? `/comuna/recepciones/${active.id}` : undefined}/>
-    {deliveries.length > 0 && <section className="request-deliveries community-deliveries"><h2>Entregas · {deliveries.length}</h2>{deliveries.map(item => <Link className="community-delivery-link" key={item.id} to={`/comuna/recepciones/${item.id}`}><div><strong>{item.code} · {data.ngos.find(ngo => ngo.id === item.ngoId)?.name}</strong><small>{item.destination?.name}</small></div><Badge state={data.receipts.find(receipt => receipt.dispatchId === item.id)?.state ?? item.state}/></Link>)}</section>}
-    <details className="details operation-background request-background" onToggle={event => { if (event.currentTarget.open) setBackgroundViewed(true); }}><summary>Motivo e historial de la solicitud</summary>{backgroundViewed && <Suspense fallback={<p role="status">Cargando datos…</p>}><Request {...p} id={requestId} embedded concise/></Suspense>}{Boolean(request.revisions?.length) && <ul>{request.revisions!.map(revision => <li key={revision.version}>Versión {revision.version}: {revision.reason}</li>)}</ul>}</details>
-  </>;
+  if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
+    const arrivedPending = deliveries.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
+    const canConfirmInline = Boolean(arrivedPending && (!data.communityAccessVersion || data.user.communityRole === 'REPRESENTATIVE'));
+    return <>
+      <Header title={`Solicitud ${request.code}`} back={back}/>
+      {canConfirmInline && arrivedPending
+        ? <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={arrivedPending.id} embedded/></Suspense>
+        : <RequestOverview data={data} request={request} dispatch={active} deliveryTo={active ? `/comuna/recepciones/${active.id}` : undefined}/>}
+      {deliveries.length > 1 && !canConfirmInline && <section className="request-deliveries community-deliveries"><h2>Entregas ({deliveries.length})</h2>{deliveries.map(item => <Link className="community-delivery-link" key={item.id} to={`/comuna/recepciones/${item.id}`}><div><strong>{item.code} · {data.ngos.find(ngo => ngo.id === item.ngoId)?.name}</strong><small>{item.destination?.name}</small></div><Badge state={data.receipts.find(receipt => receipt.dispatchId === item.id)?.state ?? item.state}/></Link>)}</section>}
+      <details className="details operation-background request-background" onToggle={event => { if (event.currentTarget.open) setBackgroundViewed(true); }}><summary>Más detalles</summary>{backgroundViewed && <><Suspense fallback={<p role="status">Cargando datos…</p>}><Request {...p} id={requestId} embedded concise/></Suspense><RequestCorrection {...p} request={request}/></>}{Boolean(request.revisions?.length) && <ul>{request.revisions!.map(revision => <li key={revision.version}>Versión {revision.version}: {revision.reason}</li>)}</ul>}</details>
+    </>;
+  }
   if (data.user.role === 'ONG' && request) {
     const state = receiptStatus(data.receipts.find(r => r.dispatchId === dispatch?.id), dispatch?.preparationPending ? 'RESERVADA' : dispatch && !dispatch.withdrawnAt && !dispatch.acceptedAt ? 'PREPARADA' : dispatch?.state ?? (assignment?.state === 'RESERVADA' && assignment.preparedAt ? 'PREPARADA' : assignment?.state) ?? proposal?.state ?? request.state);
     const emergency = data.emergencies.find(e => e.id === request.emergencyId);

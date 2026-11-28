@@ -8,6 +8,7 @@ import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
 import { ApiError } from './api';
 import { receiptInputErrors, receiptNeedsCount, receiptPayloadLines, reviewPriorReceiptCounts, type ReceiptDraft } from './receipt-input';
+import { QuickChips } from './QuickChips';
 
 function remainingReceiptLines(dispatch: Dispatch, receipt?: Receipt) {
   return dispatch.lines.map(l => {
@@ -50,9 +51,8 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
     observation: '', final: true, manualCount: true,
   });
   const draft = reviewPriorReceiptCounts(savedDraft, expected);
-  const [evidence, setEvidence] = useState<Evidence | undefined>(), [error, setError] = useState<unknown>(null), [review, setReview] = useState(false), [checked, setChecked] = useState(false), [reviewError, setReviewError] = useState<unknown>(), [differences, setDifferences] = useState<string[]>([]);
+  const [evidence, setEvidence] = useState<Evidence | undefined>(), [error, setError] = useState<unknown>(null), [review, setReview] = useState(false), [reviewError, setReviewError] = useState<unknown>(), [differences, setDifferences] = useState<string[]>([]);
   const change = (i: number, key: 'conforming' | 'damaged' | 'wrong' | 'missing' | 'reason', value: string | number) => {
-    setChecked(false);
     setDraft({ ...draft, lines: draft.lines.map((line, index) => index === i ? { ...line, [key]: value } : line) });
   };
   async function upload(file?: File) {
@@ -64,15 +64,15 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
     try { await p.command('RECEIVE', { id: p.dispatch.id, lines: receiptPayloadLines(draft.lines), final: draft.final, version: originalReceipt?.version ?? 0, observation: draft.observation, ...(evidence ? { evidence } : {}) }, { draftKeys: draftState.storageKeys }); clearDraft(); setReview(false); }
     catch (error) { setReviewError(error); }
   }
-  return <>{stale && <Alert tone="warning">Otra persona actualizó el conteo. Tu borrador sigue intacto. <button type="button" className="btn secondary" onClick={p.restart}>Revisar el nuevo saldo</button></Alert>}<ErrorBox error={error}/>{warning && <Alert tone="warning">{warning}</Alert>}<form onInvalidCapture={revealInvalidControl} onSubmit={e => {
+  return <>{stale && <Alert tone="warning">Otra persona actualizó el conteo. Tu borrador sigue intacto. <button type="button" className="btn secondary" onClick={p.restart}>Revisar el nuevo saldo</button></Alert>}<ErrorBox error={error}/>{warning && <Alert tone="warning">{warning}</Alert>}<form className="community-receipt-form" onInvalidCapture={revealInvalidControl} onSubmit={e => {
     e.preventDefault();
     const fields = receiptInputErrors(draft.lines, expected, draft.final);
     if (Object.keys(fields).length) { setError(new ApiError('Revisa el conteo de la entrega.', 422, fields)); return; }
     setError(null); setReviewError(undefined); setReview(true);
   }}>
-    <Panel title="Conteo de la entrega">
-      {draftState.restored && <p className="field-hint">Borrador recuperado. Revisa las cantidades antes de confirmar.</p>}
-      <label>Tipo de registro<select value={draft.final ? 'final' : 'partial'} onChange={e => { setChecked(false); setDraft({ ...draft, final: e.target.value === 'final' }); }}><option value="final">Completar el conteo de esta entrega</option><option value="partial">Registrar una parte; continuará la recepción</option></select></label>
+    <Panel title="Registrar recepción">
+      {draftState.dirty && !warning && <p className="field-hint" role="status">{draftState.restored ? 'Borrador recuperado.' : 'Borrador guardado.'}</p>}
+      <label>Tipo de conteo<select value={draft.final ? 'final' : 'partial'} onChange={e => { setDraft({ ...draft, final: e.target.value === 'final' }); }}><option value="final">Conteo final</option><option value="partial">Conteo parcial</option></select></label>
       {draft.lines.map((l, i) => {
         const pending = expected.find(line => line.productId === l.productId)?.quantity;
         const countRequired = pending !== undefined && receiptNeedsCount(l, pending, draft.final);
@@ -80,29 +80,30 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
         const hasDifferences = l.damaged + l.wrong + l.missing > 0;
         const fieldIssue = error instanceof ApiError && Object.keys(error.fields).some(key => key.startsWith(`lines.${i}.`) && key !== `lines.${i}.conforming`);
         return <div className="receipt-product" role="group" tabIndex={-1} aria-label={productName(p.data, l.productId)} key={l.productId}><strong>{productName(p.data, l.productId)} · {pending ?? 0} {unit(p.data, l.productId)} por contar</strong>
-          {pending !== 0 && <label className="receipt-conforming">Recibido conforme
-            <IntegerInput aria-label={`Conformes: ${productName(p.data, l.productId)}`} aria-describedby={[
-              `error-lines.${i}.conforming`, priorCount !== undefined ? `prior-receipt-count-${i}` : '',
-            ].filter(Boolean).join(' ')} max={pending} required={countRequired} value={l.conforming}
-              onValueChange={value => change(i, 'conforming', value === '' ? '' : Number(value))}/>
-            {priorCount !== undefined && <small id={`prior-receipt-count-${i}`}>Borrador anterior: {priorCount}. Comprueba y escribe la cantidad.</small>}
-            <FieldError error={error} field={`lines.${i}.conforming`}/>
-          </label>}
+          {pending !== 0 && <div className="receipt-count-row">
+            <label className="receipt-conforming">Recibido conforme
+              <IntegerInput aria-label={`Conformes: ${productName(p.data, l.productId)}`} aria-describedby={[
+                `error-lines.${i}.conforming`, priorCount !== undefined ? `prior-receipt-count-${i}` : '',
+              ].filter(Boolean).join(' ')} max={pending} required={countRequired} value={l.conforming}
+                onValueChange={value => change(i, 'conforming', value === '' ? '' : Number(value))}/>
+              {priorCount !== undefined && <small id={`prior-receipt-count-${i}`}>Borrador anterior: {priorCount}.</small>}
+              <FieldError error={error} field={`lines.${i}.conforming`}/>
+            </label>
+            {pending && pending > 0 && <button type="button" className={`quick-chip${l.conforming === pending ? ' active' : ''}`} onClick={() => change(i, 'conforming', pending)}>Conté los {pending}</button>}
+          </div>}
           <details className="receipt-differences" open={hasDifferences || fieldIssue || differences.includes(l.productId)} onToggle={event => { const open = event.currentTarget.open; setDifferences(current => open ? current.includes(l.productId) ? current : [...current, l.productId] : current.filter(id => id !== l.productId)); }}><summary>{hasDifferences ? 'Diferencias registradas' : 'Registrar diferencias'}</summary>
-            <div className="receipt-fields">{(['damaged', 'wrong', 'missing'] as const).map((key, index) => <label key={key}>{['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}<IntegerInput aria-label={`${['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}: ${productName(p.data, l.productId)}`} max={key === 'missing' && !draft.final ? 0 : pending} validationMessage={key === 'missing' && !draft.final ? 'Los faltantes definitivos se registran al finalizar la recepción.' : undefined} value={l[key]} onValueChange={value => change(i, key, Number(value))}/><FieldError error={error} field={`lines.${i}.${key}`}/></label>)}</div>
-            {hasDifferences && <label>Motivo de la diferencia<textarea required maxLength={2000} value={l.reason} onChange={e => change(i, 'reason', e.target.value)}/><FieldError error={error} field={`lines.${i}.reason`}/></label>}
+            <div className="receipt-fields">{(['damaged', 'wrong', 'missing'] as const).map((key, index) => <label key={key}>{['Dañados', 'Equivocados', 'Faltantes'][index]}<IntegerInput aria-label={`${['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}: ${productName(p.data, l.productId)}`} max={key === 'missing' && !draft.final ? 0 : pending} validationMessage={key === 'missing' && !draft.final ? 'Los faltantes definitivos se registran al finalizar la recepción.' : undefined} value={l[key]} onValueChange={value => change(i, key, Number(value))}/><FieldError error={error} field={`lines.${i}.${key}`}/></label>)}</div>
+            {hasDifferences && <><QuickChips label="Motivos de diferencia" options={['Llegó dañado', 'Faltaron unidades', 'Producto equivocado']} value={l.reason} onSelect={reason => change(i, 'reason', reason)}/><label>Motivo<input required maxLength={2000} value={l.reason} onChange={e => change(i, 'reason', e.target.value)}/><FieldError error={error} field={`lines.${i}.reason`}/></label></>}
           </details>
         </div>;
       })}
       <FieldError error={error} field="lines"/>
-      <details className="details receipt-attachments"><summary>Observación o evidencia (opcional)</summary><label>Observación<textarea maxLength={4000} value={draft.observation} onChange={e => setDraft({ ...draft, observation: e.target.value })}/></label>
-      <label>Evidencia opcional (imagen o PDF, hasta 1 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => void upload(e.target.files?.[0])}/></label></details>
-      <label className="checkbox-line"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>Verifiqué físicamente las cantidades que voy a registrar.</label>
-      <button id="operation-primary" className="btn primary" disabled={!checked || p.busy || stale}>Revisar recepción</button>
+      <details className="details receipt-attachments"><summary>Observación o foto (opcional)</summary><label>Observación<textarea maxLength={4000} value={draft.observation} onChange={e => setDraft({ ...draft, observation: e.target.value })}/></label>
+      <label>Foto o PDF (máx. 1 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => void upload(e.target.files?.[0])}/></label></details>
+      <button id="operation-primary" className="btn primary" disabled={p.busy || stale}>Confirmar recepción</button>
     </Panel>
-  </form>{review && <ConfirmDialog title={draft.final ? 'Finalizar recepción' : 'Registrar entrega parcial'} label="Confirmar cantidades" busy={p.busy} onClose={() => { setReview(false); if (reviewError) setError(reviewError); }} onConfirm={save} resultFocus="local" confirmDisabled={stale}>
+  </form>{review && <ConfirmDialog title={draft.final ? 'Finalizar recepción' : 'Guardar conteo parcial'} label="Confirmar" busy={p.busy} onClose={() => { setReview(false); if (reviewError) setError(reviewError); }} onConfirm={save} resultFocus="local" confirmDisabled={stale}>
     <ErrorBox error={reviewError}/>{draft.lines.map(l => <p key={l.productId}><strong>{productName(p.data, l.productId)}</strong>{!draft.final && l.conforming === '' && !l.damaged && !l.wrong
-      ? ' · Sin conteo en este registro.' : ` · ${l.conforming || 0} conformes, ${l.damaged} dañados, ${l.wrong} equivocados, ${l.missing} faltantes.`}</p>)}
-    <p>{draft.final ? 'Se cerrará el conteo de esta recepción.' : 'El traslado seguirá pendiente de completar la recepción.'}</p>
+      ? ' · Sin conteo.' : ` · ${l.conforming || 0} conformes${l.damaged + l.wrong + l.missing > 0 ? `, ${l.damaged + l.wrong + l.missing} con diferencia` : ''}.`}</p>)}
   </ConfirmDialog>}</>;
 }

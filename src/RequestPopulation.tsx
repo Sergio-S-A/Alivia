@@ -2,11 +2,19 @@ import './request-population.css';
 import { useId } from 'react';
 import IntegerInput from './IntegerInput';
 import { FieldError } from './ui';
+import { QuickChips } from './QuickChips';
+
+const presets = ['Por confirmar', '10', '25', '50', '100'] as const;
 
 export default function RequestPopulation({ value, unknown, change, setUnknown, error }: { value: string; unknown: boolean; change: (value: string) => void; setUnknown: (value: boolean) => void; error: unknown }) {
   const id = useId();
-  return <fieldset className="request-population"><legend>Personas afectadas</legend><div>
-    <IntegerInput id={id} name="population" required={!unknown} disabled={unknown} min={1} value={unknown ? '' : value} onValueChange={change} placeholder={unknown ? 'Por confirmar' : 'Número aproximado'} aria-label="Personas afectadas, estimación" aria-describedby="error-population"/>
-    <label className="check"><input type="checkbox" checked={unknown} onChange={event => { setUnknown(event.target.checked); if (!event.target.checked) requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: true })); }}/>Por confirmar</label>
-  </div><FieldError error={error} field="population"/></fieldset>;
+  const active = unknown ? 'Por confirmar' : presets.includes(value as typeof presets[number]) ? value : '';
+  return <fieldset className="request-population"><legend>Personas afectadas</legend>
+    <QuickChips label="Personas afectadas aproximadas" options={presets} value={active} onSelect={picked => {
+      if (!picked || picked === 'Por confirmar') { setUnknown(true); return; }
+      setUnknown(false); change(picked);
+    }}/>
+    {!unknown && <IntegerInput id={id} name="population" required min={1} value={value} onValueChange={change} placeholder="Otro número aproximado" aria-label="Personas afectadas, estimación" aria-describedby="error-population"/>}
+    <FieldError error={error} field="population"/>
+  </fieldset>;
 }

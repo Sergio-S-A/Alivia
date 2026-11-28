@@ -1,14 +1,16 @@
 import './community.css';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Plus, Copy, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
-import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys, navigate, prefixes } from './ui';
+import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys, navigate, prefixes, WorkspaceRefreshContext } from './ui';
 import { post } from './api';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
+import { emergencyContextLabel } from './emergency-context';
+import { RequestList } from './ComunaPages';
 
 const BrigadeAdmissionPage = lazy(() => import('./BrigadePages').then(m => ({ default: m.BrigadeAdmissionPage })));
 const PointMap = lazy(() => import('./LocationPicker'));
@@ -63,34 +65,72 @@ function CommunityAdmissionPage(p: PageProps) {
   </>;
 }
 export function CommunityProfile(p: PageProps) {
+  const workspace = useContext(WorkspaceRefreshContext);
   const commune = p.data.communes.find(c => c.id === p.data.user.entityId);
   const [editing, setEditing] = useState<Commune | null>(null), [message, setMessage] = useState('');
   const editButton = useRef<HTMLButtonElement>(null), editorRegion = useRef<HTMLElement>(null);
+  const profileDetails = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!editing) return;
     const frame = requestAnimationFrame(() => { const field = editorRegion.current?.querySelector<HTMLElement>('input,select,textarea'); field?.focus({ preventScroll: true }); field?.scrollIntoView({ block: 'nearest' }); });
     return () => cancelAnimationFrame(frame);
   }, [editing]);
-  function cancelEdit() { setEditing(null); requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true })); }
+  function cancelEdit() {
+    setEditing(null);
+    requestAnimationFrame(() => {
+      if (profileDetails.current) profileDetails.current.open = true;
+      editButton.current?.focus({ preventScroll: true });
+    });
+  }
 
   if (!commune) return <Empty title="Comunidad no disponible"/>;
   const area = commune.administrativeArea;
   const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
   const pendingReceipts = p.data.workspace.summary.pendingReceipts;
-  const pendingRequests = p.data.workspace.summary.requests - p.data.workspace.summary.fulfilled;
+  const totalRequests = p.data.workspace.summary.requests;
   const nextReceipt = p.data.dispatches.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !p.data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
   const receiptTarget = pendingReceipts === 1 && nextReceipt ? `/comuna/recepciones/${nextReceipt.id}` : '/comuna/recepciones?receiptSection=pending';
-  const receiptAction = `${representative(p) ? 'Verificar' : 'Consultar'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
+  const receiptAction = `${representative(p) ? 'Confirmar' : 'Ver'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
   const invited = p.data.communityAccessVersion && p.data.admissions?.some(a => a.state === 'INVITED');
+  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 4);
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
-  return <><Header title="Mi comunidad" action={!editing && (create || canEdit) && <div className="community-home-actions">{canEdit && <button ref={editButton} className="btn secondary" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}{create && <Link to="/comuna/solicitudes/nueva" className="btn primary"><Plus size={17}/>Solicitar ayuda</Link>}</div>}/><CommunitySelector {...p}/>
-    {!editing && Boolean(pendingReceipts || pendingRequests || invited) && <nav className="community-home-notices" aria-label="Pendientes de la comunidad">
-      {pendingReceipts > 0 && <Link to={receiptTarget} className="community-home-notice receipt"><PackageCheck size={20}/><span><strong>{pendingReceipts} {pendingReceipts === 1 ? 'entrega por confirmar' : 'entregas por confirmar'}</strong><small>{receiptAction}</small></span><ChevronRight size={18}/></Link>}
-      {pendingRequests > 0 && <Link to="/comuna/solicitudes" className="community-home-notice"><ClipboardList size={20}/><span><strong>{pendingRequests} {pendingRequests === 1 ? 'solicitud pendiente' : 'solicitudes pendientes'}</strong><small>Ver solicitudes</small></span><ChevronRight size={18}/></Link>}
-      {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20}/><span><strong>Invitación a otra comunidad</strong><small>Completar registro</small></span><ChevronRight size={18}/></Link>}
+  return <>
+    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
+      <Header title="Mi comunidad"/>
+    </WorkspaceRefreshContext.Provider>
+    {!editing && <nav className="community-home-notices" aria-label="Tareas de la comunidad">
+      {create && <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
+        <Plus size={20} aria-hidden="true"/><span><strong>Solicitar ayuda</strong></span><ChevronRight size={18} aria-hidden="true"/>
+      </Link>}
+      {pendingReceipts > 0 && <Link to={receiptTarget} className="community-home-notice receipt">
+        <PackageCheck size={20} aria-hidden="true"/><span><strong>{receiptAction}</strong><small>{pendingReceipts} por confirmar</small></span><ChevronRight size={18} aria-hidden="true"/>
+      </Link>}
+      {!activeRequests.length && <Link to="/comuna/solicitudes" className={create ? "community-home-notice" : "community-home-notice primary-task"}>
+        <ClipboardList size={20} aria-hidden="true"/><span><strong>Solicitudes</strong>{totalRequests > 0 && <small>{totalRequests} registradas</small>}</span><ChevronRight size={18} aria-hidden="true"/>
+      </Link>}
+      {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
     </nav>}
+    {!editing && activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
+      <div className="community-home-requests-heading">
+        <h2 id="community-home-requests-title">Solicitudes en curso</h2>
+        <Link to="/comuna/solicitudes">Ver todas ({totalRequests})</Link>
+      </div>
+      <RequestList data={p.data} rows={activeRequests}/>
+    </section>}
+    <CommunitySelector {...p}/>
+    {workspace?.emergencyFilter && <details className="details community-context-filter">
+      <summary>Emergencia: {emergencyContextLabel(p.data)}</summary>
+      {workspace.emergencyFilter}
+    </details>}
     {editing ? <section ref={editorRegion} className="community-edit" aria-label="Editar comunidad"><CommunityForm initial={editing} draftKey={`${p.data.user.id}:community-profile:${editing.id}:${editing.version}`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} submit={async body => { if (editing.id !== p.data.user.entityId) throw new Error('La comunidad de trabajo cambió. Vuelve a abrir la edición; tu borrador se conserva.'); const result = await p.command('UPDATE_COMMUNITY', body, { feedback: 'local' }); setEditing(null); setMessage(result.message); return result; }}/></section>
-      : <section className="community-overview"><div className="community-profile-layout"><div className="community-profile-data"><h2>{commune.name}</h2>{area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}<dl className="community-data"><div><dt>Localidad o sector</dt><dd>{commune.locality || commune.zone || 'Sin registrar'}</dd></div><div><dt>Población estimada</dt><dd>{commune.population ?? 'Sin estimar'}</dd></div></dl></div><DeclaredPoint place={commune} map={p.data.map} inline/></div><CommunityResult message={message}/></section>}
+      : <details className="details community-profile-details" ref={profileDetails}>
+        <summary>Datos de la comunidad</summary>
+        {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
+        <dl className="community-data"><div><dt>Localidad o sector</dt><dd>{commune.locality || commune.zone || 'Sin registrar'}</dd></div><div><dt>Población estimada</dt><dd>{commune.population ?? 'Sin estimar'}</dd></div></dl>
+        <DeclaredPoint place={commune} map={p.data.map}/>
+        {canEdit && <button ref={editButton} className="btn text community-edit-link" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
+      </details>}
+    <CommunityResult message={message}/>
   </>;
 }
 
@@ -106,6 +146,7 @@ export function CentersPage(p: PageProps) {
   const [focusVersion, setFocusVersion] = useState(0);
   const [result, setResult] = useState<{ id: string; message: string; created?: boolean }>();
   const [failure, setFailure] = useState<{ id: string; error: unknown }>();
+  const [mapViewed, setMapViewed] = useState(false);
   const selected = centers.find(c => c.id === selectedId) ?? centers.find(c => c.active) ?? centers[0];
   const rows = [...centers];
   if (result?.created) rows.sort((a, b) => Number(b.id === result.id) - Number(a.id === result.id));
@@ -121,7 +162,10 @@ export function CentersPage(p: PageProps) {
       {can(p, 'centers') && <div className="point-row-actions"><button className="btn text" disabled={p.busy} aria-label={`Editar ${center.name}`} onClick={() => { setSelectedId(center.id); setResult(undefined); setEditor(structuredClone(center)); }}>Editar</button><button className="btn text" disabled={p.busy} aria-label={`${center.active ? 'Desactivar' : 'Habilitar'} ${center.name}`} onClick={() => void toggle(center)}>{center.active ? 'Desactivar' : 'Habilitar'}</button></div>}
       <ErrorBox error={failure?.id === center.id ? failure.error : null}/><CommunityResult message={result?.id === center.id ? result.message : undefined}/>
     </article>)}</section>
-    {(selected || commune) && <section className="community-points-map" aria-label="Ubicación de los puntos de ayuda"><div className="point-map-heading"><h2>{selected?.name ?? commune?.name}</h2><p>{selected?.geography.reference ?? commune?.geography?.reference}</p></div><Suspense fallback={<p role="status">Cargando mapa…</p>}><PointMap caption={<><strong>{selected?.name ?? commune?.name}</strong><span>{selected ? `${p.data.centerFunctions?.includes(selected.function) ? selected.function : 'Función sin clasificar'} · ${selected.active ? 'Habilitado' : 'Desactivado'}` : 'Ubicación de la comunidad'}</span></>} point={selected?.position ?? null} focusKey={`${selected?.id ?? commune?.id}:${focusVersion}`} selectedSiteId={selected?.id} onSiteSelect={select} sites={centers} context={commune ? { name: commune.name, position: commune.position } : undefined} administrativeArea={selected?.administrativeArea ?? commune?.administrativeArea} map={p.data.map}/></Suspense><details className="coordinate-details"><summary>Coordenadas</summary><small>{(selected?.position ?? commune?.position)?.join(', ')}</small></details></section>}</div>
+    {(selected || commune) && <details className="details community-points-map" onToggle={event => { if (event.currentTarget.open) setMapViewed(true); }}>
+      <summary>Ver mapa de ubicación</summary>
+      {mapViewed && <><div className="point-map-heading"><h2>{selected?.name ?? commune?.name}</h2><p>{selected?.geography.reference ?? commune?.geography?.reference}</p></div><Suspense fallback={<p role="status">Cargando mapa…</p>}><PointMap caption={<><strong>{selected?.name ?? commune?.name}</strong><span>{selected ? `${p.data.centerFunctions?.includes(selected.function) ? selected.function : 'Función sin clasificar'} · ${selected.active ? 'Habilitado' : 'Desactivado'}` : 'Ubicación de la comunidad'}</span></>} point={selected?.position ?? null} focusKey={`${selected?.id ?? commune?.id}:${focusVersion}`} selectedSiteId={selected?.id} onSiteSelect={select} sites={centers} context={commune ? { name: commune.name, position: commune.position } : undefined} administrativeArea={selected?.administrativeArea ?? commune?.administrativeArea} map={p.data.map}/></Suspense><details className="coordinate-details"><summary>Coordenadas</summary><small>{(selected?.position ?? commune?.position)?.join(', ')}</small></details></>}
+    </details>}</div>
     {editor && <CommunityDialog busy={p.busy} title={editor === 'new' ? 'Registrar punto' : 'Editar punto'} close={() => setEditor(null)}><CenterForm {...p} center={editor === 'new' ? undefined : editor} cancel={() => setEditor(null)} done={saved => { select(saved.id!); setResult({ id: saved.id!, message: 'Punto de ayuda guardado.', created: editor === 'new' }); setEditor(null); }}/></CommunityDialog>}
   </>;
 }
