@@ -31,54 +31,91 @@ export function preparePublicDemo(directory) {
   writeFileSync(join(staging, 'state.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 });
   const store = openStore(staging, { allowCreate: false });
   try {
-    const admin = store.enroll(d => activateAdministrator(d, { token, name: 'Administración de demostración', password: temporaryPassword })).user.id;
+    const admin = store.enroll(d => activateAdministrator(d, { token, name: 'Coordinación General', password: temporaryPassword })).user.id;
     const run = (userId, type, payload) => store.update(d => execute(d, d.users.find(user => user.id === userId), type, payload));
     const person = (username, accessType, name, invitationToken) => store.enroll(d => registerIdentity(d, { username, accessType, name, password: temporaryPassword, ...(invitationToken ? { invitationToken } : {}) })).user.id;
     const area = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
-    const community = (username, name, title, position) => {
+    const community = (username, name, title, position, reference, population) => {
       const owner = person(username, 'COM', name);
-      const admission = run(owner, 'SUBMIT_COMMUNITY', { name: title, zone: 'Castilla', population: 40, administrativeArea: area, position, reference: 'Punto sintético para demostración en Castilla, Piura.', locationConfirmed: true });
+      const admission = run(owner, 'SUBMIT_COMMUNITY', { name: title, zone: 'Castilla', population, administrativeArea: area, position, reference, locationConfirmed: true });
       return { owner, id: run(admin, 'REVIEW_ADMISSION', { id: admission.id, approve: true }).id };
     };
-    const primary = community('jose.ramos', 'José Ramos · demo', 'Comunidad Centro · demo', [-5.201467209999976, -80.62278888999998]);
-    community('maria.torres', 'María Torres · demo', 'Comunidad Norte · demo', [-5.19, -80.62]);
-    community('elena.vega', 'Elena Vega · demo', 'Comunidad Sur · demo', [-5.21, -80.62]);
-    person('lucia.rojas', 'COM', 'Lucía Rojas · demo', run(primary.owner, 'INVITE_MEMBER', { username: 'lucia.rojas', permissions: ['requests'] }).invitationToken);
-    const ngo = (username, name, title, position, contact) => {
+    const primary = community('jose.ramos', 'José Ramos', 'Sector El Arenal', [-5.201467209999976, -80.62278888999998], 'Local comunal Sector El Arenal, Castilla, Piura.', 140);
+    const second = community('maria.torres', 'María Torres', 'Barrio Santa Rosa', [-5.1912, -80.6195], 'Plaza principal Barrio Santa Rosa, Castilla, Piura.', 95);
+    const third = community('elena.vega', 'Elena Vega', 'A.H. Campo Verde', [-5.2088, -80.6174], 'Losa deportiva A.H. Campo Verde, Castilla, Piura.', 110);
+    person('lucia.rojas', 'COM', 'Lucía Rojas', run(primary.owner, 'INVITE_MEMBER', { username: 'lucia.rojas', permissions: ['requests'] }).invitationToken);
+    const futureExpiry = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+    const ngo = (username, name, title, warehouseName, position, reference, contact, stockItems) => {
       const owner = person(username, 'ONG', name);
       const admission = run(owner, 'SUBMIT_NGO', { name: title, zone: 'Piura', contact });
       run(admin, 'REVIEW_NGO', { id: admission.id, approve: true });
-      const warehouse = run(owner, 'SAVE_WAREHOUSE', { name: `Almacén ${title}`, position, reference: 'Almacén sintético de demostración.', locationConfirmed: true }).id;
-      run(owner, 'ADD_STOCK', { warehouseId: warehouse, productId: 'frazada', quantity: 100 });
+      const warehouse = run(owner, 'SAVE_WAREHOUSE', { name: warehouseName, position, reference, locationConfirmed: true }).id;
+      for (const [productId, quantity] of stockItems) {
+        const needsExpiry = ['agua', 'kit-alimentario', 'higiene'].includes(productId);
+        run(owner, 'ADD_STOCK', { warehouseId: warehouse, productId, quantity, ...(needsExpiry ? { expiry: futureExpiry } : {}) });
+      }
       return owner;
     };
-    const primaryNgo = ngo('pablo.rivas', 'Pablo Rivas · demo', 'Ayuda Solidaria · demo', [-5.19, -80.63], '999000001');
-    ngo('rosa.medina', 'Rosa Medina · demo', 'Red Comunitaria · demo', [-5.195, -80.625], '999000002');
-    person('nina.soto', 'ONG', 'Nina Soto · demo', run(primaryNgo, 'INVITE_NGO_MEMBER', { username: 'nina.soto', permissions: ['inventory', 'contributions', 'deliveries'] }).invitationToken);
+    const primaryNgo = ngo('pablo.rivas', 'Pablo Rivas', 'Red Solidaria Piura', 'Almacén Central Castilla', [-5.1925, -80.6285], 'Av. Progreso cuadra 8, Castilla, Piura.', '972410285', [
+      ['frazada', 120], ['agua', 80], ['kit-alimentario', 60], ['higiene', 50], ['carpa', 20],
+    ]);
+    ngo('rosa.medina', 'Rosa Medina', 'Asociación Apoyo del Norte', 'Centro de Acopio Piura Norte', [-5.1845, -80.6252], 'Av. Cáceres 420, Piura.', '972410392', [
+      ['agua', 100], ['kit-alimentario', 45], ['frazada', 60],
+    ]);
+    person('nina.soto', 'ONG', 'Nina Soto', run(primaryNgo, 'INVITE_NGO_MEMBER', { username: 'nina.soto', permissions: ['inventory', 'contributions', 'deliveries'] }).invitationToken);
     const brigade = (username, name, title, contact) => {
       const owner = person(username, 'BRI', name);
       const admission = run(owner, 'SUBMIT_BRIGADE', { name: title, zone: 'Piura', contact });
       run(admin, 'REVIEW_BRIGADE', { id: admission.id, approve: true });
       return owner;
     };
-    const primaryBrigade = brigade('diego.salazar', 'Diego Salazar · demo', 'Brigada Centro · demo', '999000003');
-    brigade('carmen.ruiz', 'Carmen Ruiz · demo', 'Brigada Norte · demo', '999000004');
-    person('mateo.flores', 'BRI', 'Mateo Flores · demo', run(primaryBrigade, 'INVITE_BRIGADE_MEMBER', { username: 'mateo.flores', permissions: ['transfers'] }).invitationToken);
-    person('ana.campos', 'DC', 'Ana Campos · demo', run(admin, 'INVITE_SUPERVISOR', { username: 'ana.campos' }).invitationToken);
-    const emergencyId = run(admin, 'CREATE_EMERGENCY', { name: 'Simulacro de inundación en Piura', hazardType: 'INUNDACION', description: 'Escenario ficticio para probar Alivía; no representa una emergencia real.', scope: { level: 'COUNTRY', countryCode: 'PE' }, location: { reference: 'Castilla, Piura · referencia de demostración', position: [-5.201467209999976, -80.62278888999998] }, source: { reference: 'Escenario sintético de demostración', observedAt: null }, informationStatus: 'REPORTADA', communityIds: [primary.id] }).id;
-    const requestId = run(primary.owner, 'CREATE_REQUEST', { emergencyId, population: 10, situation: 'Familias afectadas por lluvias necesitan abrigo.', justification: 'Solicitud de prueba para traslado y recepción.', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'frazada', quantity: 8 }] }).id;
+    const primaryBrigade = brigade('diego.salazar', 'Diego Salazar', 'Brigada Logística Piura Sur', '972410514');
+    brigade('carmen.ruiz', 'Carmen Ruiz', 'Brigada Voluntaria Piura Norte', '972410628');
+    person('mateo.flores', 'BRI', 'Mateo Flores', run(primaryBrigade, 'INVITE_BRIGADE_MEMBER', { username: 'mateo.flores', permissions: ['transfers'] }).invitationToken);
+    person('ana.campos', 'DC', 'Ana Campos', run(admin, 'INVITE_SUPERVISOR', { username: 'ana.campos' }).invitationToken);
+    const emergencyId = run(admin, 'CREATE_EMERGENCY', {
+      name: 'Lluvias intensas en Castilla',
+      hazardType: 'INUNDACION',
+      description: 'Anegamiento en sectores bajos de Castilla tras precipitaciones continuas.',
+      scope: { level: 'COUNTRY', countryCode: 'PE' },
+      location: { reference: 'Distrito de Castilla, Piura', position: [-5.201467209999976, -80.62278888999998] },
+      source: { reference: 'Reporte zonal Castilla', observedAt: null },
+      informationStatus: 'REPORTADA',
+      communityIds: [primary.id, second.id, third.id],
+    }).id;
+    const requestId = run(primary.owner, 'CREATE_REQUEST', {
+      emergencyId, population: 35,
+      situation: 'Viviendas inundadas tras lluvias nocturnas; familias en zona alta.',
+      justification: 'Prioridad para adultos mayores y niños.',
+      destinationConfirmed: true, destinationVersion: 1,
+      lines: [{ productId: 'frazada', quantity: 12 }, { productId: 'agua', quantity: 10 }],
+    }).id;
+    run(second.owner, 'CREATE_REQUEST', {
+      emergencyId, population: 48,
+      situation: 'Familias con acceso limitado a víveres por calles anegadas.',
+      justification: 'Se requiere apoyo para los próximos 3 días.',
+      destinationConfirmed: true, destinationVersion: 1,
+      lines: [{ productId: 'kit-alimentario', quantity: 15 }, { productId: 'higiene', quantity: 12 }],
+    });
+    run(third.owner, 'CREATE_REQUEST', {
+      emergencyId, population: 28,
+      situation: 'Techos dañados por filtraciones; familias albergadas temporalmente.',
+      justification: 'Refugio temporal en losa deportiva.',
+      destinationConfirmed: true, destinationVersion: 1,
+      lines: [{ productId: 'carpa', quantity: 6 }, { productId: 'frazada', quantity: 20 }],
+    });
     const proposal = store.read().proposals.find(row => row.requestId === requestId && row.ngoId === store.read().users.find(user => user.id === primaryNgo).entityId && row.state === 'PENDIENTE');
-    if (!proposal) throw new Error('No se pudo preparar el aporte de demostración.');
+    if (!proposal) throw new Error('No se pudo preparar el aporte inicial.');
     const assignmentId = run(primaryNgo, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
     run(primaryNgo, 'PREPARE_DELIVERY', { id: assignmentId, confirmed: true, version: 0 });
     const assignment = store.read().assignments.find(row => row.id === assignmentId);
     run(primaryBrigade, 'CLAIM_DELIVERY', { id: assignmentId, version: assignment.preparationVersion, capacityConfirmed: true });
     for (const account of store.accounts()) {
       const salt = randomBytes(16).toString('hex');
-      store.configureAccount({ ...account, salt, passwordHash: scryptSync('123', salt, 64).toString('hex') }, { reason: 'Credencial pública de demostración; datos sintéticos.' });
+      store.configureAccount({ ...account, salt, passwordHash: scryptSync('123', salt, 64).toString('hex') }, { reason: 'Configuración inicial de acceso.' });
     }
     store.update(d => { d.publicDemoVersion = 1; });
-    if (store.read().users.length !== 12 || !store.integrity().ok) throw new Error('La demostración no quedó completa.');
+    if (store.read().users.length !== 12 || !store.integrity().ok) throw new Error('La inicialización no quedó completa.');
   } finally { store.close(); }
   if (existsSync(target)) throw new Error('La carpeta de destino apareció durante la preparación. No se sustituyó.');
   renameSync(staging, target);

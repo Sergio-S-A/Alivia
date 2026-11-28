@@ -105,7 +105,6 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         <button className="btn primary login-submit" disabled={busy || !access}>{busy ? 'Verificando cuenta…' : 'Iniciar sesión'}</button>
       </form>}
       {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
-      {access?.publicDemo && <p className="field-hint">Cuenta de prueba · contraseña <strong>123</strong>.</p>}
       <PrivacyNotice/>
       {accounts.length > 0 && <div className="demo-accounts">
         <div className="demo-account-title"><strong>Cuentas de demostración</strong><small>Contraseña común <code>Demo2026!</code></small></div>

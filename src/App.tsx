@@ -102,7 +102,6 @@ function Sidebar({ data, path, open, close, logout, command, busy }: { data: Dat
         </Link>;
       })}</nav>
       <div className="sidebar-bottom">
-        {data.simulatedOperations && !data.trainingWorkspace && <div className="demo-pill sidebar-environment"><span/>Demostración · datos de prueba</div>}
         <button className="logout" onClick={logout}><LogOut size={16}/>Cerrar sesión</button>
       </div>
     </aside></>;
