@@ -69,7 +69,10 @@
 .help-entry-action strong {
   flex: 1;
   min-width: 0;
-  font-weight: 700;
+  font-size: clamp(1.85rem, 7.2vw, 2.35rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
 }
 
 .help-entry-action small {
