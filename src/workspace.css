@@ -1,7 +1,7 @@
 /* Shared navigation, operation tracking and result states. */
 .app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 .main-content{flex:1;min-height:0}
-.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:#f8fcfdf5;backdrop-filter:blur(8px);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
+.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:var(--surface);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
 .operation-result{display:flex;align-items:flex-start;gap:12px;border:1px solid #a9d5c7;background:#edf8f3;border-radius:10px;padding:16px;margin-bottom:20px;color:#205b49;scroll-margin-top:80px}
 .operation-result>div{flex:1;min-width:0}.operation-result p{margin:3px 0 5px}.operation-result small{color:#376c5b}.operation-result .icon-btn{border:0;flex-shrink:0}
 .page-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:160px;color:var(--muted)}
@@ -15,7 +15,7 @@
 .error-feedback{position:relative;inset:auto;width:auto;max-width:none;z-index:1;margin-bottom:16px}.error-feedback .alert{margin:0;padding-right:50px}
 @media(max-width:1100px){.attention-grid{grid-template-columns:1fr}.attention-item+.attention-item{border-left:0;border-top:1px solid var(--border)}.attention-item{padding:16px 20px}}
 @media(max-width:760px){
-  .mobile-bar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1000;height:64px;padding:8px 18px;border-bottom:1px solid var(--border);background:#f8fcfdf5;backdrop-filter:blur(8px)}
+  .mobile-bar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1000;height:64px;padding:8px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
   .mobile-bar>.alivia-logo{width:112px;height:38px;color:var(--primary)}.mobile-menu{display:inline-flex;position:static;box-shadow:none;min-height:44px;padding:8px 12px}
   .main-content{padding:20px 16px 24px}
   .operation-next{padding:14px;flex-wrap:wrap}.operation-next h2{font-size:19px}.operation-next>div{width:100%}.operation-next .badge{max-width:100%}.operation-result{padding:14px;gap:9px}.operation-result>svg{display:none}
@@ -39,7 +39,7 @@
 .access-links{display:flex;flex-direction:column;gap:12px;margin-top:20px;font-size:14px;color:var(--primary-dark)}
 
 .heading-action{display:flex;align-items:center;justify-content:flex-end;gap:12px}.heading-action .page-refresh{flex:0 0 auto;min-width:44px;min-height:44px;padding:8px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
-.sidebar-environment{margin:0 8px 20px;font-size:11px}.sidebar-brand>.alivia-logo{color:#fff;width:155px;max-width:100%;height:auto}.profile>div:last-child{min-width:0}.profile strong{overflow-wrap:anywhere}
+.sidebar-environment{margin:0 8px 20px;font-size:11px}.sidebar-brand>.alivia-logo{color:var(--primary-dark);width:155px;max-width:100%;height:auto}.profile>div:last-child{min-width:0}.profile strong{overflow-wrap:anywhere}
 @media(max-width:760px){.heading-action>.btn:not(.page-refresh){flex:1 1 100%;justify-content:center}.heading-action>.page-refresh{min-height:36px;padding:6px 0}.heading-row{gap:12px}.operation-result p{margin:0}}
 
 .ngo-cargo>.line-items{padding:16px 22px 0;margin:0}.ngo-cargo>.line-items li{gap:12px;font-size:15px}.ngo-cargo>.line-items strong{font-size:22px;line-height:1.35}.ngo-cargo>.line-items small{margin-top:3px}@media(max-width:760px){.ngo-cargo>.line-items{padding:16px 18px 0}}
@@ -55,7 +55,7 @@
 @media(min-width:761px) and (max-width:1180px){.mobile-bar{margin-left:225px;padding-inline:24px}}
 @media(max-width:760px){.mobile-bar{margin-left:0;height:auto;min-height:72px;padding:8px 12px;gap:8px}.mobile-bar>.alivia-logo{display:block;width:70px;height:34px}.mobile-bar>.mobile-menu{display:inline-flex;width:44px;min-width:44px;padding:8px;justify-content:center}.session-account{display:block;font-size:12px;line-height:1.4}.session-account>span{display:block;font-size:11px}.session-entity{font-size:11px}.session-identity{gap:5px}.session-environment{font-size:10px;padding:3px 5px}}
 
-.sidebar-session-mobile{display:none}@media(max-width:760px){.sidebar-session-mobile{display:block;margin:0 4px 20px}.sidebar-session-mobile .session-account>span,.sidebar-session-mobile .session-entity{color:#bad8df}.sidebar-session-mobile .session-account strong{color:#fff}}
+.sidebar-session-mobile{display:none}@media(max-width:760px){.sidebar-session-mobile{display:block;margin:0 4px 20px}.sidebar-session-mobile .session-account>span,.sidebar-session-mobile .session-entity{color:var(--muted)}.sidebar-session-mobile .session-account strong{color:var(--text)}}
 
 /* Shared context stays visible; filtering remains optional. */
 .emergency-context{margin:0 0 20px;padding:0;border:0;background:transparent}
@@ -125,4 +125,39 @@
   background: #f0f7f8;
   color: #183540;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .main-content {
+    padding: 18px 16px 32px;
+  }
+
+  .page-heading {
+    margin-block-end: 16px;
+  }
+
+  .mobile-bar {
+    min-height: 60px;
+  }
+
+  .mobile-bar .session-account > span {
+    display: none;
+  }
+
+  .mobile-bar .session-account strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-bar > .mobile-menu {
+    width: auto;
+    min-width: 44px;
+    flex: 0 0 auto;
+    gap: 5px;
+    font-size: .8125rem;
+  }
+
+  .heading-action > .page-refresh {
+    min-height: 44px;
+  }
 }

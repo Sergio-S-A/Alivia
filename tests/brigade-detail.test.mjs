@@ -75,6 +75,8 @@ test('Brigada: el detalle presenta el motivo, cantidades y resultado sin ejecuta
     const html = await new Promise((resolve, reject) => { let html = ''; const output = new PassThrough(); output.on('data', chunk => { html += chunk; }); output.on('end', () => resolve(html)); const stream = renderToPipeableStream(createElement(BrigadeDispatchDetail, { data, id, busy: false, command: () => { throw Error('Una consulta no debe operar'); } }), { onAllReady: () => stream.pipe(output), onError: reject }); });
     assert.match(html, /Retiro no realizado/); assert.match(html, /Pinchazo visible en la ficha/); assert.match(html, /Frazada/);
     assert.match(html, /Autorizado/); assert.match(html, /Retirado/); assert.match(html, /En custodia/);
+    assert.ok(html.indexOf('Resultado de la carga') < html.indexOf('Consultar origen, destino y recorrido registrado'));
+    assert.doesNotMatch(html, /aria-label="Recorrido del traslado"/);
     assert.doesNotMatch(html, /Preparación pendiente|Traslado finalizado\.|Registrar llegada|Confirmar retiro completo/);
     assert.deepEqual(f.store.read(), before);
   } finally { await vite.close(); f.store.close(); if (previousLocation === undefined) delete globalThis.location; else globalThis.location = previousLocation; if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; }

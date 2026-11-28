@@ -64,15 +64,15 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
     try { await p.command('RECEIVE', { id: p.dispatch.id, lines: receiptPayloadLines(draft.lines), final: draft.final, version: originalReceipt?.version ?? 0, observation: draft.observation, ...(evidence ? { evidence } : {}) }, { draftKeys: draftState.storageKeys }); clearDraft(); setReview(false); }
     catch (error) { setReviewError(error); }
   }
-  return <>{stale && <Alert tone="warning">Otra persona actualizó el conteo. Tu borrador sigue intacto. <button type="button" className="btn secondary" onClick={p.restart}>Revisar el nuevo saldo</button></Alert>}<ErrorBox error={error}/>{warning && <Alert tone="warning">{warning}</Alert>}<form onInvalidCapture={revealInvalidControl} onSubmit={e => {
+  return <>{stale && <Alert tone="warning">Otra persona actualizó el conteo. Tu borrador sigue intacto. <button type="button" className="btn secondary" onClick={p.restart}>Revisar el nuevo saldo</button></Alert>}<ErrorBox error={error}/>{warning && <Alert tone="warning">{warning}</Alert>}<form className="community-receipt-form" onInvalidCapture={revealInvalidControl} onSubmit={e => {
     e.preventDefault();
     const fields = receiptInputErrors(draft.lines, expected, draft.final);
     if (Object.keys(fields).length) { setError(new ApiError('Revisa el conteo de la entrega.', 422, fields)); return; }
     setError(null); setReviewError(undefined); setReview(true);
   }}>
     <Panel title="Conteo de la entrega">
-      {draftState.restored && <p className="field-hint">Borrador recuperado. Revisa las cantidades antes de confirmar.</p>}
-      <label>Tipo de registro<select value={draft.final ? 'final' : 'partial'} onChange={e => { setChecked(false); setDraft({ ...draft, final: e.target.value === 'final' }); }}><option value="final">Completar el conteo de esta entrega</option><option value="partial">Registrar una parte; continuará la recepción</option></select></label>
+      {draftState.dirty && !warning && <p className="field-hint" role="status">{draftState.restored ? 'Borrador recuperado. Revisa las cantidades.' : 'Borrador guardado en este dispositivo'}</p>}
+      <label>Alcance del conteo<select value={draft.final ? 'final' : 'partial'} onChange={e => { setChecked(false); setDraft({ ...draft, final: e.target.value === 'final' }); }}><option value="final">Conteo final</option><option value="partial">Conteo parcial</option></select></label>
       {draft.lines.map((l, i) => {
         const pending = expected.find(line => line.productId === l.productId)?.quantity;
         const countRequired = pending !== undefined && receiptNeedsCount(l, pending, draft.final);
@@ -97,7 +97,7 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
       <FieldError error={error} field="lines"/>
       <details className="details receipt-attachments"><summary>Observación o evidencia (opcional)</summary><label>Observación<textarea maxLength={4000} value={draft.observation} onChange={e => setDraft({ ...draft, observation: e.target.value })}/></label>
       <label>Evidencia opcional (imagen o PDF, hasta 1 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => void upload(e.target.files?.[0])}/></label></details>
-      <label className="checkbox-line"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>Verifiqué físicamente las cantidades que voy a registrar.</label>
+      <label className="checkbox-line"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)}/>Verifiqué físicamente las cantidades.</label>
       <button id="operation-primary" className="btn primary" disabled={!checked || p.busy || stale}>Revisar recepción</button>
     </Panel>
   </form>{review && <ConfirmDialog title={draft.final ? 'Finalizar recepción' : 'Registrar entrega parcial'} label="Confirmar cantidades" busy={p.busy} onClose={() => { setReview(false); if (reviewError) setError(reviewError); }} onConfirm={save} resultFocus="local" confirmDisabled={stale}>

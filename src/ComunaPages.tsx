@@ -3,19 +3,61 @@ import { useWorkspaceFilter } from './WorkspaceControls';
 import RequestCorrection from './RequestCorrection';
 export { ReceiptDetail } from './ReceptionForm';
 import { PriorityReason } from './AssessmentSummary';
-import { useId } from 'react';
+import { useContext, useId } from 'react';
+import { communityRequestStep } from './request-progress';
 import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
-import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, productName, unit, ngoName, tabKeys } from './ui';
+import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
 
 function RequestList({ data, rows }: { data: PageProps['data']; rows: Request[] }) {
   if (!rows.length) return <Empty title={data.workspace.summary.requests ? "No hay solicitudes con estos filtros" : "Aún no tienes solicitudes"}>{data.workspace.summary.requests ? "Cambia el filtro de estado para consultar otras solicitudes." : "Registra los productos que necesita tu comunidad."}</Empty>;
-  return <Table columns={['Solicitud', 'Productos solicitados', 'Fecha', 'Estado', 'Detalle']}>{rows.map(r => <tr key={r.id}><Cell label="Solicitud"><strong>{r.code}</strong><small>{data.emergencies.find(e => e.id === r.emergencyId)?.name}</small></Cell><Cell label="Productos solicitados"><LineItems data={data} lines={r.lines}/></Cell><Cell label="Fecha">{date(r.createdAt, true)}</Cell><Cell label="Estado"><Badge state={r.state}/></Cell><Cell label="Detalle"><ActionLink to={`/comuna/solicitudes/${r.id}`}>Ver solicitud</ActionLink></Cell></tr>)}</Table>;
+  return <ul className="community-list">{rows.map(r => {
+    const deliveries = data.dispatches.filter(x => x.requestId === r.id);
+    const delivery = deliveries.find(x => x.arrivedAt && !data.receipts.some(receipt => receipt.dispatchId === x.id && receipt.final !== false))
+      ?? deliveries.find(x => x.state === 'INTERRUMPIDO' || x.state === 'EN_TRANSITO')
+      ?? deliveries.find(x => x.state === 'AUTORIZADO')
+      ?? deliveries.at(-1);
+    const step = communityRequestStep(data, r, delivery);
+    const awaitingPickup = delivery?.state === 'AUTORIZADO' && step.tone === 'normal';
+    const status = r.state === 'ATENDIDA' ? 'Solicitud atendida' : awaitingPickup ? 'Pendiente de retiro' : step.title;
+    return <li className="community-list-item request-list-item" key={r.id}>
+      <div className="community-list-title">
+        <p className="community-request-items">{r.lines.map(line => <span key={line.productId}>{num(line.quantity)} {productName(data, line.productId)}</span>)}</p>
+        <small>{r.code} · <time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
+      </div>
+      <span className="community-list-status">{status}</span>
+      <ActionLink to={`/comuna/solicitudes/${r.id}`}>Consultar seguimiento</ActionLink>
+    </li>;
+  })}</ul>;
 }
 export function RequestsPage({ data }: PageProps) {
   const [status, setStatus] = useWorkspaceFilter('status');
-  const rows = data.requests.filter(r => !status || r.state === status);
-  return <><Header title="Solicitudes" action={(data.communityAccessVersion ? data.user.permissions?.includes('requests') : data.emergencies.find(e => e.id === data.activeEmergencyId)?.state === 'ACTIVA') && <Link to="/comuna/solicitudes/nueva" className="btn primary"><Plus size={17}/>Nueva solicitud</Link>}/><Panel><div className="filters"><label>Estado<select value={status} onChange={e => setStatus(e.target.value)}><option value="">Todos los estados</option><option value="PRESENTADA">Presentada</option><option value="EN_ATENCION">En atención</option><option value="PARCIAL">Atención parcial</option><option value="ATENDIDA">Atendida</option></select></label><span>{rows.length} de {data.workspace.pagination.requests?.total ?? rows.length} solicitudes</span></div><RequestList data={data} rows={rows}/></Panel></>;
+  const workspace = useContext(WorkspaceRefreshContext);
+  const rows = data.requests.filter(request => !status || request.state === status);
+  const total = data.workspace.pagination.requests?.total ?? rows.length;
+  const canRequest = data.communityAccessVersion ? data.user.permissions?.includes('requests')
+    : data.emergencies.find(event => event.id === data.activeEmergencyId)?.state === 'ACTIVA';
+  return <section className="community-requests">
+    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
+      <Header title="Solicitudes"/>
+    </WorkspaceRefreshContext.Provider>
+    {canRequest && <Link to="/comuna/solicitudes/nueva" className="btn primary"><Plus size={17} aria-hidden="true"/>Nueva solicitud</Link>}
+    <details className="community-list-filters">
+      <summary>Filtrar solicitudes{status && <Badge state={status}/>}</summary>
+      <div className="community-request-filter">
+        {workspace?.emergencyFilter}
+        <label>Estado
+          <select value={status} onChange={event => setStatus(event.target.value)}>
+            <option value="">Todos los estados</option><option value="PRESENTADA">Presentada</option>
+            <option value="EN_ATENCION">En atención</option><option value="PARCIAL">Atención parcial</option>
+            <option value="ATENDIDA">Atendida</option>
+          </select>
+        </label>
+      </div>
+    </details>
+    {rows.length < total && <p className="community-request-count">{rows.length} de {total} solicitudes</p>}
+    <RequestList data={data} rows={rows}/>
+  </section>;
 }
 export function RequestDetail({ data, command, busy, id, embedded = false, concise = false }: PageProps & { id: string; embedded?: boolean; concise?: boolean }) {
   const r = data.requests.find(x => x.id === id); if (!r) return <Missing/>;
@@ -32,6 +74,19 @@ export function ReceiptsPage({ data }: PageProps) {
   </>;
 }
 function ReceiptList({ data, rows }: { data: PageProps['data']; rows: Dispatch[] }) {
-  return rows.length ? <Table columns={['Traslado', 'ONG de origen', 'Productos', 'Estado', 'Acción']}>{rows.map(x => <tr key={x.id}><Cell label="Traslado"><strong>{x.code}</strong><small>{date(x.arrivedAt ?? x.createdAt, true)}</small></Cell><Cell label="ONG de origen">{ngoName(data, x.ngoId)}</Cell><Cell label="Productos"><LineItems data={data} lines={x.lines}/></Cell><Cell label="Estado"><Badge state={data.receipts.find(r => r.dispatchId === x.id)?.state ?? x.state}/></Cell><Cell label="Acción"><ActionLink to={`/comuna/recepciones/${x.id}`}>{data.receipts.some(r => r.dispatchId === x.id && r.final === false) ? 'Continuar recepción' : data.receipts.some(r => r.dispatchId === x.id) ? 'Ver constancia' : ['CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO'].includes(x.state) ? 'Consultar cierre' : x.arrivedAt ? 'Verificar entrega' : 'Ver detalle'}</ActionLink></Cell></tr>)}</Table> : <Empty title="No hay entregas en esta sección"/>;
+  if (!rows.length) return <Empty title="No hay entregas en esta sección"/>;
+  return <ul className="community-list">{rows.map(x => {
+    const receipt = data.receipts.find(r => r.dispatchId === x.id);
+    const closed = ['CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO'].includes(x.state);
+    const when = x.arrivedAt ?? x.createdAt;
+    const action = receipt ? (receipt.final === false ? 'Continuar recepción' : 'Ver constancia')
+      : closed ? 'Consultar cierre' : x.arrivedAt ? 'Verificar entrega' : 'Ver detalle';
+    return <li className="community-list-item" key={x.id}>
+      <div className="community-list-title"><strong>{x.code}</strong><small>{ngoName(data, x.ngoId)} · <time dateTime={when}>{date(when, true)}</time></small></div>
+      <Badge state={receipt?.state ?? x.state}/>
+      <div className="community-list-items"><LineItems data={data} lines={x.lines}/></div>
+      <ActionLink to={`/comuna/recepciones/${x.id}`}>{action}</ActionLink>
+    </li>;
+  })}</ul>;
 }
 export { default as Missing } from './Missing';

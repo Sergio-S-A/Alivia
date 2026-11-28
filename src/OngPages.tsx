@@ -21,7 +21,8 @@ import { adjustmentMinimum, contributionErrors, contributionSignature, preparati
 
 export function OngDashboard({ data }: PageProps) {
   const context = data.workspace.emergencyContext ?? 'all';
-  const [selection, setSelection] = useState({ id: '', context }), [mapDialog, setMapDialog] = useState(false);
+  const [selection, setSelection] = useState({ id: '', context });
+  const [mapOpen, setMapOpen] = useState(false), [mapViewed, setMapViewed] = useState(false), [mapDialog, setMapDialog] = useState(false);
   const tasks = data.workspace.tasks, summary = data.workspace.summary;
   const proposals = selectedRows(data.proposals, tasks?.proposals);
   const needs = selectedRows(data.requests, tasks?.requests).filter(r => r.balance.some(l => l.unassigned > 0) && (r.emergencyId == null || data.emergencies.some(e => e.id === r.emergencyId && e.state === 'ACTIVA')));
@@ -31,13 +32,15 @@ export function OngDashboard({ data }: PageProps) {
   const preparationPending = summary.pendingAuthorization > 0 || summary.affectedReservations > 0 || assignments.length > 0;
   const inventory = canNgo(data, 'inventory'), contributions = canNgo(data, 'contributions'), deliveries = canNgo(data, 'deliveries');
   const needsWarehouse = !data.warehouses.some(w => w.active !== false);
+  const firstTask = attention[0]?.id ?? assignments[0]?.id ?? needs[0]?.id ?? recovery[0]?.id;
+  const showSetup = data.ngoAccessVersion && !summary.pendingProposals && !preparationPending && !recoverable && (needsWarehouse || !summary.lots);
   const locations = [...attention, ...assignments, ...needs.map(r => ({ id: r.id, requestId: r.id, warehouseId: '', lines: r.lines })), ...recovery, ...data.dispatches];
   const firstId = locations[0]?.id ?? '';
   const selected = selection.context === context ? selection.id || firstId : firstId;
   useEffect(() => {
     if (selection.context !== context || !selection.id && firstId) {
       setSelection({ id: firstId, context });
-      if (selection.context !== context) setMapDialog(false);
+      if (selection.context !== context) { setMapOpen(false); setMapViewed(false); setMapDialog(false); }
     }
   }, [context, firstId, selection.context, selection.id]);
   const current = selected ? locations.find(item => item.id === selected) : locations[0];
@@ -46,28 +49,75 @@ export function OngDashboard({ data }: PageProps) {
   const request = data.requests.find(r => r.id === current?.requestId);
   const { warehouse, origin, route } = ngoMapContext(data, current?.warehouseId, selectedDispatch);
   if (new URLSearchParams(location.search).has('map')) return <><Header title="Mapa de solicitudes" back="/ong/dashboard"/>{data.workspace.screen.includes('map=1') ? <OngNeedsMap data={data}/> : <p role="status">Cargando mapa…</p>}</>;
-  function select(id: string) { setSelection({ id, context }); if (window.matchMedia('(max-width: 760px)').matches) setMapDialog(true); }
+  function selectLocation(id: string) {
+    setSelection({ id, context });
+    if (window.matchMedia('(max-width: 760px)').matches) setMapDialog(true);
+    else { setMapOpen(true); setMapViewed(true); }
+  }
   const task = (id: string, requestId: string, lines: Line[], to: string, action: string) => {
-    const target = data.requests.find(r => r.id === requestId), warehouse = data.warehouses.find(w => w.id === locations.find(item => item.id === id)?.warehouseId);
-    return <article className={`ngo-task${current?.id === id ? ' selected' : ''}`} key={id}><button type="button" className="ngo-task-select" aria-pressed={current?.id === id} aria-label={`Ubicar ${communeName(data, target?.communeId ?? '')}, ${target?.code ?? ''}`} onClick={() => select(id)}><strong>{communeName(data, target?.communeId ?? '')}</strong><span className="ngo-task-products">{lines.map(line => <span key={line.productId}><strong>{line.quantity}</strong> {productName(data, line.productId)} <small>{unit(data, line.productId)}</small></span>)}</span>{warehouse && <small>{warehouse.name}</small>}</button><ActionLink to={to}>{action}</ActionLink></article>;
+    const target = data.requests.find(r => r.id === requestId);
+    const community = communeName(data, target?.communeId ?? '');
+    const warehouse = data.warehouses.find(w => w.id === locations.find(item => item.id === id)?.warehouseId);
+    const next = id === firstTask;
+    return <article className={`ngo-task${next ? ' ngo-task-next' : ''}${mapOpen && current?.id === id ? ' selected' : ''}`} key={id}>
+      <div className="ngo-task-info">
+        <strong>{community}</strong>
+        <div className="ngo-task-products">{lines.map(line => <span key={line.productId}><strong>{line.quantity}</strong> {productName(data, line.productId)} <small>{unit(data, line.productId)}</small></span>)}</div>
+        {warehouse && <small>{warehouse.name}</small>}
+      </div>
+      <div className="ngo-task-actions">
+        {next ? <Link to={to} className="btn primary">{action}</Link> : <ActionLink to={to}>{action}</ActionLink>}
+        {target && <button type="button" className="btn text" aria-label={`Ubicar ${community}, ${target.code}`} onClick={() => selectLocation(id)}>Ubicar</button>}
+      </div>
+    </article>;
   };
   const map = request && <DeliveryDestination key={`${current?.id}`} data={data} operation={selectedDispatch ?? request} origin={origin} originLabel={origin ? warehouse?.name : undefined} route={route} compact presentation="inline"/>;
   return <><Header title="Inicio"/>
-    {data.ngoAccessVersion && !summary.pendingProposals && !preparationPending && !recoverable && (needsWarehouse || !summary.lots) && <section className="ngo-setup"><h2>{needsWarehouse ? 'Registra el primer almacén' : 'Registra los productos disponibles'}</h2>{inventory ? <Link className="btn primary" to={needsWarehouse ? '/ong/almacenes' : '/ong/inventario/ingresos/nuevo'}>{needsWarehouse ? 'Registrar almacén' : 'Registrar ingreso'}</Link> : <p>El equipo de inventario puede completar este paso.</p>}</section>}
-    <div className="ngo-home-layout"><div className="ngo-work-queue">
+    {showSetup && !firstTask && <NgoSetup needsWarehouse={needsWarehouse} inventory={inventory}/>}
+    <div className={`ngo-home-layout${request || missingSelection ? '' : ' without-map'}`}><div className="ngo-work-queue">
       {attention.length > 0 && <section className="ngo-attention" aria-label="Entregas que requieren atención"><div className="ngo-queue-heading"><h2>Revisar entregas</h2></div>{attention.map(x => task(x.id, x.requestId, x.lines, `/ong/despachos/${x.id}`, x.pendingReturn ? 'Ver devolución' : x.pendingHandoff ? 'Ver transferencia' : x.state === 'INTERRUMPIDO' ? 'Ver incidencia' : 'Ver diferencias'))}</section>}
       {preparationPending && <section><div className="ngo-queue-heading"><h2>{summary.affectedReservations > 0 ? 'Productos por revisar' : 'Productos por preparar'}</h2><ActionLink to="/ong/asignaciones">Ver todos</ActionLink></div>{assignments.slice(0, 3).map(a => task(a.id, a.requestId, a.lines, `/ong/asignaciones/${a.id}`, a.issues?.length ? 'Revisar productos' : deliveries ? 'Preparar ayuda' : 'Ver aporte'))}{!assignments.length && <ActionLink to="/ong/asignaciones">Ver aportes confirmados</ActionLink>}</section>}
       {summary.unassigned > 0 && <section><div className="ngo-queue-heading"><h2>Necesidades por cubrir</h2><ActionLink to="/ong/solicitudes">Ver todas</ActionLink></div>{needs.slice(0, 3).map(r => task(r.id, r.id, r.balance.filter(l => l.unassigned > 0).map(l => ({ productId: l.productId, quantity: l.unassigned })), `/ong/solicitudes/${r.id}`, contributions ? 'Apoyar' : 'Ver solicitud'))}</section>}
       {recoverable > 0 && <section><div className="ngo-queue-heading"><h2>Recomendaciones anteriores</h2><ActionLink to="/ong/propuestas?tab=recoverable">Ver todas</ActionLink></div>{recovery.slice(0, 3).map(p => task(p.id, p.requestId, p.lines, `/ong/propuestas/${p.id}`, contributions ? 'Retomar solicitud' : 'Ver solicitud'))}{!recovery.length && <ActionLink to="/ong/propuestas?tab=recoverable">Ver solicitudes para retomar</ActionLink>}</section>}
       {!summary.unassigned && !preparationPending && !recoverable && !attention.length && !needsWarehouse && summary.lots > 0 && <p className="ngo-empty-work">No hay solicitudes ni salidas pendientes.</p>}
+      {showSetup && firstTask && <NgoSetup needsWarehouse={needsWarehouse} inventory={inventory} secondary/>}
       {(summary.preparedPickups ?? 0) > 0 && <Link className="ngo-tracking-link" to="/ong/asignaciones">Ver ayuda preparada<ArrowRight size={16}/></Link>}
       {(summary.pendingWithdrawal > 0 || summary.inTransit > 0 || summary.arrived > 0 ) && <Link className="ngo-tracking-link" to="/ong/despachos">Ver seguimiento de entregas<ArrowRight size={16}/></Link>}
-    </div>{request && <aside className="ngo-home-map">{(selectedDispatch?.destination ?? request.destination)?.name !== communeName(data, request.communeId) && <h2>{communeName(data, request.communeId)}</h2>}{map}<Link className="btn text" to="/ong/dashboard?map=1">Mapa de todas las solicitudes</Link></aside>}{missingSelection && <aside className="ngo-home-map"><p>La selección quedó fuera de esta lista.</p><button type="button" className="btn secondary" onClick={() => setSelection({ id: '', context })}>Ver primer pendiente</button></aside>}</div>
+    </div>{request && <aside className="ngo-home-map">
+      <details open={mapOpen} onToggle={event => {
+        const open = event.currentTarget.open;
+        setMapOpen(open);
+        if (open) setMapViewed(true);
+      }}>
+        <summary>Ubicación de la solicitud seleccionada</summary>
+        {mapViewed && <>{(selectedDispatch?.destination ?? request.destination)?.name !== communeName(data, request.communeId) && <h2>{communeName(data, request.communeId)}</h2>}{map}</>}
+      </details>
+      <Link className="btn text" to="/ong/dashboard?map=1">Mapa de todas las solicitudes</Link>
+    </aside>}{missingSelection && <aside className="ngo-home-map"><p>La selección quedó fuera de esta lista.</p><button type="button" className="btn secondary" onClick={() => setSelection({ id: '', context })}>Ver primer pendiente</button></aside>}</div>
     {mapDialog && request && <NgoDialog title={communeName(data, request.communeId)} close={() => setMapDialog(false)} map>{map}</NgoDialog>}
   </>;
 }
+function NgoSetup({ needsWarehouse, inventory, secondary = false }: { needsWarehouse: boolean; inventory: boolean; secondary?: boolean }) {
+  return <section className="ngo-setup">
+    <h2>{needsWarehouse ? 'Registra el primer almacén' : 'Registra los productos disponibles'}</h2>
+    {inventory
+      ? <Link className={secondary ? 'btn secondary' : 'btn primary'} to={needsWarehouse ? '/ong/almacenes' : '/ong/inventario/ingresos/nuevo'}>{needsWarehouse ? 'Registrar almacén' : 'Registrar ingreso'}</Link>
+      : <p>El equipo de inventario puede completar este paso.</p>}
+  </section>;
+}
+
 export function NgoRequestsPage({ data }: PageProps) {
-  return <><Header title="Solicitudes"/><ContributionNavigation active="needs"/><Panel>{data.requests.length ? <Table columns={['Comunidad', 'Por cubrir', 'Acción']}>{data.requests.map(request => <tr key={request.id}><Cell label="Comunidad"><strong>{communeName(data, request.communeId)}</strong><small>{request.code}</small>{request.priority === 'Alta' && <small>Prioridad alta</small>}</Cell><Cell label="Por cubrir"><LineItems data={data} lines={request.balance.filter(l => l.unassigned > 0).map(l => ({ productId: l.productId, quantity: l.unassigned }))}/></Cell><Cell label="Acción"><ActionLink to={`/ong/solicitudes/${request.id}`}>{canNgo(data, 'contributions') ? 'Apoyar solicitud' : 'Ver solicitud'}</ActionLink></Cell></tr>)}</Table> : <Empty title="No hay necesidades sin cubrir en esta selección"/>}</Panel></>;
+  const action = canNgo(data, 'contributions') ? 'Apoyar solicitud' : 'Ver solicitud';
+  return <><Header title="Solicitudes"/><ContributionNavigation active="needs"/>
+    {data.requests.length ? <ul className="ngo-needs-list">{data.requests.map((request, index) => <li key={request.id}>
+      <div className="ngo-need">
+        <h2>{communeName(data, request.communeId)}</h2>
+        <LineItems data={data} lines={request.balance.filter(line => line.unassigned > 0).map(line => ({ productId: line.productId, quantity: line.unassigned }))}/>
+        <small>{request.priority === 'Alta' && 'Prioridad alta · '}{request.code}</small>
+      </div>
+      {index === 0 ? <Link className="btn primary" to={`/ong/solicitudes/${request.id}`}>{action}</Link> : <ActionLink to={`/ong/solicitudes/${request.id}`}>{action}</ActionLink>}
+    </li>)}</ul> : <Empty title="No hay necesidades sin cubrir en esta selección"/>}
+  </>;
 }
 function ContributionNavigation({ active }: { active: 'needs' | 'pending' | 'confirmed' | 'history' | 'recoverable' }) {
   return <nav className="tabs contribution-nav" aria-label="Solicitudes"><Link to="/ong/solicitudes" className={active === 'needs' ? 'active' : ''}>Necesidades</Link><Link to="/ong/propuestas" className={active === 'pending' ? 'active' : ''}>Recomendadas</Link><Link to="/ong/asignaciones" className={active === 'confirmed' ? 'active' : ''}>Con aporte</Link><Link to="/ong/propuestas?tab=recoverable" className={active === 'recoverable' ? 'active' : ''}>Para retomar</Link><Link to="/ong/propuestas?tab=history" className={active === 'history' ? 'active' : ''}>Historial</Link></nav>;

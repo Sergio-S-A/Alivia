@@ -43,6 +43,41 @@ test('Inicio DC y la ruta anterior conservan agregados completos, incidencias y 
   } finally { f.store.close(); }
 });
 
+test('Inicio DC permite consultar el resumen antes de montar el mapa y respeta el acceso directo', async () => {
+  const { createServer } = await import('vite');
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { fileURLToPath } = await import('node:url');
+  const f = emergencyFixture();
+  const previousWindow = globalThis.window, previousLocation = globalThis.location;
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const vite = await createServer({ configFile: false, root,
+    optimizeDeps: { noDiscovery: true, include: [] },
+    resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] },
+    server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  try {
+    f.request(f.create(), 2);
+    const { default: DefensaHome } = await vite.ssrLoadModule('/src/DefensaHome.tsx');
+    const render = search => {
+      const path = '/defensa-civil/dashboard' + search;
+      globalThis.location = new URL('http://localhost' + path);
+      globalThis.window = { location: globalThis.location };
+      const data = { ...workspace(f, path), map: { tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap' } };
+      return renderToStaticMarkup(createElement(DefensaHome, { data }));
+    };
+    const plain = render('');
+    assert.match(plain, /Ver reportes/);
+    assert.ok(plain.indexOf('Ver reportes') < plain.indexOf('Ver mapa de atención'));
+    assert.doesNotMatch(plain, /aria-label="Mapa de atención"/);
+    assert.match(render('?map=1'), /aria-label="Mapa de atención"/);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+    if (previousLocation === undefined) delete globalThis.location; else globalThis.location = previousLocation;
+    await vite.close();
+    f.store.close();
+  }
+});
+
 test('la leyenda de atención distingue ausencia de reportes, llegada sin recepción y ayuda recibida conforme', () => {
   const f = emergencyFixture();
   try {
