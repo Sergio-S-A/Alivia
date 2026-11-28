@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Line, PageProps } from './types';
 import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
-import { Alert, Cell, ConfirmDialog, ErrorBox, FieldError, LineItems, Table, productName, unit } from './ui';
+import { Alert, ConfirmDialog, ErrorBox, FieldError, LineItems, productName, unit } from './ui';
 import { supportMaximum } from './ngo-workflow';
 import { canNgo } from './ngo-permissions';
 
@@ -27,10 +27,42 @@ export default function SupportRequest({ data, command, busy, id, onWarehouseCha
     try { await command('COMMIT_SUPPORT', { id, version: review.version, warehouseId: review.warehouseId, lines: review.lines }, { feedback: 'local', draftKeys: [`alivia:draft:${draftId}`] }); clear(); setReview(undefined); }
     catch (error) { setError(error); }
   }
+  const pendingLines = limits.filter(l => l.unassigned > 0);
+  function setLineQty(productId: string, max: number, next: number) {
+    const qty = Math.max(0, Math.min(max, Math.trunc(next)));
+    setDraft({ ...draft, lines: draft.lines.map(l => l.productId === productId ? { ...l, quantity: qty ? String(qty) : '' } : l) });
+  }
+  function fillAll() {
+    setDraft({ ...draft, lines: draft.lines.map(l => {
+      const lim = limits.find(item => item.productId === l.productId);
+      return lim && lim.max > 0 ? { ...l, quantity: String(lim.max) } : l;
+    }) });
+  }
   return <>{warning && <Alert tone="warning">{warning}</Alert>}{!review && <ErrorBox error={error}/>}
     {allowed && <label className="ngo-warehouse-choice">Almacén de recogida<select required disabled={busy} value={draft.warehouseId} onChange={e => setDraft({ ...draft, warehouseId: e.target.value })}><option value="">Selecciona almacén</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
     <form onSubmit={event => { event.preventDefault(); if (!allowed || busy || !draft.warehouseId) return; const lines = draft.lines.filter(l => Number(l.quantity) > 0).map(l => ({ productId: l.productId, quantity: Number(l.quantity) })); if (!lines.length) { setError(new Error('Indica la cantidad de al menos un producto.')); return; } setError(undefined); setReview({ signature, lines, warehouseId: draft.warehouseId, version: request.version ?? 1 }); }}>
-      <section className="ngo-contribution"><div className="ngo-cargo-heading"><h2>¿Cuánto puedes aportar?</h2></div><Table columns={['Producto', 'Por cubrir', 'Disponible', 'Aportar']}>{limits.filter(l => l.unassigned > 0).map(line => <tr key={line.productId}><Cell label="Producto"><strong>{productName(data, line.productId)}</strong><small>{unit(data, line.productId)}</small></Cell><Cell label="Por cubrir">{line.unassigned}</Cell><Cell label="Disponible">{line.available}</Cell><Cell label="Aportar">{allowed ? <IntegerInput aria-label={`Aporte ${productName(data, line.productId)}`} min={0} max={line.max} disabled={busy || !draft.warehouseId || !line.max} value={draft.lines.find(l => l.productId === line.productId)?.quantity ?? ''} onValueChange={quantity => setDraft({ ...draft, lines: draft.lines.map(l => l.productId === line.productId ? { ...l, quantity } : l) })}/> : 'Consulta'}<FieldError error={error} field="lines"/></Cell></tr>)}</Table></section>
+      <section className="ngo-support-list">
+        <div className="ngo-support-head">
+          <h2>¿Cuánto puedes aportar?</h2>
+          {allowed && draft.warehouseId && pendingLines.some(l => l.max > 0) && <button type="button" className="quick-chip" onClick={fillAll}>Cubrir todo</button>}
+        </div>
+        {pendingLines.map(line => {
+          const raw = draft.lines.find(l => l.productId === line.productId)?.quantity ?? '';
+          const qty = Number(raw || 0);
+          return <div className="ngo-support-row" key={line.productId}>
+            <div className="ngo-support-info">
+              <strong>{productName(data, line.productId)}</strong>
+              <small>Faltan {line.unassigned} {unit(data, line.productId)} · Stock: {line.available}</small>
+            </div>
+            {allowed ? <div className="qty-stepper">
+              <button type="button" aria-label={`Quitar ${productName(data, line.productId)}`} disabled={busy || !draft.warehouseId || qty <= 0} onClick={() => setLineQty(line.productId, line.max, qty - 1)}>−</button>
+              <IntegerInput aria-label={`Aporte ${productName(data, line.productId)}`} min={0} max={line.max} disabled={busy || !draft.warehouseId || !line.max} value={raw} placeholder="0" onValueChange={quantity => setDraft({ ...draft, lines: draft.lines.map(l => l.productId === line.productId ? { ...l, quantity } : l) })}/>
+              <button type="button" aria-label={`Sumar ${productName(data, line.productId)}`} disabled={busy || !draft.warehouseId || qty >= line.max} onClick={() => setLineQty(line.productId, line.max, qty + 1)}>+</button>
+            </div> : <small>Solo consulta</small>}
+          </div>;
+        })}
+        <FieldError error={error} field="lines"/>
+      </section>
       {allowed && <div className="ngo-operation-actions"><button className="btn primary" disabled={busy || !draft.warehouseId || !warehouses.length}>Confirmar aporte</button></div>}
     </form>
     {!warehouses.length && <Alert>Registra un almacén y sus existencias para aportar.</Alert>}

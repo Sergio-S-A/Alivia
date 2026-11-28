@@ -8,6 +8,7 @@ import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
 import { ApiError } from './api';
 import { receiptInputErrors, receiptNeedsCount, receiptPayloadLines, reviewPriorReceiptCounts, type ReceiptDraft } from './receipt-input';
+import { QuickChips } from './QuickChips';
 
 function remainingReceiptLines(dispatch: Dispatch, receipt?: Receipt) {
   return dispatch.lines.map(l => {
@@ -79,17 +80,20 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
         const hasDifferences = l.damaged + l.wrong + l.missing > 0;
         const fieldIssue = error instanceof ApiError && Object.keys(error.fields).some(key => key.startsWith(`lines.${i}.`) && key !== `lines.${i}.conforming`);
         return <div className="receipt-product" role="group" tabIndex={-1} aria-label={productName(p.data, l.productId)} key={l.productId}><strong>{productName(p.data, l.productId)} · {pending ?? 0} {unit(p.data, l.productId)} por contar</strong>
-          {pending !== 0 && <label className="receipt-conforming">Recibido conforme
-            <IntegerInput aria-label={`Conformes: ${productName(p.data, l.productId)}`} aria-describedby={[
-              `error-lines.${i}.conforming`, priorCount !== undefined ? `prior-receipt-count-${i}` : '',
-            ].filter(Boolean).join(' ')} max={pending} required={countRequired} value={l.conforming}
-              onValueChange={value => change(i, 'conforming', value === '' ? '' : Number(value))}/>
-            {priorCount !== undefined && <small id={`prior-receipt-count-${i}`}>Borrador anterior: {priorCount}. Comprueba y escribe la cantidad.</small>}
-            <FieldError error={error} field={`lines.${i}.conforming`}/>
-          </label>}
+          {pending !== 0 && <div className="receipt-count-row">
+            <label className="receipt-conforming">Recibido conforme
+              <IntegerInput aria-label={`Conformes: ${productName(p.data, l.productId)}`} aria-describedby={[
+                `error-lines.${i}.conforming`, priorCount !== undefined ? `prior-receipt-count-${i}` : '',
+              ].filter(Boolean).join(' ')} max={pending} required={countRequired} value={l.conforming}
+                onValueChange={value => change(i, 'conforming', value === '' ? '' : Number(value))}/>
+              {priorCount !== undefined && <small id={`prior-receipt-count-${i}`}>Borrador anterior: {priorCount}.</small>}
+              <FieldError error={error} field={`lines.${i}.conforming`}/>
+            </label>
+            {pending && pending > 0 && <button type="button" className={`quick-chip${l.conforming === pending ? ' active' : ''}`} onClick={() => change(i, 'conforming', pending)}>Conté los {pending}</button>}
+          </div>}
           <details className="receipt-differences" open={hasDifferences || fieldIssue || differences.includes(l.productId)} onToggle={event => { const open = event.currentTarget.open; setDifferences(current => open ? current.includes(l.productId) ? current : [...current, l.productId] : current.filter(id => id !== l.productId)); }}><summary>{hasDifferences ? 'Diferencias registradas' : 'Registrar diferencias'}</summary>
-            <div className="receipt-fields">{(['damaged', 'wrong', 'missing'] as const).map((key, index) => <label key={key}>{['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}<IntegerInput aria-label={`${['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}: ${productName(p.data, l.productId)}`} max={key === 'missing' && !draft.final ? 0 : pending} validationMessage={key === 'missing' && !draft.final ? 'Los faltantes definitivos se registran al finalizar la recepción.' : undefined} value={l[key]} onValueChange={value => change(i, key, Number(value))}/><FieldError error={error} field={`lines.${i}.${key}`}/></label>)}</div>
-            {hasDifferences && <label>Motivo de la diferencia<textarea required maxLength={2000} value={l.reason} onChange={e => change(i, 'reason', e.target.value)}/><FieldError error={error} field={`lines.${i}.reason`}/></label>}
+            <div className="receipt-fields">{(['damaged', 'wrong', 'missing'] as const).map((key, index) => <label key={key}>{['Dañados', 'Equivocados', 'Faltantes'][index]}<IntegerInput aria-label={`${['Dañados', 'Equivocados', 'Faltantes definitivos'][index]}: ${productName(p.data, l.productId)}`} max={key === 'missing' && !draft.final ? 0 : pending} validationMessage={key === 'missing' && !draft.final ? 'Los faltantes definitivos se registran al finalizar la recepción.' : undefined} value={l[key]} onValueChange={value => change(i, key, Number(value))}/><FieldError error={error} field={`lines.${i}.${key}`}/></label>)}</div>
+            {hasDifferences && <><QuickChips label="Motivos de diferencia" options={['Llegó dañado', 'Faltaron unidades', 'Producto equivocado']} value={l.reason} onSelect={reason => change(i, 'reason', reason)}/><label>Motivo<input required maxLength={2000} value={l.reason} onChange={e => change(i, 'reason', e.target.value)}/><FieldError error={error} field={`lines.${i}.reason`}/></label></>}
           </details>
         </div>;
       })}

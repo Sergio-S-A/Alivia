@@ -1,0 +1,77 @@
+/* Reusable touch-friendly preset chips and compact steppers for emergency speed. */
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+
+.quick-chip {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid #c5dce1;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--primary-dark);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  transition: background .12s, border-color .12s, color .12s;
+}
+
+.quick-chip:hover:not(:disabled) {
+  background: #e9f5f7;
+  border-color: var(--primary);
+}
+
+.quick-chip.active {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+  color: #fff;
+  font-weight: 600;
+}
+
+.quick-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qty-stepper > button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid #c5dce1;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--primary-dark);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.qty-stepper > button.qty-boost {
+  font-size: 12px;
+  padding: 0 7px;
+  min-width: 38px;
+}
+
+.qty-stepper > button:hover:not(:disabled) {
+  background: #e9f5f7;
+  border-color: var(--primary);
+}
+
+.qty-stepper > input {
+  width: 56px;
+  min-height: 40px;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+}

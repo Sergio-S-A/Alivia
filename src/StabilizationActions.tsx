@@ -8,12 +8,13 @@ import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
 import { canNgo } from './ngo-permissions';
 import { CommunityDialog as NgoDialog, CommunityResult as NgoResult } from './CommunityFeedback';
+import { QuickChips } from './QuickChips';
 
 type Field = { name: string; label: string; kind?: 'number' | 'select' | 'text'; options?: { id: string; name: string }[]; initial?: string; optional?: boolean; min?: number };
 type QuantityLimit = { productId: string; min?: number; max?: number };
 const incidentLabels: Record<string, string> = { RUTA_BLOQUEADA: 'Acceso bloqueado', INTERRUPCION: 'Interrupción temporal', ENTREGA_FALLIDA: 'Entrega no realizada', RETIRO_IMPOSIBLE: 'Retiro no realizado' };
-export function ActionForm({ data, command, busy, title, type, payload = {}, fields = [], lines, quantityLimits = [], positiveOnly = false, draftScope, expanded = false, onSaved }: PageProps & {
-  title: string; type: string; payload?: Record<string, unknown>; fields?: Field[]; lines?: Line[]; quantityLimits?: QuantityLimit[]; positiveOnly?: boolean; draftScope?: string; expanded?: boolean; onSaved?: (message: string) => void;
+export function ActionForm({ data, command, busy, title, type, payload = {}, fields = [], lines, quantityLimits = [], positiveOnly = false, draftScope, expanded = false, reasonPresets, onSaved }: PageProps & {
+  title: string; type: string; payload?: Record<string, unknown>; fields?: Field[]; lines?: Line[]; quantityLimits?: QuantityLimit[]; positiveOnly?: boolean; draftScope?: string; expanded?: boolean; reasonPresets?: readonly string[]; onSaved?: (message: string) => void;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const publishResult = useContext(OperationResultContext);
@@ -48,7 +49,8 @@ export function ActionForm({ data, command, busy, title, type, payload = {}, fie
         : f.kind === 'number' ? <IntegerInput aria-label={f.label} min={f.min ?? 0} required={!f.optional && f.name !== 'cap'} value={draft.values[f.name]} onValueChange={value => setDraft({ ...draft, values: { ...draft.values, [f.name]: value } })}/>
           : <input required={!f.optional} value={draft.values[f.name]} onChange={e => setDraft({ ...draft, values: { ...draft.values, [f.name]: e.target.value } })}/>}</label>)}
       {lines && draft.lines.map((l, i) => <label key={l.productId}>{productName(data, l.productId)} ({unit(data, l.productId)})<IntegerInput aria-label={`${productName(data, l.productId)} (${unit(data, l.productId)})`} required min={quantityLimits.find(limit => limit.productId === l.productId)?.min ?? 0} max={quantityLimits.find(limit => limit.productId === l.productId)?.max} value={l.quantity} onValueChange={value => setDraft({ ...draft, lines: draft.lines.map((line, index) => index === i ? { ...line, quantity: Number(value) } : line) })}/></label>)}
-      <label className="full">Motivo<textarea required maxLength={2000} value={draft.reason} onChange={e => setDraft({ ...draft, reason: e.target.value })}/></label></div>
+      {reasonPresets && <div className="full"><QuickChips label="Motivos rápidos" options={reasonPresets} value={draft.reason} onSelect={reason => setDraft({ ...draft, reason })}/></div>}
+      <label className="full">Motivo<textarea required maxLength={2000} rows={2} value={draft.reason} onChange={e => setDraft({ ...draft, reason: e.target.value })}/></label></div>
       <button className="btn secondary" disabled={busy || stale}>{reviewLabel}</button>
     </form>
     {type === 'WITHDRAW' && <p className="field-hint">Si no retiras ningún producto, se cancelará el retiro y se liberará la reserva. Una incidencia temporal conserva la reserva.</p>}{review && <ConfirmDialog title={title} label={confirmLabel} busy={busy} onClose={() => setReview(false)} onConfirm={save} confirmDisabled={stale} resultFocus={['COM', 'ONG'].includes(data.user.role) ? 'local' : 'global'}><ErrorBox error={error}/>
@@ -128,8 +130,11 @@ export function RouteVerification(p: PageProps & { dispatch: Dispatch; primary?:
   const [available, setAvailable] = useState(''), [source, setSource] = useState(''), [location, setLocation] = useState(p.dispatch.custody?.location ?? p.data.warehouses.find(w => w.id === p.dispatch.warehouseId)?.name ?? ''), [error, setError] = useState<unknown>(null);
   return <details className="details" open={p.primary || undefined} id={!p.dispatch.withdrawnAt && (needsAccessCheck(p.dispatch)) ? "operation-prerequisite" : undefined}><summary>Comprobar acceso</summary><ErrorBox error={error}/>
     <form onSubmit={e => { e.preventDefault(); void p.command('VERIFY_ROUTE', { id: p.dispatch.id, available: available === 'yes', source, location }).then(() => { setError(null); p.onSaved?.(); }).catch(setError); }}>
-      <label>Cómo lo comprobaste<textarea rows={2} required value={source} onChange={e => setSource(e.target.value)}/></label><label>Ubicación de la comprobación<input required value={location} onChange={e => setLocation(e.target.value)}/></label>
-      <label>Resultado de la comprobación<select required value={available} onChange={e => setAvailable(e.target.value)}><option value="">Selecciona el resultado</option><option value="yes">Acceso transitable según la comprobación</option><option value="no">Acceso no transitable</option></select></label><button className="btn secondary" disabled={p.busy || !available}>Registrar comprobación</button>
+      <QuickChips label="Cómo lo comprobaste" options={['En campo', 'Llamada a comunidad', 'Reporte vecinal', 'Defensa Civil']} value={source} onSelect={setSource}/>
+      <label>Fuente<input required placeholder="Toca arriba o escribe…" value={source} onChange={e => setSource(e.target.value)}/></label>
+      <label>Ubicación<input required value={location} onChange={e => setLocation(e.target.value)}/></label>
+      <QuickChips label="Estado de la ruta" options={['Transitable', 'Bloqueado']} value={available === 'yes' ? 'Transitable' : available === 'no' ? 'Bloqueado' : ''} onSelect={v => setAvailable(v === 'Transitable' ? 'yes' : v === 'Bloqueado' ? 'no' : '')}/>
+      <button className="btn primary" disabled={p.busy || !available || !source.trim() || !location.trim()}>Registrar comprobación</button>
     </form>
   </details>;
 }
