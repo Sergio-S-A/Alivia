@@ -120,14 +120,37 @@ export function NgoRequestsPage({ data }: PageProps) {
   </>;
 }
 function ContributionNavigation({ active }: { active: 'needs' | 'pending' | 'confirmed' | 'history' | 'recoverable' }) {
-  return <nav className="tabs contribution-nav" aria-label="Solicitudes"><Link to="/ong/solicitudes" className={active === 'needs' ? 'active' : ''}>Necesidades</Link><Link to="/ong/propuestas" className={active === 'pending' ? 'active' : ''}>Recomendadas</Link><Link to="/ong/asignaciones" className={active === 'confirmed' ? 'active' : ''}>Con aporte</Link><Link to="/ong/propuestas?tab=recoverable" className={active === 'recoverable' ? 'active' : ''}>Para retomar</Link><Link to="/ong/propuestas?tab=history" className={active === 'history' ? 'active' : ''}>Historial</Link></nav>;
+  const secondary = ['pending', 'recoverable', 'history'].includes(active);
+  return <div className="ngo-section-nav">
+    <nav className="tabs contribution-nav" aria-label="Solicitudes">
+      <Link to="/ong/solicitudes" className={active === 'needs' ? 'active' : ''}>Necesidades</Link>
+      <Link to="/ong/asignaciones" className={active === 'confirmed' ? 'active' : ''}>Con aporte</Link>
+    </nav>
+    <details className="ngo-more-views" open={secondary}>
+      <summary>Otras vistas</summary>
+      <div className="ngo-more-links">
+        <Link to="/ong/propuestas" className={active === 'pending' ? 'active' : ''}>Recomendadas</Link>
+        <Link to="/ong/propuestas?tab=recoverable" className={active === 'recoverable' ? 'active' : ''}>Para retomar</Link>
+        <Link to="/ong/propuestas?tab=history" className={active === 'history' ? 'active' : ''}>Historial</Link>
+      </div>
+    </details>
+  </div>;
 }
 export function ProposalsPage({ data }: PageProps) {
   const [tab] = useWorkspaceFilter('tab', 'pending'), rows = data.proposals.filter(p => tab === 'recoverable' ? p.state === 'EXPIRADA' : tab === 'pending' ? p.state === 'PENDIENTE' : p.state !== 'PENDIENTE');
-  return <><Header title="Solicitudes"/><ContributionNavigation active={tab === 'recoverable' ? 'recoverable' : tab === 'pending' ? 'pending' : 'history'}/><Panel>{rows.length ? <Table columns={['Comunidad', 'Productos', 'Estado', 'Acción']}>{rows.map(p => {
-    const request = data.requests.find(r => r.id === p.requestId)!;
-    return <tr key={p.id}><Cell label="Comunidad"><strong>{communeName(data, request.communeId)}</strong><small>{request.code}</small>{request.priority === 'Alta' && <small className="ngo-priority">Prioridad alta</small>}</Cell><Cell label="Productos"><LineItems data={data} lines={p.lines}/><small>{data.warehouses.find(w => w.id === p.warehouseId)?.name}</small></Cell><Cell label="Estado"><NgoStatus state={p.state}/></Cell><Cell label="Acción"><ActionLink to={`/ong/propuestas/${p.id}`}>{p.state === 'PENDIENTE' ? canNgo(data, 'contributions') ? 'Responder' : 'Ver solicitud' : p.state === 'EXPIRADA' && p.recoverable ? 'Retomar solicitud' : 'Ver resultado'}</ActionLink></Cell></tr>;
-  })}</Table> : <Empty title={tab === 'recoverable' ? 'No hay solicitudes que puedas retomar ahora' : tab === 'pending' ? 'No hay solicitudes sin responder' : 'No hay solicitudes en el historial'}/>}</Panel></>;
+  return <><Header title="Solicitudes"/><ContributionNavigation active={tab === 'recoverable' ? 'recoverable' : tab === 'pending' ? 'pending' : 'history'}/>
+    {rows.length ? <ul className="ngo-needs-list">{rows.map(p => {
+      const request = data.requests.find(r => r.id === p.requestId)!;
+      return <li key={p.id}>
+        <div className="ngo-need">
+          <h2>{communeName(data, request.communeId)}</h2>
+          <LineItems data={data} lines={p.lines}/>
+          <small>{request.priority === 'Alta' && 'Prioridad alta · '}{request.code} · {data.warehouses.find(w => w.id === p.warehouseId)?.name}</small>
+        </div>
+        <div className="ngo-row-end"><NgoStatus state={p.state}/><ActionLink to={`/ong/propuestas/${p.id}`}>{p.state === 'PENDIENTE' ? canNgo(data, 'contributions') ? 'Responder' : 'Ver' : p.state === 'EXPIRADA' && p.recoverable ? 'Retomar' : 'Ver'}</ActionLink></div>
+      </li>;
+    })}</ul> : <Empty title={tab === 'recoverable' ? 'Sin solicitudes para retomar' : tab === 'pending' ? 'Sin recomendaciones pendientes' : 'Sin historial'}/>}
+  </>;
 }
 export function ProposalDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
   const proposal = data.proposals.find(p => p.id === id);
@@ -173,14 +196,26 @@ export function ProposalDetail({ data, command, busy, id, embedded = false }: Pa
   </>;
 }
 export function AssignmentsPage({ data }: PageProps) {
-  return <><Header title="Solicitudes"/><ContributionNavigation active="confirmed"/><Panel>{data.assignments.length ? <Table columns={['Comunidad', 'Aporte confirmado', 'Estado', 'Acción']}>{data.assignments.map(a => <tr key={a.id}><Cell label="Comunidad"><strong>{communeName(data, data.requests.find(r => r.id === a.requestId)!.communeId)}</strong><small>{data.requests.find(r => r.id === a.requestId)?.code}</small></Cell><Cell label="Aporte confirmado"><LineItems data={data} lines={a.lines}/><small>{data.warehouses.find(w => w.id === a.warehouseId)?.name}</small></Cell><Cell label="Estado"><NgoStatus state={a.state === 'RESERVADA' && a.preparedAt ? 'PREPARADA' : a.state}/></Cell><Cell label="Acción"><ActionLink to={`/ong/asignaciones/${a.id}`}>{assignmentNeedsPreparation(a) && canNgo(data, 'deliveries') ? 'Preparar ayuda' : 'Ver aporte'}</ActionLink></Cell></tr>)}</Table> : <Empty title="Todavía no hay aportes confirmados" action={<Link className="btn primary" to="/ong/propuestas">Ver solicitudes</Link>}></Empty>}</Panel></>;
+  return <><Header title="Solicitudes"/><ContributionNavigation active="confirmed"/>
+    {data.assignments.length ? <ul className="ngo-needs-list">{data.assignments.map(a => {
+      const request = data.requests.find(r => r.id === a.requestId)!;
+      const needsPrep = assignmentNeedsPreparation(a) && canNgo(data, 'deliveries');
+      return <li key={a.id}>
+        <div className="ngo-need">
+          <h2>{communeName(data, request.communeId)}</h2>
+          <LineItems data={data} lines={a.lines}/>
+          <small>{request.code} · {data.warehouses.find(w => w.id === a.warehouseId)?.name}</small>
+        </div>
+        <div className="ngo-row-end"><NgoStatus state={a.state === 'RESERVADA' && a.preparedAt ? 'PREPARADA' : a.state}/>{needsPrep ? <Link className="btn primary" to={`/ong/asignaciones/${a.id}`}>Preparar ayuda</Link> : <ActionLink to={`/ong/asignaciones/${a.id}`}>Ver aporte</ActionLink>}</div>
+      </li>;
+    })}</ul> : <Empty title="Sin aportes confirmados" action={<Link className="btn primary" to="/ong/solicitudes">Ver necesidades</Link>}/>}
+  </>;
 }
 export function AssignmentDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
-  const [preparedFor, setPreparedFor] = useState('');
   const [review, setReview] = useState<{ signature: string; lines: Line[]; version: number }>(), [error, setError] = useState<unknown>();
   const assignment = data.assignments.find(a => a.id === id); if (!assignment) return <Missing/>;
   const request = data.requests.find(r => r.id === assignment.requestId)!, dispatch = data.dispatches.find(x => x.assignmentId === id);
-  const signature = preparationSignature(assignment), prepared = preparedFor === signature;
+  const signature = preparationSignature(assignment);
   const changed = Boolean(review && (review.signature !== signature || !canNgo(data, 'deliveries')));
   async function authorize() {
     if (!review || busy || changed) return;
@@ -196,16 +231,23 @@ export function AssignmentDetail({ data, command, busy, id, embedded = false }: 
     <section className="ngo-contribution"><div className="ngo-cargo-heading"><h2>{!assignment.preparedAt && !dispatch?.withdrawnAt ? 'Preparar aporte' : 'Aporte confirmado'}</h2><span>{data.warehouses.find(w => w.id === assignment.warehouseId)?.name}</span></div><LineItems data={data} lines={assignment.lines}/></section>
     {!review && <ErrorBox error={error}/>}<ReservationActions data={data} command={command} busy={busy} assignment={assignment}/>
     {assignmentNeedsPreparation(assignment) && !dispatch?.withdrawnAt && canNgo(data, 'deliveries') && <section className="ngo-preparation">
-      {preparedFor && !prepared && <Alert tone="warning">La carga cambió. Comprueba de nuevo los productos.</Alert>}
-      <label className="check"><input type="checkbox" disabled={busy || Boolean(assignment.issues?.length)} checked={prepared} onChange={e => setPreparedFor(e.target.checked ? signature : '')}/>Los productos y cantidades están preparados.</label>
-      <div className="ngo-operation-actions"><button id="operation-primary" className="btn primary" disabled={busy || !prepared || Boolean(assignment.issues?.length)} onClick={() => { setError(undefined); setReview(structuredClone({ signature, lines: assignment.lines, version: assignment.preparationVersion ?? 0 })); }}>Dejar disponible para recojo</button></div>
+      <div className="ngo-operation-actions"><button id="operation-primary" className="btn primary" disabled={busy || Boolean(assignment.issues?.length)} onClick={() => { setError(undefined); setReview(structuredClone({ signature, lines: assignment.lines, version: assignment.preparationVersion ?? 0 })); }}>Dejar disponible para recojo</button></div>
     </section>}
     {dispatch && !embedded && <Link className="btn primary" to={`/ong/despachos/${dispatch.id}`}>Ver seguimiento<ArrowRight size={17}/></Link>}
-    {review && <ConfirmDialog title="Dejar ayuda preparada" label="Confirmar preparación" resultFocus="local" busy={busy} confirmDisabled={changed} onClose={() => { setReview(undefined); setError(undefined); }} onConfirm={authorize}><ErrorBox error={error}/>{changed && <Alert tone="warning">La preparación cambió. Vuelve a revisar la salida.</Alert>}<p>{data.warehouses.find(w => w.id === assignment.warehouseId)?.name} → <strong>{communeName(data, request.communeId)}</strong></p><LineItems data={data} lines={review.lines}/><p>Las brigadas verán la carga, el origen y el destino para decidir si pueden asumirla.</p></ConfirmDialog>}
+    {review && <ConfirmDialog title="Dejar lista para recojo" label="Confirmar" resultFocus="local" busy={busy} confirmDisabled={changed} onClose={() => { setReview(undefined); setError(undefined); }} onConfirm={authorize}><ErrorBox error={error}/>{changed && <Alert tone="warning">La carga cambió. Revisa antes de confirmar.</Alert>}<p>{data.warehouses.find(w => w.id === assignment.warehouseId)?.name} → <strong>{communeName(data, request.communeId)}</strong></p><LineItems data={data} lines={review.lines}/></ConfirmDialog>}
   </>;
 }
 export function DispatchesPage({ data }: PageProps) {
-  return <><Header title="Seguimiento"/><Panel>{data.dispatches.length ? <Table columns={['Comunidad', 'Ayuda', 'Estado', 'Acción']}>{data.dispatches.map(x => <tr key={x.id}><Cell label="Comunidad"><strong>{communeName(data, x.communeId)}</strong><small>{x.code} · {data.requests.find(r => r.id === x.requestId)?.code}</small><small>{data.brigades.find(b => b.id === x.brigadeId)?.name}</small></Cell><Cell label="Ayuda"><LineItems data={data} lines={x.lines}/><small>{data.warehouses.find(w => w.id === x.warehouseId)?.name}</small></Cell><Cell label="Estado"><NgoStatus state={receiptStatus(data.receipts.find(r => r.dispatchId === x.id), x.state)}/></Cell><Cell label="Acción"><ActionLink to={`/ong/despachos/${x.id}`}>Ver seguimiento</ActionLink></Cell></tr>)}</Table> : <Empty title="No hay entregas autorizadas" action={<Link className="btn secondary" to="/ong/asignaciones">Ver aportes confirmados</Link>}/>}</Panel></>;
+  return <><Header title="Entregas"/>
+    {data.dispatches.length ? <ul className="ngo-needs-list">{data.dispatches.map(x => <li key={x.id}>
+      <div className="ngo-need">
+        <h2>{communeName(data, x.communeId)}</h2>
+        <LineItems data={data} lines={x.lines}/>
+        <small>{x.code} · {data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Sin brigada'}</small>
+      </div>
+      <div className="ngo-row-end"><NgoStatus state={receiptStatus(data.receipts.find(r => r.dispatchId === x.id), x.state)}/><ActionLink to={`/ong/despachos/${x.id}`}>Ver seguimiento</ActionLink></div>
+    </li>)}</ul> : <Empty title="Sin entregas activas" action={<Link className="btn secondary" to="/ong/asignaciones">Ver aportes</Link>}/>}
+  </>;
 }
 export function OngDispatchDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
   const [managing, setManaging] = useState(false), [message, setMessage] = useState('');

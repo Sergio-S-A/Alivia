@@ -150,3 +150,13 @@
 @media(max-width:480px){.ngo-needs-list>li{grid-template-columns:minmax(0,1fr)}.ngo-needs-list>li>.btn.primary{justify-self:start}}
 .ngo-empty-work { display: grid; gap: 4px; }
 .ngo-empty-work > p { margin: 0; }
+.ngo-section-nav { display: grid; gap: 6px; margin-bottom: 12px; }
+.ngo-more-views { font-size: 13px; color: var(--muted); }
+.ngo-more-views > summary { min-height: 40px; padding: 8px 0; cursor: pointer; color: var(--primary-dark); font-weight: 600; }
+.ngo-more-links { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-bottom: 6px; }
+.ngo-more-links > a { min-height: 36px; display: inline-flex; align-items: center; color: var(--muted); font-weight: 500; }
+.ngo-more-links > a.active { color: var(--primary-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.ngo-row-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+@media (max-width: 480px) {
+  .ngo-row-end { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+}

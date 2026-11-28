@@ -87,12 +87,12 @@ export function CommunityProfile(p: PageProps) {
   const area = commune.administrativeArea;
   const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
   const pendingReceipts = p.data.workspace.summary.pendingReceipts;
-  const pendingRequests = p.data.workspace.summary.requests - p.data.workspace.summary.fulfilled;
+  const totalRequests = p.data.workspace.summary.requests;
   const nextReceipt = p.data.dispatches.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !p.data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
   const receiptTarget = pendingReceipts === 1 && nextReceipt ? `/comuna/recepciones/${nextReceipt.id}` : '/comuna/recepciones?receiptSection=pending';
-  const receiptAction = `${representative(p) ? 'Verificar' : 'Consultar'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
+  const receiptAction = `${representative(p) ? 'Confirmar' : 'Ver'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
   const invited = p.data.communityAccessVersion && p.data.admissions?.some(a => a.state === 'INVITED');
-  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 3);
+  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 4);
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
   return <>
     <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
@@ -102,16 +102,19 @@ export function CommunityProfile(p: PageProps) {
       {create && <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
         <Plus size={20} aria-hidden="true"/><span><strong>Solicitar ayuda</strong></span><ChevronRight size={18} aria-hidden="true"/>
       </Link>}
-      <Link to="/comuna/solicitudes" className={create ? "community-home-notice" : "community-home-notice primary-task"}>
-        <ClipboardList size={20} aria-hidden="true"/><span><strong>Ver solicitudes</strong>{pendingRequests > 0 && <small>{pendingRequests} {pendingRequests === 1 ? 'solicitud pendiente' : 'solicitudes pendientes'}</small>}</span><ChevronRight size={18} aria-hidden="true"/>
-      </Link>
       {pendingReceipts > 0 && <Link to={receiptTarget} className="community-home-notice receipt">
-        <PackageCheck size={20} aria-hidden="true"/><span><strong>{receiptAction}</strong><small>{pendingReceipts} {pendingReceipts === 1 ? 'entrega por confirmar' : 'entregas por confirmar'}</small></span><ChevronRight size={18} aria-hidden="true"/>
+        <PackageCheck size={20} aria-hidden="true"/><span><strong>{receiptAction}</strong><small>{pendingReceipts} por confirmar</small></span><ChevronRight size={18} aria-hidden="true"/>
       </Link>}
-      {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Invitación a otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
+      {!activeRequests.length && <Link to="/comuna/solicitudes" className={create ? "community-home-notice" : "community-home-notice primary-task"}>
+        <ClipboardList size={20} aria-hidden="true"/><span><strong>Solicitudes</strong>{totalRequests > 0 && <small>{totalRequests} registradas</small>}</span><ChevronRight size={18} aria-hidden="true"/>
+      </Link>}
+      {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
     </nav>}
     {!editing && activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
-      <h2 id="community-home-requests-title">En curso</h2>
+      <div className="community-home-requests-heading">
+        <h2 id="community-home-requests-title">Solicitudes en curso</h2>
+        <Link to="/comuna/solicitudes">Ver todas ({totalRequests})</Link>
+      </div>
       <RequestList data={p.data} rows={activeRequests}/>
     </section>}
     <CommunitySelector {...p}/>

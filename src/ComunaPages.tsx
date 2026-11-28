@@ -3,7 +3,7 @@ import { useWorkspaceFilter } from './WorkspaceControls';
 import RequestCorrection from './RequestCorrection';
 export { ReceiptDetail } from './ReceptionForm';
 import { PriorityReason } from './AssessmentSummary';
-import { useContext, useId } from 'react';
+import { useContext, useEffect, useId } from 'react';
 import { communityRequestStep } from './request-progress';
 import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
@@ -69,8 +69,14 @@ export function ReceiptsPage({ data }: PageProps) {
   const groups = data.workspace.receiptGroups ?? { pending: 0, expected: 0, completed: 0 };
   const labels = { pending: 'Por confirmar', expected: 'Esperadas', completed: 'Finalizadas' };
   const current = Object.hasOwn(labels, section) ? section as keyof typeof labels : 'pending';
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('receiptSection')) return;
+    if (groups.pending > 0) return;
+    const next = groups.expected > 0 ? 'expected' : groups.completed > 0 ? 'completed' : null;
+    if (next && next !== current) setSection(next);
+  }, [groups.pending, groups.expected, groups.completed, current, setSection]);
   return <><Header title="Recepciones"/><div className="community-receipt-tabs" role="tablist" aria-label="Entregas" onKeyDown={tabKeys}>{Object.entries(labels).map(([key, label]) => <button key={key} id={`${tabsId}-${key}`} role="tab" aria-selected={current === key} aria-controls={`${tabsId}-content`} tabIndex={current === key ? 0 : -1} onClick={() => setSection(key)}>{label}<span>{groups[key as keyof typeof groups]}</span></button>)}</div>
-    <section role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${current}`}><Panel>{data.dispatches.length ? <ReceiptList data={data} rows={data.dispatches}/> : <Empty title={current === 'pending' ? 'No hay entregas por confirmar' : current === 'expected' ? 'No hay entregas esperadas' : 'Aún no hay recepciones finalizadas'}/>}</Panel></section>
+    <section role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${current}`}>{data.dispatches.length ? <ReceiptList data={data} rows={data.dispatches}/> : <Empty title={current === 'pending' ? 'Sin entregas por confirmar' : current === 'expected' ? 'Sin entregas esperadas' : 'Sin recepciones finalizadas'}/>}</section>
   </>;
 }
 function ReceiptList({ data, rows }: { data: PageProps['data']; rows: Dispatch[] }) {

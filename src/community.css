@@ -145,5 +145,7 @@
 /* Home: actions first, then what is already in progress; capped width on desktop. */
 .community-home-notices, .community-home-requests, .community-context-filter, .community-profile-details { max-width: 46rem; }
 .community-home-requests { margin: 4px 0 8px; }
-.community-home-requests > h2 { margin: 0; font-size: 15px; color: var(--muted); font-weight: 600; }
-.community-home-requests .community-list { margin-top: 4px; gap: 0; }
+.community-home-requests-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.community-home-requests-heading > h2 { margin: 0; font-size: 15px; color: var(--muted); font-weight: 600; }
+.community-home-requests-heading > a { font-size: 13px; font-weight: 600; color: var(--primary-dark); min-height: 44px; display: inline-flex; align-items: center; }
+.community-home-requests .community-list { margin-top: 0; gap: 0; }

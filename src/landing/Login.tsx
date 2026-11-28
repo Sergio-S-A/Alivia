@@ -87,7 +87,7 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
     document.getElementById('login-email')?.focus();
   }
 
-  const returnTo = guidance?.accessType === 'COM' ? '/?opcion=necesito' : guidance ? '/?opcion=ayudar' : '/';
+  const returnTo = guidance?.accessType === 'COM' ? '/' : guidance ? '/?opcion=ayudar' : '/';
   const primaryAccounts = mainEmails.flatMap(address => accounts.filter(account => account.email === address));
   return <main id="main" className="login-page guided-login" tabIndex={-1}>
     <div className="login-form-section"><div className="login-box">

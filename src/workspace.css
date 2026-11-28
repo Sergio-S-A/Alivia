@@ -168,3 +168,64 @@
 .heading-emergency > summary strong { color: var(--primary-dark); font-weight: 600; }
 .heading-emergency[open] > .operational-emergency-filter { margin-top: 0; }
 .heading-filters > .heading-emergency { margin-top: 0; }
+
+/* Smooth route transitions without blanking the viewport. */
+.route-switching { opacity: .62; pointer-events: none; transition: opacity .15s; }
+
+/* Mobile one-handed bottom navigation. */
+.mobile-bottom-nav { display: none; }
+@media (max-width: 760px) {
+  .mobile-bottom-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 1000;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mobile-bottom-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 56px;
+    padding: 6px 4px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    border-top: 2px solid transparent;
+    text-align: center;
+  }
+  .mobile-bottom-item.active {
+    color: var(--primary-dark);
+    font-weight: 600;
+    border-top-color: var(--primary);
+  }
+  .mobile-bottom-icon { position: relative; display: inline-flex; }
+  .mobile-bottom-icon > b {
+    position: absolute;
+    top: -4px;
+    right: -10px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .app-shell:has(.mobile-bottom-nav) .main-content {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .app-shell:has(.mobile-bottom-nav) .ngo-operation-actions,
+  .app-shell:has(.mobile-bottom-nav) .request-entry-actions,
+  .app-shell:has(.mobile-bottom-nav) form > .form-actions {
+    bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}

@@ -34,6 +34,6 @@ export default function SupportRequest({ data, command, busy, id, onWarehouseCha
       {allowed && <div className="ngo-operation-actions"><button className="btn primary" disabled={busy || !draft.warehouseId || !warehouses.length}>Confirmar aporte</button></div>}
     </form>
     {!warehouses.length && <Alert>Registra un almacén y sus existencias para aportar.</Alert>}
-    {review && <ConfirmDialog title="Confirmar aporte" label="Confirmar y reservar" busy={busy} confirmDisabled={changed} resultFocus="local" onClose={() => setReview(undefined)} onConfirm={commit}><ErrorBox error={error}/>{changed && <Alert tone="warning">La solicitud o el inventario cambió. Revisa otra vez; tus cantidades se conservan.</Alert>}<LineItems data={data} lines={review.lines}/><p>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</p><p>Quedarán reservadas para esta solicitud. Después podrás dejarlas preparadas para las brigadas.</p></ConfirmDialog>}
+    {review && <ConfirmDialog title="Confirmar aporte" label="Confirmar y reservar" busy={busy} confirmDisabled={changed} resultFocus="local" onClose={() => setReview(undefined)} onConfirm={commit}><ErrorBox error={error}/>{changed && <Alert tone="warning">El saldo cambió. Revisa antes de confirmar.</Alert>}<LineItems data={data} lines={review.lines}/><p>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</p></ConfirmDialog>}
   </>;
 }
