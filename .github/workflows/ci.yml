@@ -1,0 +1,30 @@
+name: Validar Alivía
+
+on:
+  push:
+    branches: [main, desarrollo]
+  pull_request:
+    branches: [main, desarrollo]
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Preparar verificación de PDF y cartografía
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils python3
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/check-f1-documentation.mjs

@@ -1,0 +1,199 @@
+{
+  "url": "https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A40%5D%3Bnode%5B%22place%22%5D%5B%22name%22~%22%5E%28Piura%7CCatacaos%7CLa%20Arena%7CCucungar%C3%A1%7CCucungara%7CLa%20Uni%C3%B3n%7CBernal%7CMonte%20Castillo%7CCastilla%7CSan%20Mart%C3%ADn%29%24%22%5D%28-5.6%2C-80.9%2C-5.05%2C-80.5%29%3Bout%20body%3B",
+  "response": {
+    "version": 0.6,
+    "generator": "Overpass API 0.7.62.11 87bfad18",
+    "osm3s": {
+      "timestamp_osm_base": "2026-10-10T23:52:31Z",
+      "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+    },
+    "elements": [
+      {
+        "type": "node",
+        "id": 272379571,
+        "lat": -5.1971052,
+        "lon": -80.6266607,
+        "tags": {
+          "capital": "4",
+          "ele": "36",
+          "name": "Piura",
+          "name:de": "Piura",
+          "name:en": "Piura",
+          "name:es": "Piura",
+          "name:pl": "Piura",
+          "name:ru": "Пьюра",
+          "name:uk": "Піура",
+          "old_name": "San Miguel de Piura",
+          "place": "city",
+          "population": "473025",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI",
+          "website": "http://www.munipiura.gob.pe/",
+          "wikidata": "Q223966",
+          "wikipedia": "es:Piura"
+        }
+      },
+      {
+        "type": "node",
+        "id": 320109749,
+        "lat": -5.2654817,
+        "lon": -80.6760774,
+        "tags": {
+          "capital": "8",
+          "ele": "27",
+          "name": "Catacaos",
+          "place": "town",
+          "population": "44124",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI 2017",
+          "wikidata": "Q3312424",
+          "wikipedia": "es:Catacaos"
+        }
+      },
+      {
+        "type": "node",
+        "id": 2610809562,
+        "lat": -5.3466201,
+        "lon": -80.710859,
+        "tags": {
+          "capital": "8",
+          "ele": "25",
+          "name": "La Arena",
+          "place": "town",
+          "population": "14729",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI 2017",
+          "website": "https://www.munilaarena.gob.pe/",
+          "wikidata": "Q125217433",
+          "wikipedia": "es:La Arena (Piura)"
+        }
+      },
+      {
+        "type": "node",
+        "id": 2610809567,
+        "lat": -5.4043679,
+        "lon": -80.7439051,
+        "tags": {
+          "capital": "8",
+          "ele": "14",
+          "name": "La Unión",
+          "place": "town",
+          "population": "19155",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI 2017",
+          "wikidata": "Q27194506",
+          "wikipedia": "es:La Unión (Piura)"
+        }
+      },
+      {
+        "type": "node",
+        "id": 2611314855,
+        "lat": -5.4628508,
+        "lon": -80.7423694,
+        "tags": {
+          "capital": "8",
+          "ele": "15",
+          "name": "Bernal",
+          "place": "town",
+          "population": "4007",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI",
+          "wikidata": "Q49277262",
+          "wikipedia": "es:Bernal (Sechura)"
+        }
+      },
+      {
+        "type": "node",
+        "id": 3285241339,
+        "lat": -5.3202649,
+        "lon": -80.6636591,
+        "tags": {
+          "capital": "8",
+          "ele": "23",
+          "name": "Cucungará",
+          "place": "town",
+          "population": "8857",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI",
+          "wikidata": "Q125643936",
+          "wikipedia": "es:Cucungará"
+        }
+      },
+      {
+        "type": "node",
+        "id": 3285242971,
+        "lat": -5.2016348,
+        "lon": -80.6224752,
+        "tags": {
+          "capital": "8",
+          "ele": "34",
+          "name": "Castilla",
+          "place": "suburb",
+          "population": "145182",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI"
+        }
+      },
+      {
+        "type": "node",
+        "id": 6898150206,
+        "lat": -5.4504131,
+        "lon": -80.740175,
+        "tags": {
+          "name": "Bernal",
+          "place": "hamlet"
+        }
+      },
+      {
+        "type": "node",
+        "id": 7573595458,
+        "lat": -5.1819614,
+        "lon": -80.6692399,
+        "tags": {
+          "alt_name": "Centro Urbano San Martín",
+          "capital": "8",
+          "ele": "38",
+          "name": "San Martín",
+          "place": "suburb",
+          "population": "165712",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI",
+          "wikidata": "Q125754332",
+          "wikipedia": "es:Centro Urbano San Martín"
+        }
+      },
+      {
+        "type": "node",
+        "id": 10274360978,
+        "lat": -5.5634509,
+        "lon": -80.8143407,
+        "tags": {
+          "name": "San Martín",
+          "place": "neighbourhood",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/"
+        }
+      },
+      {
+        "type": "node",
+        "id": 10279069262,
+        "lat": -5.2791699,
+        "lon": -80.7130669,
+        "tags": {
+          "name": "Monte Castillo",
+          "place": "town",
+          "population": "3365",
+          "population:date": "2017",
+          "source": "http://sigmed.minedu.gob.pe/mapaeducativo/",
+          "source:population": "INEI",
+          "wikidata": "Q125739415",
+          "wikipedia": "es:Monte Castillo (Piura)"
+        }
+      }
+    ]
+  }
+}
