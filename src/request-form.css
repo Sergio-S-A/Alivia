@@ -1,6 +1,14 @@
-.request-entry { max-width: 980px; display: grid; gap: 16px; }
+.request-entry { max-width: 680px; display: grid; gap: 12px; }
 .request-body { min-width: 0; border: 0; margin: 0; padding: 0; }
-.request-entry-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.request-step-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+.request-step-bar > button { min-height: 38px; padding: 6px 10px; border: 0; border-bottom: 2px solid var(--border); background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; text-align: center; }
+.request-step-bar > button.active { color: var(--primary-dark); border-bottom-color: var(--primary); }
+.request-summary-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #e6eff1; font-size: 13px; color: var(--muted); }
+.request-summary-line > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.request-summary-line > div > svg { flex-shrink: 0; color: var(--primary); }
+.request-summary-line strong { color: var(--text); }
+.request-summary-line .btn { min-height: 40px; padding: 4px 0; flex-shrink: 0; }
+.request-details-drawer { display: grid; gap: 12px; padding-top: 4px; }
 
 /* Open, borderless layout: no heavy boxes or thick dividers. */
 .request-catalog { min-width: 0; margin: 0; padding: 0; border: 0; outline: none; }

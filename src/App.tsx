@@ -108,6 +108,9 @@ function Sidebar({ data, path, open, close, logout, command, busy }: { data: Dat
     </aside></>;
 }
 function MobileBottomNav({ data, path }: { data: Data; path: string }) {
+  // Hide bottom nav on focused task screens (forms and operation details) to maximize mobile space.
+  const focusedTask = /\/(?:nueva|nuevo)$/.test(path) || /\/(?:solicitudes|recepciones|despachos|asignaciones|propuestas|emergencias|informes|productos)\/[^/]+$/.test(path);
+  if (focusedTask) return null;
   const role = data.user.role;
   const canRequest = role === 'COM' && (data.communityAccessVersion ? Boolean(data.user.permissions?.includes('requests')) : data.emergencies.some(e => e.id === data.activeEmergencyId && e.state === 'ACTIVA'));
   const items: { path: string; label: string; icon: typeof Truck; count?: number; match?: (p: string) => boolean }[] =

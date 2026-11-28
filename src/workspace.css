@@ -128,16 +128,14 @@
 }
 
 @media (max-width: 760px) {
-  .main-content {
-    padding: 18px 16px 32px;
-  }
-
-  .page-heading {
-    margin-block-end: 16px;
-  }
-
   .mobile-bar {
-    min-height: 60px;
+    min-height: 50px;
+    padding: 5px 12px;
+  }
+
+  .mobile-bar > .alivia-logo {
+    width: 64px;
+    height: 30px;
   }
 
   .mobile-bar .session-account > span {
@@ -151,14 +149,52 @@
 
   .mobile-bar > .mobile-menu {
     width: auto;
-    min-width: 44px;
+    min-width: 40px;
+    min-height: 40px;
     flex: 0 0 auto;
     gap: 5px;
+    padding: 6px 10px;
     font-size: .8125rem;
   }
 
+  .page-heading {
+    margin-block-end: 12px;
+  }
+
+  .page-heading.has-back .heading-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .page-heading.has-back .back {
+    margin: 0;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .page-heading.has-back .back > span {
+    display: none;
+  }
+
+  .page-heading.has-back .page-refresh {
+    display: none;
+  }
+
+  .main-content {
+    padding: 12px 16px 24px;
+  }
+
   .heading-action > .page-refresh {
-    min-height: 44px;
+    min-height: 40px;
   }
 }
 
