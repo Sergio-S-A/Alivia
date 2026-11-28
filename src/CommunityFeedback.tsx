@@ -1,4 +1,4 @@
-import { useEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Alert, DetailDialog } from './ui';
 
@@ -13,12 +13,14 @@ export function revealInvalidControl(event: FormEvent<HTMLFormElement>) {
 
 export function CommunityResult({ message }: { message?: string }) {
   const result = useRef<HTMLDivElement>(null);
+  const [dismissed, setDismissed] = useState<string>();
   useEffect(() => {
     if (!message) return;
-    result.current?.focus({ preventScroll: true });
-    result.current?.scrollIntoView({ block: 'nearest' });
+    setDismissed(undefined);
+    const timer = setTimeout(() => setDismissed(message), 5500);
+    return () => clearTimeout(timer);
   }, [message]);
-  return message ? <div ref={result} className="community-result" tabIndex={-1}><Alert tone="success">{message}</Alert></div> : null;
+  return message && message !== dismissed ? <div ref={result} className="community-result floating-toast" tabIndex={-1} role="status"><Alert tone="success">{message}</Alert><button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setDismissed(message)}><X size={16}/></button></div> : null;
 }
 
 export function CommunityDialog({ title, children, busy = false, close, map = false }: { title: string; children: ReactNode; busy?: boolean; close: () => void; map?: boolean }) {

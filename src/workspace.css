@@ -230,9 +230,58 @@
 /* Smooth route transitions without blanking the viewport. */
 .route-switching { opacity: .62; pointer-events: none; transition: opacity .15s; }
 
-/* Mobile one-handed bottom navigation. */
+/* Clear "Where am I?" identity in the top bar: bold entity + subtle role pill. */
+.session-role-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e6f4f6;
+  color: var(--primary-dark);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.session-entity-name {
+  color: var(--deep);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Floating top notifications: NEVER push or shift screen content. */
+.operation-result,
+.continuity-notice,
+.floating-toast,
+.main-content > .error-feedback {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  z-index: 1600;
+  box-shadow: 0 8px 24px #0f2c3629;
+}
+.floating-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #edf8f3;
+  border: 1px solid #96ccb9;
+  border-radius: 10px;
+  padding: 4px 8px 4px 4px;
+}
+.floating-toast > .alert { border: 0; background: transparent; flex: 1; margin: 0; padding: 8px 10px; }
+.floating-toast > .icon-btn { border: 0; background: transparent; flex-shrink: 0; }
+
+/* Mobile one-handed bottom navigation with clear active section pill. */
 .mobile-bottom-nav { display: none; }
 @media (max-width: 760px) {
+  .mobile-bar .session-account { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+  .mobile-bar .session-account > span.session-role-pill { display: inline-block; }
   .mobile-bottom-nav {
     position: fixed;
     inset: auto 0 0 0;
@@ -240,9 +289,10 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
     background: var(--surface);
     border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
   }
   .mobile-bottom-item {
     display: flex;
@@ -250,18 +300,18 @@
     align-items: center;
     justify-content: center;
     gap: 2px;
-    min-height: 56px;
-    padding: 6px 4px;
+    min-height: 50px;
+    padding: 4px 4px;
     color: var(--muted);
     font-size: 11px;
-    font-weight: 500;
-    border-top: 2px solid transparent;
+    font-weight: 600;
+    border-radius: 10px;
     text-align: center;
   }
   .mobile-bottom-item.active {
     color: var(--primary-dark);
-    font-weight: 600;
-    border-top-color: var(--primary);
+    background: #e6f4f6;
+    font-weight: 700;
   }
   .mobile-bottom-icon { position: relative; display: inline-flex; }
   .mobile-bottom-icon > b {

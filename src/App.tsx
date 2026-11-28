@@ -237,6 +237,11 @@ export default function App() {
   const [online, setOnline] = useState(navigator.onLine);
   const [sessionNotice, setSessionNotice] = useState(false);
   useEffect(() => {
+    if (!toast || recoveryLink) return;
+    const timer = setTimeout(() => setToast(''), 5500);
+    return () => clearTimeout(timer);
+  }, [toast, recoveryLink]);
+  useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);

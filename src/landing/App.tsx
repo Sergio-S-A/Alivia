@@ -24,16 +24,15 @@ export function App({ search }: { search: string }) {
       {intent === null && <>
         <div className="help-entry-actions">
           <button type="button" className="help-entry-action is-solid" onClick={() => navigate('/?opcion=ayudar')}>
-            <HandHeart size={25} aria-hidden="true"/><strong>Quiero ayudar</strong><ArrowRight size={20} aria-hidden="true"/>
+            <HandHeart size={30} aria-hidden="true"/><span><strong>Quiero ayudar</strong><small>Aportar o trasladar ayuda</small></span><ArrowRight size={22} aria-hidden="true"/>
           </button>
           <button type="button" className="help-entry-action" onClick={() => navigate(`/login?acceso=${community.code}`)}>
-            <PackageOpen size={25} aria-hidden="true"/><strong>Necesito ayuda</strong><ArrowRight size={20} aria-hidden="true"/>
+            <PackageOpen size={30} aria-hidden="true"/><span><strong>Necesito ayuda</strong><small>Pedir ayuda para mi comunidad</small></span><ArrowRight size={22} aria-hidden="true"/>
           </button>
         </div>
-        <Link className="help-entry-signin" to="/login">Iniciar sesión</Link>
         <details className="help-entry-about">
           <summary>¿Qué es Alivía?</summary>
-          <p>Conecta necesidades verificadas de comunidades con organizaciones y brigadas, hasta confirmar la entrega.</p>
+          <p>Alivía conecta comunidades en emergencia con organizaciones y brigadas para coordinar y confirmar la entrega real de ayuda.</p>
         </details>
       </>}
       {intent === 'ayudar' && <div className="help-entry-routes" aria-label="Opciones para colaborar">

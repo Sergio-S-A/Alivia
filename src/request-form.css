@@ -79,6 +79,7 @@
 }
 .request-entry-actions > small { margin-right: auto; color: var(--muted); font-size: 12px; }
 .request-entry-actions > .btn { min-height: 46px; }
+.request-draft-indicator { display: block; width: 100%; min-height: 18px; color: var(--muted); font-size: 12px; text-align: center; }
 .request-entry > .error-feedback { margin: 0; }
 
 .request-place-options { display: grid; gap: 6px; }

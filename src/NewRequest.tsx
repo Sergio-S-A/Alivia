@@ -7,8 +7,8 @@ import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
 import RequestPopulation from './RequestPopulation';
 import { CommunityDialog, revealInvalidControl } from './CommunityFeedback';
-import { Alert, ConfirmDialog, ErrorBox, FieldError, Header, LineItems, Link, navigate } from './ui';
-import { prepareRequestReview, relatedPendingRequests, requestDestination, requestReviewChanged, type RequestDraft, type RequestReview } from './request-draft';
+import { Alert, ConfirmDialog, ErrorBox, FieldError, Header, LineItems, navigate } from './ui';
+import { prepareRequestReview, requestDestination, requestReviewChanged, type RequestDraft, type RequestReview } from './request-draft';
 import { QuickChips } from './QuickChips';
 
 const situationPresets = ['Lluvias / inundación', 'Sismo', 'Incendio', 'Sin agua o luz', 'Vía bloqueada', 'Familias albergadas'] as const;
@@ -49,7 +49,6 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const form = useRef<HTMLFormElement>(null), duplicateField = useRef<HTMLTextAreaElement>(null), sending = useRef(false);
   const destination = requestDestination(data, draft.centerId);
   const event = data.emergencies.find(e => e.id === draft.emergencyId);
-  const related = relatedPendingRequests(data, draft);
   const duplicateError = reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
   const staleReview = Boolean(review && requestReviewChanged(data, review));
   const selectedCount = draft.lines.filter(l => l.quantity > 0).length;
@@ -112,8 +111,8 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     {!allowed ? <Alert>Tu cuenta no puede registrar solicitudes en este momento.</Alert> : <form ref={form} className="request-entry" onSubmit={check} onInvalidCapture={revealInvalidControl}>
       <fieldset className="request-body" disabled={busy} aria-label="Datos de la solicitud">
         <div className="request-step-bar" aria-label="Paso actual">
-          <button type="button" className={step === 1 ? 'active' : ''} onClick={() => setStep(1)}>1. Productos{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
-          <button type="button" className={step === 2 ? 'active' : ''} onClick={goToStep2}>2. Situación</button>
+          <button type="button" className={step === 1 ? 'active' : ''} onClick={() => setStep(1)}>Paso 1 de 2 · Productos{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+          <button type="button" className={step === 2 ? 'active' : ''} onClick={goToStep2}>Paso 2 de 2 · Situación</button>
         </div>
         {step === 1 && <fieldset className="request-catalog" id="request-products" tabIndex={-1}><legend>¿Qué necesitas?</legend>
           {data.products.map(product => {
@@ -155,15 +154,14 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
             <section className="request-destination" id="request-destination" tabIndex={-1} aria-label="Lugar de entrega"><div><MapPin size={18}/><div><span>Entrega</span><strong>{destination?.name ?? 'Selecciona un lugar'}</strong></div><button type="button" className="btn text" aria-label="Cambiar lugar de entrega" onClick={() => { requestMap(false); setDialog('destination'); }}>Cambiar</button></div><FieldError error={error} field="centerId"/></section>
             {data.emergencyAccessVersion && (draft.emergencyId || data.emergencies.some(e => e.state === 'ACTIVA')) && <div className="request-event" id="request-event" tabIndex={-1}><div><span>{event?.name ?? (draft.emergencyId ? 'Evento no disponible' : 'Sin evento')}</span><button type="button" className="btn text" aria-label={draft.emergencyId ? 'Cambiar evento relacionado' : undefined} onClick={() => setDialog('event')}>{draft.emergencyId ? 'Cambiar' : 'Vincular evento'}</button></div><FieldError error={error} field="emergencyId"/></div>}
           </div>}
-          {related.length > 0 && <aside className="request-duplicates"><strong>Ya solicitaste estos productos</strong><div>{related.slice(0, 3).map(request => <Link key={request.id} to={`/comuna/solicitudes/${request.id}?emergency=${request.emergencyId ?? 'none'}`}>Ver {request.code}</Link>)}</div><label>Motivo adicional<textarea rows={2} maxLength={2000} value={draft.duplicateReason} onChange={event => setDraft({ ...draft, duplicateReason: event.target.value })}/></label></aside>}
         </div>}
       </fieldset>
       {draftWarning && <Alert tone="warning">{draftWarning}</Alert>}<ErrorBox error={error} reveal={false}/>
       <div className="request-entry-actions">
-        {draftState.dirty && !draftWarning && <small role="status">{draftState.restored ? 'Borrador recuperado' : 'Borrador guardado'}</small>}
         {step === 1
           ? <button type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
           : <button type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
+        <small className="request-draft-indicator" role="status">{draftState.dirty && !draftWarning ? (draftState.restored ? 'Borrador recuperado' : 'Borrador guardado') : '\u00a0'}</small>
       </div>
     </form>}
     {allowed && dialog && <CommunityDialog title={dialog === 'destination' ? 'Lugar de entrega' : 'Evento relacionado'} busy={busy} close={() => setDialog(undefined)}>

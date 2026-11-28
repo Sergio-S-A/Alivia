@@ -23,7 +23,7 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
     return <li className="community-list-item request-list-item" key={r.id}>
       <div className="community-list-title">
         <p className="community-request-items">{r.lines.map(line => <span key={line.productId}>{num(line.quantity)} {productName(data, line.productId)}</span>)}</p>
-        <small>{r.code} · <time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
+        <small><time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
       </div>
       <span className="community-list-status">{status}</span>
       <ActionLink to={`/comuna/solicitudes/${r.id}`}>Consultar seguimiento</ActionLink>

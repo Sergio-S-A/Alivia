@@ -128,7 +128,16 @@
 .community-request-filter .operational-emergency-filter { margin: 0; }
 .community-request-count { color: var(--muted); font-size: 13px; }
 .community-request-items { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 0 4px; font-weight: 600; }
-.community-list-status { color: var(--primary-dark); font-size: 13px; font-weight: 600; }
+.community-list-status {
+  display: inline-block;
+  width: fit-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #e6f4f6;
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
 @media (max-width: 760px) {
   .community-requests > .btn.primary { width: 100%; }
   .request-list-item { grid-template-columns: minmax(0, 1fr); gap: 5px; }

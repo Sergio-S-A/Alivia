@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import Wordmark from './Wordmark';
 import { api, post } from '../api';
@@ -35,8 +35,6 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
   const [error, setError] = useState<unknown>(null);
   const [access, setAccess] = useState<LoginAccess>();
   const [accessAttempt, setAccessAttempt] = useState(0);
-  const [showAccessType, setShowAccessType] = useState(false);
-  const accessTypeOptions = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,11 +51,7 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
 
   useEffect(() => {
     setAccessType(preferredAccess);
-    setShowAccessType(false);
   }, [preferredAccess]);
-  useEffect(() => {
-    if (showAccessType) accessTypeOptions.current?.querySelector('select')?.focus();
-  }, [showAccessType]);
 
   useEffect(() => {
     const available = access?.demoUsernames ?? demoUsernames;
@@ -95,8 +89,8 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         <Wordmark/>
         <Link to={returnTo} className="login-home"><ArrowLeft size={17} aria-hidden="true"/>{guidance ? 'Volver' : 'Inicio'}</Link>
       </div>
-      <h1>Iniciar sesión</h1>
-      {guidance && accessType === preferredAccess && !showAccessType && <p className="guided-login-hint">{guidance.hint}</p>}
+      <h1>{guidance ? guidance.title : 'Iniciar sesión'}</h1>
+      {guidance && <p className="guided-login-hint">{guidance.hint}</p>}
       {access?.trainingWorkspace && showPracticeLabel && <span className="environment-tag">Práctica</span>}
       <ErrorBox error={error}/>
       {!access && (error
@@ -104,18 +98,13 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         : <p role="status">Cargando acceso…</p>)}
       {access && <form onSubmit={submit}>
         {access.usernameAccess ? <>
-          {guidance && !showAccessType
-            ? <button type="button" className="guided-login-change" aria-expanded={false} onClick={() => setShowAccessType(true)}>Cambiar tipo de acceso</button>
-            : <div ref={accessTypeOptions}><AccessTypeField value={accessType} change={setAccessType}/></div>}
+          {!guidance && <AccessTypeField value={accessType} change={setAccessType}/>}
           <UsernameField value={username} change={setUsername} error={error}/>
         </> : <label>Correo electrónico<input id="login-email" type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} placeholder="nombre@organizacion.pe" required/></label>}
         <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required/></label>
         <button className="btn primary login-submit" disabled={busy || !access}>{busy ? 'Verificando cuenta…' : 'Iniciar sesión'}</button>
       </form>}
-      <div className="access-links">
-        {access?.registrationEnabled && <Link to="/registro">Crear cuenta personal</Link>}
-        {access?.setupPending && <Link to="/configuracion">Activar superadmin inicial</Link>}
-      </div>
+      {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
       {access?.publicDemo && <p className="field-hint">Cuenta de prueba · contraseña <strong>123</strong>.</p>}
       <PrivacyNotice/>
       {accounts.length > 0 && <div className="demo-accounts">
