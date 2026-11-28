@@ -154,3 +154,22 @@
     padding-block-start: 3.5rem;
   }
 }
+
+.help-entry-about {
+  margin-block-start: 2.5rem;
+  padding-block-start: 1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.help-entry-about > summary {
+  min-height: 44px;
+  padding-block: 0.6rem;
+  cursor: pointer;
+  color: var(--primary-dark);
+  font-weight: 600;
+}
+.help-entry-about > p {
+  margin: 0.25rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}

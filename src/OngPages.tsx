@@ -74,16 +74,16 @@ export function OngDashboard({ data }: PageProps) {
   const map = request && <DeliveryDestination key={`${current?.id}`} data={data} operation={selectedDispatch ?? request} origin={origin} originLabel={origin ? warehouse?.name : undefined} route={route} compact presentation="inline"/>;
   return <><Header title="Inicio"/>
     {showSetup && !firstTask && <NgoSetup needsWarehouse={needsWarehouse} inventory={inventory}/>}
-    <div className={`ngo-home-layout${request || missingSelection ? '' : ' without-map'}`}><div className="ngo-work-queue">
+    <div className={`ngo-home-layout${request && firstTask || missingSelection ? '' : ' without-map'}`}><div className="ngo-work-queue">
       {attention.length > 0 && <section className="ngo-attention" aria-label="Entregas que requieren atención"><div className="ngo-queue-heading"><h2>Revisar entregas</h2></div>{attention.map(x => task(x.id, x.requestId, x.lines, `/ong/despachos/${x.id}`, x.pendingReturn ? 'Ver devolución' : x.pendingHandoff ? 'Ver transferencia' : x.state === 'INTERRUMPIDO' ? 'Ver incidencia' : 'Ver diferencias'))}</section>}
       {preparationPending && <section><div className="ngo-queue-heading"><h2>{summary.affectedReservations > 0 ? 'Productos por revisar' : 'Productos por preparar'}</h2><ActionLink to="/ong/asignaciones">Ver todos</ActionLink></div>{assignments.slice(0, 3).map(a => task(a.id, a.requestId, a.lines, `/ong/asignaciones/${a.id}`, a.issues?.length ? 'Revisar productos' : deliveries ? 'Preparar ayuda' : 'Ver aporte'))}{!assignments.length && <ActionLink to="/ong/asignaciones">Ver aportes confirmados</ActionLink>}</section>}
       {summary.unassigned > 0 && <section><div className="ngo-queue-heading"><h2>Necesidades por cubrir</h2><ActionLink to="/ong/solicitudes">Ver todas</ActionLink></div>{needs.slice(0, 3).map(r => task(r.id, r.id, r.balance.filter(l => l.unassigned > 0).map(l => ({ productId: l.productId, quantity: l.unassigned })), `/ong/solicitudes/${r.id}`, contributions ? 'Apoyar' : 'Ver solicitud'))}</section>}
       {recoverable > 0 && <section><div className="ngo-queue-heading"><h2>Recomendaciones anteriores</h2><ActionLink to="/ong/propuestas?tab=recoverable">Ver todas</ActionLink></div>{recovery.slice(0, 3).map(p => task(p.id, p.requestId, p.lines, `/ong/propuestas/${p.id}`, contributions ? 'Retomar solicitud' : 'Ver solicitud'))}{!recovery.length && <ActionLink to="/ong/propuestas?tab=recoverable">Ver solicitudes para retomar</ActionLink>}</section>}
-      {!summary.unassigned && !preparationPending && !recoverable && !attention.length && !needsWarehouse && summary.lots > 0 && <p className="ngo-empty-work">No hay solicitudes ni salidas pendientes.</p>}
+      {!summary.unassigned && !preparationPending && !recoverable && !attention.length && !needsWarehouse && summary.lots > 0 && <div className="ngo-empty-work"><p>No hay solicitudes ni salidas pendientes.</p><ActionLink to="/ong/solicitudes">Consultar necesidades verificadas</ActionLink></div>}
       {showSetup && firstTask && <NgoSetup needsWarehouse={needsWarehouse} inventory={inventory} secondary/>}
       {(summary.preparedPickups ?? 0) > 0 && <Link className="ngo-tracking-link" to="/ong/asignaciones">Ver ayuda preparada<ArrowRight size={16}/></Link>}
       {(summary.pendingWithdrawal > 0 || summary.inTransit > 0 || summary.arrived > 0 ) && <Link className="ngo-tracking-link" to="/ong/despachos">Ver seguimiento de entregas<ArrowRight size={16}/></Link>}
-    </div>{request && <aside className="ngo-home-map">
+    </div>{request && firstTask && <aside className="ngo-home-map">
       <details open={mapOpen} onToggle={event => {
         const open = event.currentTarget.open;
         setMapOpen(open);

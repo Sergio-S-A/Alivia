@@ -34,3 +34,13 @@
   font-weight: 600;
 }
 .community-request-detail .request-information[open] > summary { margin-bottom: 8px; }
+
+/* Community follow-up: one surface, separated by rules instead of nested cards. */
+.community-request-detail .request-card,
+.community-deliveries { border: 0; border-radius: 0; background: transparent; padding-inline: 0; }
+.community-request-detail .request-products-heading,
+.community-request-detail .request-products > ul { padding-inline: 0; }
+.community-request-detail .request-tracking-toggle { padding-inline: 0; }
+.community-request-detail .request-information { border-top: 1px solid var(--border); padding-block: 4px; }
+.community-deliveries { margin: 8px 0; border-top: 1px solid var(--border); padding-block: 12px 0; }
+.community-deliveries h2 { color: var(--text); }

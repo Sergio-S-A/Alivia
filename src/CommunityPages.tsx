@@ -10,6 +10,7 @@ import { AccountStatus, UsernameField, type InvitationPreview } from './Identity
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
 import { emergencyContextLabel } from './emergency-context';
+import { RequestList } from './ComunaPages';
 
 const BrigadeAdmissionPage = lazy(() => import('./BrigadePages').then(m => ({ default: m.BrigadeAdmissionPage })));
 const PointMap = lazy(() => import('./LocationPicker'));
@@ -91,10 +92,11 @@ export function CommunityProfile(p: PageProps) {
   const receiptTarget = pendingReceipts === 1 && nextReceipt ? `/comuna/recepciones/${nextReceipt.id}` : '/comuna/recepciones?receiptSection=pending';
   const receiptAction = `${representative(p) ? 'Verificar' : 'Consultar'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
   const invited = p.data.communityAccessVersion && p.data.admissions?.some(a => a.state === 'INVITED');
+  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 3);
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
   return <>
     <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
-      <Header title="Mi comunidad" description={commune.name}/>
+      <Header title="Mi comunidad"/>
     </WorkspaceRefreshContext.Provider>
     {!editing && <nav className="community-home-notices" aria-label="Tareas de la comunidad">
       {create && <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
@@ -108,6 +110,10 @@ export function CommunityProfile(p: PageProps) {
       </Link>}
       {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Invitación a otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
     </nav>}
+    {!editing && activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
+      <h2 id="community-home-requests-title">En curso</h2>
+      <RequestList data={p.data} rows={activeRequests}/>
+    </section>}
     <CommunitySelector {...p}/>
     {workspace?.emergencyFilter && <details className="details community-context-filter">
       <summary>Emergencia: {emergencyContextLabel(p.data)}</summary>

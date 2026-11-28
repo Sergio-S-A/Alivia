@@ -7,7 +7,7 @@ import { lockScroll } from './scroll-lock';
 
 export const roleNames = { COM: 'Representante de comunidad', ONG: 'Responsable de ONG', BRI: 'Responsable de brigada', DC: 'Defensa Civil', ADMIN: 'Superadmin', PENDING: 'Cuenta personal' };
 export const roleLabel = (user: User) => user.role === 'COM' && user.communityRole === 'COLLABORATOR' ? 'Integrante del equipo' : user.role === 'ONG' && user.ngoRole === 'MEMBER' ? 'Integrante de ONG' : user.role === 'BRI' && user.brigadeRole === 'MEMBER' ? 'Integrante de brigada' : roleNames[user.role];
-export const WorkspaceRefreshContext = createContext<{ refresh: () => void; refreshing: boolean; checkedAt: Date | null; unavailable: boolean; emergencyFilter?: ReactNode } | null>(null);
+export const WorkspaceRefreshContext = createContext<{ refresh: () => void; refreshing: boolean; checkedAt: Date | null; unavailable: boolean; emergencyFilter?: ReactNode; emergencyLabel?: string } | null>(null);
 export const OperationResultContext = createContext<((message: string) => void) | null>(null);
 export const prefixes = { COM: '/comuna', ONG: '/ong', BRI: '/brigada', DC: '/defensa-civil', ADMIN: '/admin', PENDING: '/cuenta' };
 export function navigate(path: string, replace = false) { window.history[replace ? 'replaceState' : 'pushState']({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }
@@ -34,7 +34,14 @@ export function Badge({ state }: { state: string }) {
 }
 export function Header({ title, description, eyebrow, action, back, filters }: { title: string; description?: string; eyebrow?: string; action?: ReactNode; back?: string; filters?: ReactNode }) {
   const workspace = useContext(WorkspaceRefreshContext);
-  return <header className="page-heading">{back && <Link to={back} className="back"><ArrowLeft size={16}/>Volver</Link>}<div className={`heading-row ${!action ? 'heading-row-compact' : ''}`}><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div>{(action || workspace) && <div className="heading-action">{action}{workspace && <button type="button" className="btn text page-refresh" disabled={workspace.refreshing} onClick={workspace.refresh} aria-label="Actualizar" title={workspace.unavailable ? 'No se pudieron actualizar los datos' : workspace.checkedAt ? `Última actualización: ${date(workspace.checkedAt.toISOString())}` : 'Actualizar datos'}><RefreshCw size={16} className={workspace.refreshing ? 'spin' : ''}/><span>Actualizar</span>{workspace.unavailable && <AlertCircle size={15}/>}</button>}</div>}</div>{filters ? <div className="heading-filters">{workspace?.emergencyFilter}{filters}</div> : workspace?.emergencyFilter}</header>;
+  return <header className="page-heading">{back && <Link to={back} className="back"><ArrowLeft size={16}/>Volver</Link>}<div className={`heading-row ${!action ? 'heading-row-compact' : ''}`}><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div>{(action || workspace) && <div className="heading-action">{action}{workspace && <button type="button" className="btn text page-refresh" disabled={workspace.refreshing} onClick={workspace.refresh} aria-label="Actualizar" title={workspace.unavailable ? 'No se pudieron actualizar los datos' : workspace.checkedAt ? `Última actualización: ${date(workspace.checkedAt.toISOString())}` : 'Actualizar datos'}><RefreshCw size={16} className={workspace.refreshing ? 'spin' : ''}/><span>Actualizar</span>{workspace.unavailable && <AlertCircle size={15}/>}</button>}</div>}</div>{filters ? <div className="heading-filters"><EmergencyPicker/>{filters}</div> : <EmergencyPicker/>}</header>;
+}
+/** Keeps the emergency selector one tap away without displacing the screen's main task. */
+function EmergencyPicker() {
+  const workspace = useContext(WorkspaceRefreshContext);
+  if (!workspace?.emergencyFilter) return null;
+  if (!workspace.emergencyLabel) return workspace.emergencyFilter;
+  return <details className="heading-emergency"><summary>Emergencia: <strong>{workspace.emergencyLabel}</strong></summary>{workspace.emergencyFilter}</details>;
 }
 export function Panel({ title, subtitle, action, children, className = '' }: { title?: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return <section className={`panel ${className}`}>{title && <div className="panel-heading"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</div>}{children}</section>;

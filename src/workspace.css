@@ -161,3 +161,10 @@
     min-height: 44px;
   }
 }
+
+/* Emergency context stays visible as one line; the selector opens on demand. */
+.heading-emergency { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.heading-emergency > summary { display: list-item; min-height: 44px; padding: 11px 0; cursor: pointer; overflow-wrap: anywhere; }
+.heading-emergency > summary strong { color: var(--primary-dark); font-weight: 600; }
+.heading-emergency[open] > .operational-emergency-filter { margin-top: 0; }
+.heading-filters > .heading-emergency { margin-top: 0; }

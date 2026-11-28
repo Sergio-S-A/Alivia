@@ -31,6 +31,10 @@ export function App({ search }: { search: string }) {
           </button>
         </div>
         <Link className="help-entry-signin" to="/login">Iniciar sesión</Link>
+        <details className="help-entry-about">
+          <summary>¿Qué es Alivía?</summary>
+          <p>Alivía conecta las necesidades verificadas de las comunidades con organizaciones y brigadas que aportan y trasladan la ayuda. Cada entrega se sigue hasta que la comunidad confirma lo recibido.</p>
+        </details>
       </>}
       {intent === 'ayudar' && <div className="help-entry-routes" aria-label="Opciones para colaborar">
         <Link className="help-entry-route" to={`/login?acceso=${contribute.code}`}>

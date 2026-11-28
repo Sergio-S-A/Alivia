@@ -16,3 +16,6 @@
   max-width: none;
   height: auto;
 }
+
+/* The source JPG has an off-white matte; multiply lets it sit on any light surface. */
+.public-wordmark img { mix-blend-mode: multiply; }

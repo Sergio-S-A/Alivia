@@ -9,7 +9,7 @@ import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
 import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
 
-function RequestList({ data, rows }: { data: PageProps['data']; rows: Request[] }) {
+export function RequestList({ data, rows }: { data: PageProps['data']; rows: Request[] }) {
   if (!rows.length) return <Empty title={data.workspace.summary.requests ? "No hay solicitudes con estos filtros" : "Aún no tienes solicitudes"}>{data.workspace.summary.requests ? "Cambia el filtro de estado para consultar otras solicitudes." : "Registra los productos que necesita tu comunidad."}</Empty>;
   return <ul className="community-list">{rows.map(r => {
     const deliveries = data.dispatches.filter(x => x.requestId === r.id);

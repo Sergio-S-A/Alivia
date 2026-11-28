@@ -148,3 +148,5 @@
 .ngo-needs-list>li>a{min-height:44px}
 .ngo-task-next .ngo-task-actions .btn.primary{padding:8px 10px;text-align:center;white-space:normal}
 @media(max-width:480px){.ngo-needs-list>li{grid-template-columns:minmax(0,1fr)}.ngo-needs-list>li>.btn.primary{justify-self:start}}
+.ngo-empty-work { display: grid; gap: 4px; }
+.ngo-empty-work > p { margin: 0; }
