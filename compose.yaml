@@ -1,0 +1,15 @@
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    init: true
+    environment:
+      PUBLIC_ORIGIN: http://127.0.0.1:4180
+    ports:
+      - "127.0.0.1:4180:8080"
+    volumes:
+      - demo-data:/app/.local
+
+volumes:
+  demo-data:

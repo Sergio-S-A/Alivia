@@ -1,0 +1,42 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc
+accounts.json
+configuracion-inicial.txt
+*.pem
+*.key
+
+# Data directories, databases and snapshots
+.local/
+.backups/
+backups/
+state.json
+*.sqlite
+*.sqlite-*
+*.sqlite.*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+
+# Generated output and temporary evidence
+node_modules/
+dist/
+coverage/
+.cache/
+.vite/
+tmp/
+__pycache__/
+*.tsbuildinfo
+*.log
+*.tmp
+test-results/
+playwright-report/
+/docs/validation/
+
+# Machine-specific files
+.DS_Store
+.vscode/
+.idea/

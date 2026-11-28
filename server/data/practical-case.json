@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "purpose": "Personas y operaciones ficticias; puntos censales reales, sin instalaciones humanitarias acreditadas.",
+  "places": [
+    {
+      "censusCode": "2001040001",
+      "name": "Castilla",
+      "districtCode": "200104",
+      "position": [
+        -5.201467209999976,
+        -80.62278888999998
+      ],
+      "reference": "CASTILLA, CASTILLA, Piura",
+      "source": "https://sig.cenepred.gob.pe/sigrid/rest/services/S06_ICO/MapServer/2110002",
+      "edition": "INEI 2017",
+      "kind": "PUNTO_CENSAL",
+      "currentPopulationVerified": false
+    },
+    {
+      "censusCode": "2001070019",
+      "name": "Chato Chico",
+      "districtCode": "200107",
+      "position": [
+        -5.36711336999997,
+        -80.66517925999995
+      ],
+      "reference": "CHATO CHICO, CURA MORI, Piura",
+      "source": "https://sig.cenepred.gob.pe/sigrid/rest/services/S06_ICO/MapServer/2110002",
+      "edition": "INEI 2017",
+      "kind": "PUNTO_CENSAL",
+      "currentPopulationVerified": false
+    },
+    {
+      "censusCode": "2001070014",
+      "name": "Nuevo San Pedro",
+      "districtCode": "200107",
+      "position": [
+        -5.357858329999942,
+        -80.61098666999999
+      ],
+      "reference": "NUEVO SAN PEDRO, CURA MORI, Piura",
+      "source": "https://sig.cenepred.gob.pe/sigrid/rest/services/S06_ICO/MapServer/2110002",
+      "edition": "INEI 2017",
+      "kind": "PUNTO_CENSAL",
+      "currentPopulationVerified": false
+    }
+  ]
+}

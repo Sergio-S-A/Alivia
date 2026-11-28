@@ -1,0 +1,18 @@
+import type { AccessType, User } from './types';
+import { FieldError } from './ui';
+
+export const accessLabels: Record<AccessType, string> = { ADMIN: 'Superadmin', COM: 'Comunidad', ONG: 'ONG', BRI: 'Brigada', DC: 'Defensa Civil' };
+export interface InvitationPreview { email?: string; username?: string; accessType?: AccessType; targetUserId?: string | null; kind: string; communeName: string | null; ngoName?: string | null; brigadeName?: string | null }
+
+export function AccountStatus({ person }: { person?: User }) {
+  return person?.accountState === 'SUSPENDED' || person?.accountState === 'DELETED' ? <span className="badge neutral">{person.accountState === 'SUSPENDED' ? 'Cuenta suspendida' : 'Cuenta de baja'}</span> : null;
+}
+
+export function UsernameField({ value, change, readOnly = false, label = 'Usuario', error }: { value: string; change: (value: string) => void; readOnly?: boolean; label?: string; error?: unknown }) {
+  return <label>{label}<input required type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} minLength={3} maxLength={32} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}" title="De 3 a 32 caracteres: letras sin tildes, números, punto, guion o guion bajo, sin espacios." readOnly={readOnly} value={value} onBlur={event => { if (!readOnly) change(event.target.value.trim().toLowerCase()); }} onChange={event => change(event.target.value)}/><FieldError error={error} field="username"/></label>;
+}
+
+export function AccessTypeField({ value, change, publicOnly = false }: { value: AccessType; change: (value: AccessType) => void; publicOnly?: boolean }) {
+  const values: AccessType[] = publicOnly ? ['COM', 'ONG', 'BRI'] : ['COM', 'ONG', 'BRI', 'DC', 'ADMIN'];
+  return <label>Tipo de acceso<select value={value} onChange={event => change(event.target.value as AccessType)}>{values.map(type => <option key={type} value={type}>{accessLabels[type]}</option>)}</select></label>;
+}

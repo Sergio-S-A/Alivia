@@ -1,0 +1,15 @@
+{
+  "name": "Alivía",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "node",
+  "postCreateCommand": "npm ci",
+  "forwardPorts": [4173],
+  "portsAttributes": {
+    "4173": {
+      "label": "Alivía · demostración",
+      "protocol": "http",
+      "onAutoForward": "openBrowserOnce"
+    }
+  },
+  "otherPortsAttributes": { "onAutoForward": "ignore" }
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="openstreetmap-cgimap 2.1.0 (1307 spike-08.openstreetmap.org)" copyright="OpenStreetMap and contributors" attribution="http://www.openstreetmap.org/copyright" license="http://opendatacommons.org/licenses/odbl/1-0/">
+ <node id="5177275421" visible="true" version="3" changeset="151093763" timestamp="2024-05-09T10:58:05Z" lat="-5.1924288" lon="-80.6297923">
+  <tag k="addr:street" v="Avenida Sullana"/>
+  <tag k="email" v="piura@cultura.gob.pe"/>
+  <tag k="name" v="Museo Municipal Vicús"/>
+  <tag k="opening_hours" v="Tu-Sa 08:00-17:00"/>
+  <tag k="phone" v="+51 73 322307"/>
+  <tag k="tourism" v="museum"/>
+  <tag k="wikidata" v="Q28074889"/>
+  <tag k="wikipedia" v="es:Museo Municipal Vicús"/>
+ </node>
+</osm>

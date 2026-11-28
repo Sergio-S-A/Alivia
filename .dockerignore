@@ -1,0 +1,16 @@
+.git
+**/node_modules
+**/dist
+**/.local
+**/.backups
+**/.env
+**/.env.*
+**/accounts.json
+**/configuracion-inicial.txt
+**/*.tsbuildinfo
+**/__pycache__
+docs
+tests
+**/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
