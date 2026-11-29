@@ -81,6 +81,10 @@ const PageLoading = () => <div className="page-loading" role="status"><Loader2 c
 
 function Brand({ light = false }: { light?: boolean }) { return <div className={`brand ${light ? 'brand-light' : ''}`}><AliviaLogo/><span>Coordinación humanitaria</span></div>; }
 function routeRole(path: string) { return path.match(/^\/(comuna|ong|brigada|defensa-civil|admin|cuenta)(\/|$)/)?.[1]; }
+function guidedLoginPathFor(path: string) {
+  const role = routeRole(path);
+  return role === 'comuna' ? '/login?acceso=comunidad' : role === 'ong' ? '/login?acceso=aporte' : role === 'brigada' ? '/login?acceso=traslado' : '/login';
+}
 const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> = {
   ADMIN: [{ path: '/admin/usuarios', label: 'Usuarios', icon: Users }, { path: '/admin/emergencias', label: 'Simulacros', icon: AlertCircle }],
   PENDING: [{ path: '/cuenta/dashboard', label: 'Mi cuenta', icon: Building2 }],
@@ -291,6 +295,8 @@ export default function App() {
         const session = await api<{ user: User }>('/session');
         if (version !== refreshVersion.current) return;
         if (sessionMatchesGuidedAccess(session.user, window.location.search)) {
+          setLoading(true);
+          refreshVersion.current++;
           navigate(`${prefixes[session.user.role]}/dashboard`, true);
           return;
         }
@@ -306,18 +312,22 @@ export default function App() {
       if (e instanceof ApiError && e.status === 401) {
         clearReadCache(); setData(null); setError(null);
         const current = window.location.pathname;
-        if (routeRole(current) || current === '/acceso-denegado') { setSessionNotice(true); navigate('/login', true); }
+        if (routeRole(current) || current === '/acceso-denegado') { setSessionNotice(true); navigate(guidedLoginPathFor(current), true); }
       } else if (e instanceof ApiError && e.status === 403) {
         try {
           const session = await api<{ user: User }>('/session');
           if (version !== refreshVersion.current) return;
           const ownPrefix = prefixes[session.user.role];
-          if (current.startsWith('/cuenta/') || session.user.role === 'PENDING') navigate(`${ownPrefix}/dashboard`, true);
+          if (current.startsWith('/cuenta/') || session.user.role === 'PENDING') {
+            setLoading(true);
+            refreshVersion.current++;
+            navigate(`${ownPrefix}/dashboard`, true);
+          }
           else navigate('/acceso-denegado', true);
         } catch (sessionError) {
           if (version !== refreshVersion.current) return;
           if (sessionError instanceof ApiError && sessionError.status === 401) {
-            clearReadCache(); setData(null); setSessionNotice(true); navigate('/login', true);
+            clearReadCache(); setData(null); setSessionNotice(true); navigate(guidedLoginPathFor(current), true);
           } else setError(sessionError);
         }
       }
@@ -459,10 +469,11 @@ export default function App() {
   if (path === '/transacciones') return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicTransactions search={search}/></Suspense></PageBoundary>;
   const trackedCode = trackingCodeFor(path);
   if (trackedCode !== null) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicTracking code={trackedCode || undefined} search={search}/></Suspense></PageBoundary>;
-  if (publicAccessPaths.includes(path)) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicAccess path={path} complete={async () => { clearReadCache(); setData(null); await refresh(); }}/></Suspense></PageBoundary>;
-  if (loading) return <div className="loading-screen"><Brand/><Loader2 className="spin"/><p>Preparando tu espacio…</p></div>;
+  if (publicAccessPaths.includes(path)) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicAccess path={path} complete={async () => { clearReadCache(); setData(null); setLoading(true); await refresh(); }}/></Suspense></PageBoundary>;
+  const onProtectedRoute = Boolean(routeRole(path) || path === '/acceso-denegado');
+  if (loading || (!data && !error && onProtectedRoute)) return <div className="loading-screen"><Brand/><Loader2 className="spin"/><p>Preparando tu espacio…</p></div>;
   if (!data && error instanceof PageLoadError) return <main className="public-missing"><Brand/><PageRecovery/></main>;
-  if (!data || (path === '/login' && !sessionMatchesGuidedAccess(data.user, search))) return <>{sessionNotice && <div className="connection-error" role="status">Tu sesión terminó. Inicia sesión para recuperar tus borradores y comprobar envíos.</div>}{error && <div className="connection-error"><ErrorBox error={error}/><button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar conexión</button></div>}{path !== '/login' && path !== '/' && !routeRole(path) && path !== '/acceso-denegado' ? <main className="public-missing"><Brand/><Suspense fallback={<PageLoading/>}><Missing/></Suspense></main> : <Login search={search} onLogin={async () => { clearReadCache(); setSessionNotice(false); await refresh(); }}/>}</>;
+  if (!data || (path === '/login' && !sessionMatchesGuidedAccess(data.user, search))) return <>{sessionNotice && <div className="connection-error" role="status">Tu sesión terminó. Inicia sesión para recuperar tus borradores y comprobar envíos.</div>}{error && <div className="connection-error"><ErrorBox error={error}/><button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar conexión</button></div>}{path === '/login' ? <Login search={search} onLogin={async user => { clearReadCache(); setSessionNotice(false); setError(null); setLoading(true); if (user) { refreshVersion.current++; navigate(`${prefixes[user.role]}/dashboard`, true); return; } await refresh(); }}/> : onProtectedRoute ? null : <main className="public-missing"><Brand/><Suspense fallback={<PageLoading/>}><Missing/></Suspense></main>}</>;
   const allowed = !routeRole(path) || routeRole(path) === prefixes[data.user.role].slice(1);
   const loadedPath = data.workspace.screen.split('?')[0];
   const switching = allowed && loadedPath !== path && path !== '/acceso-denegado' && refreshing;

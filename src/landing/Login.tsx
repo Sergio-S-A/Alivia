@@ -5,7 +5,7 @@ import { api, post } from '../api';
 import { showPracticeLabel } from '../EnvironmentNotice';
 import { AccessTypeField, UsernameField } from '../IdentityFields';
 import PrivacyNotice from '../PrivacyNotice';
-import type { AccessType, Role } from '../types';
+import type { AccessType, Role, User } from '../types';
 import { ErrorBox, Link, roleNames } from '../ui';
 import { guidedAccess } from './guided-access';
 import './login.css';
@@ -23,7 +23,7 @@ interface LoginAccess {
 const demoUsernames: Partial<Record<AccessType, string>> = JSON.parse(import.meta.env.VITE_DEMO_USERNAMES || '{}');
 const mainEmails = ['catacaos@demo.local', 'amanecer@demo.local', 'brigada@demo.local', 'defensa@demo.local'];
 
-export default function Login({ onLogin, search }: { onLogin: () => Promise<void>; search: string }) {
+export default function Login({ onLogin, search }: { onLogin: (user?: User) => Promise<void>; search: string }) {
   const guidance = guidedAccess(search);
   const preferredAccess = guidance?.accessType ?? 'COM';
   const [accessType, setAccessType] = useState<AccessType>(preferredAccess);
@@ -68,8 +68,8 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
     setBusy(true);
     setError(null);
     try {
-      await post('/login', access.usernameAccess ? { accessType, username, password } : { email, password });
-      await onLogin();
+      const result = await post<{ user?: User }>('/login', access.usernameAccess ? { accessType, username, password } : { email, password });
+      await onLogin(result?.user);
     } catch (reason) { setError(reason); }
     finally { setBusy(false); }
   }
