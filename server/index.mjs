@@ -10,6 +10,7 @@ import { allowsRequestOrigin } from './request-origin.mjs';
 import { AttemptLimits } from './attempt-limits.mjs';
 import { clientIp } from './client-ip.mjs';
 import { openSessionStore } from './session-store.mjs';
+import { buildPublicSummary, buildPublicTracking, queryPublicTransactions, transactionsToCsv } from './public-ledger.mjs';
 import { publicDemoUsernames } from './public-demo.mjs';
 import { checkEmergencyContext } from './emergency-operations.mjs';
 import { requestInEmergencyContext } from './emergency-context.mjs';
@@ -172,6 +173,7 @@ function queryUser(req, state) {
 }
 const workspaceResponses = new ResponseCache(16 * 1024 * 1024);
 const geographicResponses = new ResponseCache(24 * 1024 * 1024);
+const publicResponses = new ResponseCache(12 * 1024 * 1024);
 function workspaceEntry(user, screen, revision = store.revision()) {
     const reportId = screen.pathname.match(/^\/defensa-civil\/informes\/([^/]+)$/)?.[1];
     return workspaceResponses.get(`${user.id}:${revision}:${screen.pathname}${screen.search}`, () => {
@@ -290,6 +292,50 @@ const server = createServer(async (req, res) => {
                 const state = store.publicStatusSettings();
                 const publicDemo = process.env.RETO21_PUBLIC_DEMO === 'true' && state.publicDemoVersion === 1 && state.trainingWorkspace === true;
                 return json(res, 200, { trainingWorkspace: state.trainingWorkspace === true, setupPending: Boolean(state.bootstrap), registrationEnabled: Boolean(state.communityAccessVersion && !state.bootstrap), usernameAccess: identityEnabled(state), ...(publicDemo ? { publicDemo: true, demoUsernames: publicDemoUsernames } : {}), ...(state.bootstrap?.username ? { setupUsername: state.bootstrap.username } : {}) }, req.method === 'HEAD');
+            }
+            if (url.pathname === '/api/public/summary' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const entry = publicResponses.get(`summary:${revision}`, () => buildPublicSummary(store.publicLedgerSnapshot()));
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
+            const trackMatch = url.pathname.match(/^\/api\/public\/track\/([^/]+)$/);
+            if (trackMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+                let code;
+                try { code = decodeURIComponent(trackMatch[1]).trim().toUpperCase(); } catch { throw new DomainError('Código de seguimiento inválido.', 400); }
+                if (!code || code.length > 40) throw new DomainError('Código de seguimiento inválido.', 400);
+                const revision = store.revision();
+                const snapshot = store.publicLedgerSnapshot();
+                const tracking = buildPublicTracking(snapshot, code);
+                if (!tracking) throw new DomainError('No encontramos una solicitud o entrega con ese código.', 404);
+                const entry = publicResponses.get(`track:${revision}:${tracking.code}:${tracking.focusedDispatchCode ?? ''}`, () => tracking);
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
+            if (url.pathname === '/api/public/transactions' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const category = url.searchParams.get('category') || 'all';
+                const emergencyId = url.searchParams.get('emergencyId') || '';
+                const q = (url.searchParams.get('q') || '').slice(0, 80);
+                const page = url.searchParams.get('page') || '1';
+                const pageSize = url.searchParams.get('pageSize') || '25';
+                const format = url.searchParams.get('format') || 'json';
+                if (format === 'csv') {
+                    const result = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page: 1, pageSize: 100 });
+                    const csv = Buffer.from(transactionsToCsv(result.csvRows), 'utf8');
+                    res.writeHead(200, {
+                        'Content-Type': 'text/csv; charset=utf-8',
+                        'Content-Length': csv.length,
+                        'Content-Disposition': 'attachment; filename="alivia-transacciones.csv"',
+                        'Cache-Control': 'public, max-age=15, stale-while-revalidate=60',
+                        Vary: 'Accept-Encoding',
+                    });
+                    return res.end(req.method === 'HEAD' ? undefined : csv);
+                }
+                const cacheKey = `tx:${revision}:${category}:${emergencyId}:${q.toLowerCase()}:${page}:${pageSize}`;
+                const entry = publicResponses.get(cacheKey, () => {
+                    const { csvRows, ...payload } = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page, pageSize });
+                    return payload;
+                });
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
             }
             if (url.pathname.startsWith('/api/territory/') && req.method === 'GET') {
                 const geometryCode = url.pathname.match(/^\/api\/territory\/district\/([0-9]{6})$/)?.[1];

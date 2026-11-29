@@ -22,14 +22,14 @@ export class ResponseCache {
   clear() { this.#entries.clear(); this.#bytes = 0; }
 }
 
-export function sendCachedJson(req, res, entry) {
+export function sendCachedJson(req, res, entry, { publicCache = false, maxAge = 15, swr = 60 } = {}) {
   res.setHeader('ETag', entry.etag);
-  res.setHeader('Cache-Control', 'private, no-cache');
-  res.setHeader('Vary', 'Cookie, Accept-Encoding');
+  res.setHeader('Cache-Control', publicCache ? `public, max-age=${maxAge}, stale-while-revalidate=${swr}` : 'private, no-cache');
+  res.setHeader('Vary', publicCache ? 'Accept-Encoding' : 'Cookie, Accept-Encoding');
   if (req.headers['if-none-match'] === entry.etag) { res.writeHead(304); res.end(); return; }
   const compressed = acceptsGzip(req.headers['accept-encoding']);
   const buffer = compressed ? entry.gzip : entry.json;
   if (compressed) res.setHeader('Content-Encoding', 'gzip');
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buffer.length });
-  res.end(buffer);
+  res.end(req.method === 'HEAD' ? undefined : buffer);
 }

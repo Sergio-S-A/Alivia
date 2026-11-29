@@ -51,16 +51,17 @@ export function preparePublicDemo(directory) {
       run(admin, 'REVIEW_NGO', { id: admission.id, approve: true });
       const warehouse = run(owner, 'SAVE_WAREHOUSE', { name: warehouseName, position, reference, locationConfirmed: true }).id;
       for (const [productId, quantity] of stockItems) {
-        const needsExpiry = ['agua', 'kit-alimentario', 'higiene'].includes(productId);
+        const needsExpiry = ['agua', 'kit-alimentario', 'higiene', 'repelente', 'botiquin'].includes(productId);
         run(owner, 'ADD_STOCK', { warehouseId: warehouse, productId, quantity, ...(needsExpiry ? { expiry: futureExpiry } : {}) });
       }
       return owner;
     };
     const primaryNgo = ngo('pablo.rivas', 'Pablo Rivas', 'Red Solidaria Piura', 'Almacén Central Castilla', [-5.1925, -80.6285], 'Av. Progreso cuadra 8, Castilla, Piura.', '972410285', [
       ['frazada', 120], ['agua', 80], ['kit-alimentario', 60], ['higiene', 50], ['carpa', 20],
+      ['linterna', 45], ['repelente', 60], ['plastico', 35], ['botiquin', 25],
     ]);
     ngo('rosa.medina', 'Rosa Medina', 'Asociación Apoyo del Norte', 'Centro de Acopio Piura Norte', [-5.1845, -80.6252], 'Av. Cáceres 420, Piura.', '972410392', [
-      ['agua', 100], ['kit-alimentario', 45], ['frazada', 60],
+      ['agua', 100], ['kit-alimentario', 45], ['frazada', 60], ['linterna', 30], ['repelente', 40], ['plastico', 30],
     ]);
     person('nina.soto', 'ONG', 'Nina Soto', run(primaryNgo, 'INVITE_NGO_MEMBER', { username: 'nina.soto', permissions: ['inventory', 'contributions', 'deliveries'] }).invitationToken);
     const brigade = (username, name, title, contact) => {
@@ -92,17 +93,17 @@ export function preparePublicDemo(directory) {
     }).id;
     run(second.owner, 'CREATE_REQUEST', {
       emergencyId, population: 48,
-      situation: 'Familias con acceso limitado a víveres por calles anegadas.',
+      situation: 'Familias sin fluido eléctrico y con acceso limitado a víveres por calles anegadas.',
       justification: 'Se requiere apoyo para los próximos 3 días.',
       destinationConfirmed: true, destinationVersion: 1,
-      lines: [{ productId: 'kit-alimentario', quantity: 15 }, { productId: 'higiene', quantity: 12 }],
+      lines: [{ productId: 'kit-alimentario', quantity: 15 }, { productId: 'linterna', quantity: 20 }, { productId: 'repelente', quantity: 18 }],
     });
     run(third.owner, 'CREATE_REQUEST', {
       emergencyId, population: 28,
       situation: 'Techos dañados por filtraciones; familias albergadas temporalmente.',
       justification: 'Refugio temporal en losa deportiva.',
       destinationConfirmed: true, destinationVersion: 1,
-      lines: [{ productId: 'carpa', quantity: 6 }, { productId: 'frazada', quantity: 20 }],
+      lines: [{ productId: 'carpa', quantity: 6 }, { productId: 'plastico', quantity: 24 }, { productId: 'frazada', quantity: 20 }],
     });
     const proposal = store.read().proposals.find(row => row.requestId === requestId && row.ngoId === store.read().users.find(user => user.id === primaryNgo).entityId && row.state === 'PENDIENTE');
     if (!proposal) throw new Error('No se pudo preparar el aporte inicial.');

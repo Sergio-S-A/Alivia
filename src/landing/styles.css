@@ -177,9 +177,49 @@
 }
 
 .help-entry-about {
-  margin-block-start: 2.5rem;
+  margin-block-start: 1.75rem;
   padding-block-start: 1rem;
   border-top: 1px solid var(--border);
+  color: var(--muted);
+}
+.help-entry-trust {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-block-start: 1.15rem;
+}
+.help-entry-trust-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 60px;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #c5dce1;
+  border-radius: 14px;
+  background: var(--canvas);
+  color: var(--primary-dark);
+  text-decoration: none;
+}
+.help-entry-trust-link:hover {
+  background: #e5f3f5;
+  border-color: #9ec5ce;
+}
+.help-entry-trust-link svg {
+  flex: 0 0 auto;
+}
+.help-entry-trust-link > span {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.help-entry-trust-link strong {
+  font-size: 0.94rem;
+  line-height: 1.15;
+  color: var(--deep);
+}
+.help-entry-trust-link small {
+  font-size: 0.78rem;
+  line-height: 1.25;
   color: var(--muted);
 }
 .help-entry-about > summary {

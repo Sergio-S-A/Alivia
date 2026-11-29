@@ -49,6 +49,8 @@ const ReportDetail = deferredPage('ReportDetail', () => import('./DefensaPages')
 const ReportsPage = deferredPage('ReportsPage', () => import('./DefensaReports').then(m => m.ReportsPage));
 const Landing = deferredPage('App', () => import('./landing/App').then(m => m.App));
 const PublicAccess = deferredPage('PublicAccess', () => import('./PublicAccess').then(m => m.default));
+const PublicTracking = deferredPage('PublicTracking', () => import('./PublicTracking').then(m => m.default));
+const PublicTransactions = deferredPage('PublicTransactions', () => import('./PublicTransactions').then(m => m.default));
 const AccountDashboard = deferredPage('AccountDashboard', () => import('./CommunityPages').then(m => m.AccountDashboard));
 const CommunityProfile = deferredPage('CommunityProfile', () => import('./CommunityPages').then(m => m.CommunityProfile));
 const CentersPage = deferredPage('CentersPage', () => import('./CommunityPages').then(m => m.CentersPage));
@@ -66,6 +68,13 @@ const AdminAccounts = deferredPage('AdminAccounts', () => import('./IdentityPage
 const AdminNgos = deferredPage('AdminNgos', () => import('./NgoPages').then(m => m.AdminNgos));
 const InvitationAcceptance = deferredPage('InvitationAcceptance', () => import('./CommunityPages').then(m => m.InvitationAcceptance));
 const publicAccessPaths = ['/registro', '/invitacion', '/configuracion'];
+const trackingCodeFor = (p: string) => {
+  if (p === '/rastrear') return '';
+  const match = p.match(/^\/rastrear\/([^/]+)$/);
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch { return match[1]; }
+};
+const isPublicTransparencyPath = (p: string) => p === '/transacciones' || trackingCodeFor(p) !== null;
 const OrganizationDetails = deferredPage('OrganizationDetails', () => import('./OrganizationDetails').then(m => m.default));
 const PageLoading = () => <div className="page-loading" role="status"><Loader2 className="spin" size={20}/>Cargando tu espacio…</div>;
 
@@ -272,7 +281,7 @@ export default function App() {
       return;
     }
     if (current === '/comuna/comunidad') { navigate(`/comuna/dashboard${window.location.search}${window.location.hash}`, true); return; }
-    if (current === '/' || publicAccessPaths.includes(current)) { setLoading(false); return; }
+    if (current === '/' || publicAccessPaths.includes(current) || isPublicTransparencyPath(current)) { setLoading(false); return; }
     const version = ++refreshVersion.current;
     setRefreshing(true);
     try {
@@ -436,6 +445,9 @@ export default function App() {
   let invited = false;
   try { invited = Boolean(sessionStorage.getItem('alivia:invitation')); } catch { /* Optional invitation context. */ }
   if (path === '/') return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><Landing search={search}/></Suspense></PageBoundary>;
+  if (path === '/transacciones') return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicTransactions search={search}/></Suspense></PageBoundary>;
+  const trackedCode = trackingCodeFor(path);
+  if (trackedCode !== null) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicTracking code={trackedCode || undefined} search={search}/></Suspense></PageBoundary>;
   if (publicAccessPaths.includes(path)) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicAccess path={path} complete={async () => { clearReadCache(); setData(null); await refresh(); }}/></Suspense></PageBoundary>;
   if (loading) return <div className="loading-screen"><Brand/><Loader2 className="spin"/><p>Preparando tu espacio…</p></div>;
   if (!data && error instanceof PageLoadError) return <main className="public-missing"><Brand/><PageRecovery/></main>;

@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import { mkdtempSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { preparePublicDemo } from '../server/public-demo.mjs';
+import { products } from '../server/config.mjs';
+
+async function unusedPort() {
+  const socket = createServer();
+  await new Promise((done, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', done); });
+  const port = socket.address().port;
+  await new Promise(done => socket.close(done));
+  return port;
+}
+
+async function startServer(dir, port) {
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server/index.mjs'], {
+    cwd: resolve('.'),
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      RETO21_MODE: 'operation',
+      RETO21_PUBLIC_DEMO: 'true',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      PUBLIC_ORIGIN: base,
+      RETO21_DATA_DIR: dir,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  await new Promise((done, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout al iniciar: ${stderr}`)), 15000);
+    child.stdout.on('data', chunk => {
+      if (String(chunk).includes('Prototipo local:')) { clearTimeout(timer); done(); }
+    });
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó (${code}): ${stderr}`)); });
+  });
+  return {
+    base,
+    stop: async () => {
+      if (child.exitCode !== null) return;
+      const done = new Promise(r => child.once('exit', r));
+      child.kill('SIGTERM');
+      await done;
+    },
+  };
+}
+
+test('catálogo FEN Piura incluye insumos de emergencia y favicon es ligero (<2 KB)', () => {
+  const ids = new Set(products.map(p => p.id));
+  for (const expected of ['kit-alimentario', 'agua', 'carpa', 'frazada', 'higiene', 'linterna', 'repelente', 'plastico', 'botiquin']) {
+    assert.ok(ids.has(expected), `Falta producto ${expected}`);
+  }
+  const faviconBytes = statSync(resolve('public/favicon.svg')).size;
+  assert.ok(faviconBytes > 100 && faviconBytes < 2048, `favicon.svg pesa ${faviconBytes} bytes (debe ser < 2 KB)`);
+});
+
+test('HTTP Etapa 1: rastreador público, libro de transacciones, CSV, caché CDN y cero filtración PII', async t => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'alivia-stage1-public-')), 'data');
+  preparePublicDemo(dir);
+  const port = await unusedPort();
+  const server = await startServer(dir, port);
+  t.after(server.stop);
+
+  // 1. Resumen público sin autenticación + caché público + 304 + HEAD
+  const sumRes = await fetch(`${server.base}/api/public/summary`);
+  assert.equal(sumRes.status, 200);
+  assert.match(sumRes.headers.get('cache-control') || '', /^public, max-age=15/);
+  assert.equal(sumRes.headers.get('vary'), 'Accept-Encoding');
+  const etag = sumRes.headers.get('etag');
+  assert.ok(etag);
+  assert.equal((await fetch(`${server.base}/api/public/summary`, { headers: { 'If-None-Match': etag } })).status, 304);
+  assert.equal((await fetch(`${server.base}/api/public/summary`, { method: 'HEAD' })).status, 200);
+
+  const summaryText = await sumRes.text();
+  const summary = JSON.parse(summaryText);
+  assert.equal(summary.totals.requestsTotal, 3);
+  assert.ok(summary.totals.transactionsTotal >= 10);
+  assert.equal(summary.recentCases.length, 3);
+
+  // Verificación estricta de privacidad (cero PII)
+  for (const forbidden of ['jose.ramos', 'pablo.rivas', 'diego.salazar', 'José Ramos', 'Pablo Rivas', '972410285', 'passwordHash']) {
+    assert.equal(summaryText.includes(forbidden), false, `No debe exponer dato sensible "${forbidden}"`);
+  }
+
+  // 2. Rastreador por código de solicitud y por código de despacho (insensible a mayúsculas)
+  const reqCode = summary.recentCases.find(c => c.dispatchCodes.length > 0).code;
+  const dispatchCode = summary.recentCases.find(c => c.dispatchCodes.length > 0).dispatchCodes[0];
+
+  const byReq = await (await fetch(`${server.base}/api/public/track/${reqCode.toLowerCase()}`)).json();
+  assert.equal(byReq.code, reqCode);
+  assert.equal(byReq.stage, 3);
+  assert.equal(byReq.steps.length, 5);
+  assert.equal(byReq.dispatches[0].code, dispatchCode);
+
+  const byDispatch = await (await fetch(`${server.base}/api/public/track/${dispatchCode}`)).json();
+  assert.equal(byDispatch.matchedBy, 'dispatch');
+  assert.equal(byDispatch.focusedDispatchCode, dispatchCode);
+  assert.equal(byDispatch.code, reqCode);
+
+  assert.equal((await fetch(`${server.base}/api/public/track/SOL-999`)).status, 404);
+
+  // 3. Avanzar ciclo real (retiro -> llegada -> recepción con evidencia) y comprobar actualización en vivo
+  const login = async (accessType, username) => {
+    const res = await fetch(`${server.base}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: server.base },
+      body: JSON.stringify({ accessType, username, password: '123' }),
+    });
+    assert.equal(res.status, 200);
+    return res.headers.get('set-cookie').split(';')[0];
+  };
+  const act = async (cookie, type, payload) => {
+    const res = await fetch(`${server.base}/api/action`, {
+      method: 'POST',
+      headers: { Cookie: cookie, Origin: server.base, 'Content-Type': 'application/json', 'X-Request-ID': randomUUID() },
+      body: JSON.stringify({ type, payload }),
+    });
+    assert.equal(res.status, 200, `Acción ${type} falló: ${await res.clone().text()}`);
+    return res.json();
+  };
+
+  const briCookie = await login('BRI', 'diego.salazar');
+  const briWs = await (await fetch(`${server.base}/api/workspace?screen=%2Fbrigada%2Fdespachos`, { headers: { Cookie: briCookie } })).json();
+  const dispatchId = briWs.dispatches[0].id;
+
+  await act(briCookie, 'VERIFY_ROUTE', { id: dispatchId, available: true, source: 'Verificación en campo', location: 'Av. Progreso' });
+  await act(briCookie, 'WITHDRAW', { id: dispatchId, complete: true });
+
+  const inTransit = await (await fetch(`${server.base}/api/public/track/${reqCode}`)).json();
+  assert.equal(inTransit.stage, 4);
+  assert.equal(inTransit.state, 'EN_TRANSITO');
+
+  await act(briCookie, 'ARRIVE', { id: dispatchId, location: 'Local comunal Sector El Arenal' });
+  const comCookie = await login('COM', 'jose.ramos');
+  await act(comCookie, 'RECEIVE', {
+    id: dispatchId,
+    final: true,
+    version: 0,
+    observation: 'Recibido por la junta directiva.',
+    evidence: { name: 'foto-entrega.jpg', data: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==' },
+    lines: [
+      { productId: 'frazada', conforming: 12, damaged: 0, wrong: 0, missing: 0, reason: '' },
+      { productId: 'agua', conforming: 10, damaged: 0, wrong: 0, missing: 0, reason: '' },
+    ],
+  });
+
+  const deliveredText = await (await fetch(`${server.base}/api/public/track/${reqCode}`)).text();
+  const delivered = JSON.parse(deliveredText);
+  assert.equal(delivered.stage, 5);
+  assert.equal(delivered.state, 'ENTREGADA');
+  assert.equal(delivered.unitsDelivered, 22);
+  assert.equal(delivered.dispatches[0].hasEvidence, true);
+  assert.equal(deliveredText.includes('data:image/jpeg'), false, 'Nunca debe exponer base64 de evidencia en API pública');
+  assert.equal(deliveredText.includes('José Ramos'), false);
+
+  // 4. Libro público de transacciones + filtros + exportación CSV
+  const txRes = await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`);
+  assert.equal(txRes.status, 200);
+  const txBody = await txRes.json();
+  assert.equal(txBody.items.length, 1);
+  assert.equal(txBody.items[0].category, 'entregas');
+  assert.equal(txBody.items[0].trackCode, reqCode);
+  assert.ok(txBody.facets.countsByCategory.all >= 12);
+
+  const csvRes = await fetch(`${server.base}/api/public/transactions?format=csv`);
+  assert.equal(csvRes.status, 200);
+  assert.match(csvRes.headers.get('content-type') || '', /text\/csv/);
+  const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
+  assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+  const csvText = new TextDecoder('utf-8').decode(csvBytes);
+  assert.ok(csvText.startsWith('Fecha y hora,Categoría'));
+  assert.ok(csvText.includes(reqCode));
+  assert.equal(csvText.includes('jose.ramos'), false);
+  assert.equal(csvText.includes('972410285'), false);
+});

@@ -42,6 +42,8 @@ class StateStore {
     #geoVersion = null;
     #cachedRaw = null;
     #cachedDataVersion = null;
+    #publicSnapshot = null;
+    #publicSnapshotRevision = null;
 
     constructor(dataDir, { allowCreate = true } = {}) {
         if (!allowCreate && !existsSync(join(dataDir, 'state.sqlite')) && !existsSync(join(dataDir, 'state.json')))
@@ -337,6 +339,35 @@ class StateStore {
     simulatedOperations() {
         const row = this.#query("SELECT value FROM settings WHERE key = 'simulatedOperations'").get();
         return row ? JSON.parse(row.value) !== false : true;
+    }
+
+    publicLedgerSnapshot() {
+        const revision = this.revision();
+        if (this.#publicSnapshot && this.#publicSnapshotRevision === revision) return this.#publicSnapshot;
+        const snapshot = this.#transaction('DEFERRED', () => {
+            const read = table => this.#query(`SELECT data FROM ${table} ORDER BY ordinal`).all().map(row => JSON.parse(row.data));
+            const receipts = read('receipts').map(({ evidence, ...rest }) => ({
+                ...rest,
+                evidenceName: evidence?.name ?? rest.evidenceName ?? null,
+            }));
+            return {
+                products: read('products'),
+                emergencies: read('emergencies'),
+                communes: read('communes').map(({ id, name, zone }) => ({ id, name, zone })),
+                ngos: read('ngos').map(({ id, name, short }) => ({ id, name, short })),
+                warehouses: read('warehouses').map(({ id, ngoId, name }) => ({ id, ngoId, name })),
+                brigades: read('brigades').map(({ id, name }) => ({ id, name })),
+                lots: read('lots').map(({ id, ngoId, warehouseId, productId, physical, reserved, condition }) => ({ id, ngoId, warehouseId, productId, physical, reserved, condition })),
+                requests: read('requests').map(({ id, code, communeId, emergencyId, lines, createdAt }) => ({ id, code, communeId, emergencyId, lines, createdAt })),
+                assignments: read('assignments'),
+                dispatches: read('dispatches'),
+                receipts,
+                audit: read('audit').map(({ id, at, type, objectId, entityId, detail }) => ({ id, at, type, objectId, entityId, detail })),
+            };
+        });
+        this.#publicSnapshot = snapshot;
+        this.#publicSnapshotRevision = revision;
+        return snapshot;
     }
 
     lookupLoginUser({ usernameMode, accessType, username, email, operationalMode }) {

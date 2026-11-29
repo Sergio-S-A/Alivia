@@ -94,6 +94,9 @@ try {
     { path: '/api/health', method: 'GET' },
     { path: '/api/health', method: 'HEAD' },
     { path: '/api/public-status', method: 'GET' },
+    { path: '/api/public/summary', method: 'GET' },
+    { path: '/api/public/transactions?page=1&pageSize=20', method: 'GET' },
+    { path: '/api/public/track/SOL-001', method: 'GET' },
     { path: '/api/territory/departments', method: 'GET' },
   ];
   const pub = await runPool(1200, 100, async i => {
