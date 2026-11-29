@@ -35,10 +35,11 @@ export default function PublicAccess({ path, complete }: { path: string; complet
   const existingInvite = Boolean(preview?.targetUserId);
   const isSelfRegister = path === '/registro' && !preview;
   const isCommunity = isSelfRegister && accessType === 'COM';
+  const loginReturnTo = accessType === 'COM' ? '/login?acceso=comunidad' : accessType === 'ONG' ? '/login?acceso=aporte' : accessType === 'BRI' ? '/login?acceso=traslado' : '/login';
   return <main className={`access-page${isCommunity ? ' is-community' : ''}`}><div className="access-box">
     <div className="access-box-header">
       <Link to="/" className="access-brand" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
-      <Link to="/login" className="access-back"><ArrowLeft size={16} aria-hidden="true"/>Iniciar sesión</Link>
+      <Link to={loginReturnTo} className="access-back"><ArrowLeft size={16} aria-hidden="true"/>Iniciar sesión</Link>
     </div>
     {isSelfRegister && <span className="access-step-badge">Paso 1 de 2 · Datos de acceso</span>}
     <h1>{title}</h1>
