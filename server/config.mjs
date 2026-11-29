@@ -6,7 +6,11 @@ export const products = [
   { id: 'agua', name: 'Agua potable', unit: 'bidón de 20 L', category: 'Agua y saneamiento', expires: true },
   { id: 'carpa', name: 'Carpa familiar', unit: 'unidad', category: 'Refugio', expires: false },
   { id: 'frazada', name: 'Frazada', unit: 'unidad', category: 'Abrigo', expires: false },
-  { id: 'higiene', name: 'Kit de higiene', unit: 'kit', category: 'Higiene', expires: true }
+  { id: 'higiene', name: 'Kit de higiene', unit: 'kit', category: 'Higiene', expires: true },
+  { id: 'linterna', name: 'Linterna con pilas', unit: 'unidad', category: 'Iluminación', expires: false },
+  { id: 'repelente', name: 'Repelente contra mosquitos', unit: 'frasco', category: 'Salud y dengue', expires: true },
+  { id: 'plastico', name: 'Plástico o calamina para techo', unit: 'pliego', category: 'Refugio', expires: false },
+  { id: 'botiquin', name: 'Botiquín básico', unit: 'kit', category: 'Salud y dengue', expires: true }
 ];
 export const communes = [
   { id: 'catacaos', name: 'Comuna de Catacaos', zone: 'Catacaos', population: 320 },

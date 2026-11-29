@@ -12,6 +12,7 @@ import { configuredUsers, readAccounts } from './auth.mjs';
 import { initializeNgoAccess } from './ngo-access.mjs';
 import { initializeResponderAccess, responderTables } from './responder-access.mjs';
 import { initializeEmergencyAccess, coordinationTables } from './emergency-access.mjs';
+import { publicIdentity, selectLoginContext } from './identity-access.mjs';
 
 const schemaVersion = 7;
 const communityTables = ['memberships', 'admissions', 'invitations', 'centers'];
@@ -39,6 +40,10 @@ class StateStore {
     #geoReadRevision = null;
     #geoSignature = null;
     #geoVersion = null;
+    #cachedRaw = null;
+    #cachedDataVersion = null;
+    #publicSnapshot = null;
+    #publicSnapshotRevision = null;
 
     constructor(dataDir, { allowCreate = true } = {}) {
         if (!allowCreate && !existsSync(join(dataDir, 'state.sqlite')) && !existsSync(join(dataDir, 'state.json')))
@@ -237,6 +242,8 @@ class StateStore {
             this.#db.exec('COMMIT');
             return result;
         } catch (error) {
+            this.#cachedRaw = null;
+            this.#cachedDataVersion = null;
             this.#db.exec('ROLLBACK');
             throw error;
         }
@@ -324,6 +331,148 @@ class StateStore {
         return row ? { ...row, active: Boolean(row.active) } : null;
     }
 
+    commandRecord(key) {
+        const row = this.#query('SELECT value FROM commands WHERE key = ?').get(key);
+        return row ? JSON.parse(row.value) : null;
+    }
+
+    simulatedOperations() {
+        const row = this.#query("SELECT value FROM settings WHERE key = 'simulatedOperations'").get();
+        return row ? JSON.parse(row.value) !== false : true;
+    }
+
+    publicLedgerSnapshot() {
+        const revision = this.revision();
+        if (this.#publicSnapshot && this.#publicSnapshotRevision === revision) return this.#publicSnapshot;
+        const snapshot = this.#transaction('DEFERRED', () => {
+            const read = table => this.#query(`SELECT data FROM ${table} ORDER BY ordinal`).all().map(row => JSON.parse(row.data));
+            const receipts = read('receipts').map(({ evidence, ...rest }) => ({
+                ...rest,
+                evidenceName: evidence?.name ?? rest.evidenceName ?? null,
+            }));
+            return {
+                products: read('products'),
+                emergencies: read('emergencies'),
+                communes: read('communes').map(({ id, name, zone }) => ({ id, name, zone })),
+                ngos: read('ngos').map(({ id, name, short }) => ({ id, name, short })),
+                warehouses: read('warehouses').map(({ id, ngoId }) => ({ id, ngoId })),
+                brigades: read('brigades').map(({ id, name }) => ({ id, name })),
+                lots: read('lots').map(({ id, ngoId, warehouseId, productId, physical, reserved, condition }) => ({ id, ngoId, warehouseId, productId, physical, reserved, condition })),
+                requests: read('requests').map(({ id, code, communeId, emergencyId, lines, createdAt }) => ({ id, code, communeId, emergencyId, lines, createdAt })),
+                assignments: read('assignments'),
+                dispatches: read('dispatches'),
+                receipts,
+                audit: read('audit').map(({ id, at, type, objectId, entityId, detail }) => ({ id, at, type, objectId, entityId, detail })),
+            };
+        });
+        this.#publicSnapshot = snapshot;
+        this.#publicSnapshotRevision = revision;
+        return snapshot;
+    }
+
+    lookupLoginUser({ usernameMode, accessType, username, email, operationalMode }) {
+        return this.#transaction('DEFERRED', () => {
+            if (usernameMode) {
+                const aliasRow = this.#query('SELECT data FROM loginAliases WHERE access_type = ? AND username = ?').get(accessType, username);
+                if (!aliasRow) return null;
+                const userId = JSON.parse(aliasRow.data).userId;
+                const user = this.user(userId);
+                if (!user) return null;
+                if (!operationalMode) return user;
+                const cred = this.credential(userId);
+                if (!cred) return null;
+                return { ...user, email: cred.email, salt: cred.salt, passwordHash: cred.passwordHash, active: Boolean(user.active && cred.active) };
+            }
+            if (operationalMode) {
+                const credRow = this.#query('SELECT user_id AS userId, email, salt, password_hash AS passwordHash, active FROM credentials WHERE lower(email) = ?').get(email);
+                if (!credRow) return null;
+                const user = this.user(credRow.userId);
+                if (!user) return null;
+                return { ...user, email: credRow.email, salt: credRow.salt, passwordHash: credRow.passwordHash, active: Boolean(user.active && credRow.active) };
+            }
+            const userRow = this.#query('SELECT data FROM users WHERE lower(email) = ?').get(email);
+            return userRow ? JSON.parse(userRow.data) : null;
+        });
+    }
+
+    selectUserLoginContext(userId, accessType) {
+        return this.#transaction('IMMEDIATE', () => {
+            const settingsRows = this.#query("SELECT key, value FROM settings WHERE key IN ('identityAccessVersion', 'responderAccessVersion')").all();
+            const scope = Object.fromEntries(settingsRows.map(row => [row.key, JSON.parse(row.value)]));
+            const userRow = this.#query('SELECT data FROM users WHERE id = ?').get(userId);
+            if (!userRow) return null;
+            const user = JSON.parse(userRow.data);
+            scope.loginAliases = this.#query('SELECT data FROM loginAliases WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            if (accessType === 'COM') scope.memberships = this.#query('SELECT data FROM memberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            else if (accessType === 'ONG') scope.ngoMemberships = this.#query('SELECT data FROM ngoMemberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            else if (accessType === 'BRI' && scope.responderAccessVersion) {
+                scope.brigadeMemberships = this.#query('SELECT data FROM brigadeMemberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+                scope.brigades = this.#query('SELECT data FROM brigades ORDER BY ordinal').all().map(row => JSON.parse(row.data));
+            } else if (accessType === 'DC' && scope.responderAccessVersion) {
+                scope.supervisionAccesses = this.#query('SELECT data FROM supervisionAccesses WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            }
+            selectLoginContext(scope, user, accessType);
+            const nextData = JSON.stringify(user);
+            if (nextData !== userRow.data) {
+                this.#query('UPDATE users SET data = ? WHERE id = ?').run(nextData, userId);
+                this.#cachedRaw = null;
+                this.#cachedDataVersion = null;
+            }
+            return { user, identity: publicIdentity(scope, user) };
+        });
+    }
+
+    pruneExpiredCommands(maxAgeMs = 7 * 24 * 3600_000, keepRecent = 200) {
+        const { count } = this.#query('SELECT count(*) AS count FROM commands').get();
+        if (count <= keepRecent) return 0;
+        const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
+        const deleted = this.#transaction('IMMEDIATE', () => this.#query(`DELETE FROM commands
+            WHERE json_type(value, '$.committedAt') = 'text'
+              AND json_extract(value, '$.committedAt') < ?
+              AND key NOT IN (
+                SELECT key FROM commands
+                ORDER BY COALESCE(json_extract(value, '$.committedAt'), '') DESC
+                LIMIT ?
+              )`).run(cutoff, keepRecent).changes);
+        if (deleted > 0) {
+            this.#cachedRaw = null;
+            this.#cachedDataVersion = null;
+        }
+        return deleted;
+    }
+
+    #readRaw() {
+        const settings = new Map(this.#query('SELECT key, value FROM settings').all().map(row => [row.key, row.value]));
+        const entityRows = new Map();
+        for (const table of entityTables) {
+            entityRows.set(table, new Map(this.#query(`SELECT id, ordinal, data FROM ${table} ORDER BY ordinal`).all().map(row => [row.id, { ordinal: row.ordinal, data: row.data }])));
+        }
+        const mapRows = new Map();
+        for (const table of mapTables) {
+            mapRows.set(table, new Map(this.#query(`SELECT key, value FROM ${table}`).all().map(row => [row.key, row.value])));
+        }
+        const processedEvents = new Map(this.#query('SELECT id, ordinal FROM processed_events ORDER BY ordinal').all().map(row => [row.id, row.ordinal]));
+        return { settings, entityRows, mapRows, processedEvents };
+    }
+
+    #hydrateState(raw) {
+        const state = {};
+        for (const [key, value] of raw.settings) state[key] = JSON.parse(value);
+        for (const table of entityTables) {
+            const list = [];
+            for (const row of raw.entityRows.get(table).values()) list.push(JSON.parse(row.data));
+            state[table] = list;
+        }
+        for (const table of mapTables) {
+            const obj = {};
+            for (const [key, value] of raw.mapRows.get(table)) obj[key] = JSON.parse(value);
+            state[table] = obj;
+        }
+        state.processedEvents = [...raw.processedEvents.keys()];
+        state.graph ??= structuredClone(roadGraph);
+        return state;
+    }
+
     queryScope(user, reportId) {
         const revision = this.revision();
         if (revision !== this.#scopeRevision) { this.#queryScopes.clear(); this.#scopeRevision = revision; }
@@ -335,71 +484,100 @@ class StateStore {
         return this.#queryScopes.get(key);
     }
 
-    #persist(state, tables = entityTables) {
+    #persist(state, tables = entityTables, baseline = null) {
+        const nextEntityRows = baseline ? new Map() : null;
         for (const table of tables) {
-            const existing = new Map(this.#query(`SELECT id, ordinal, data FROM ${table}`).all().map(row => [row.id, row]));
+            const existing = baseline ? baseline.entityRows.get(table) : new Map(this.#query(`SELECT id, ordinal, data FROM ${table}`).all().map(row => [row.id, row]));
             const ids = new Set();
-            const rows = [...(state[table] ?? []).entries()];
+            const originalRows = [...(state[table] ?? []).entries()];
+            const serialized = new Map();
+            for (const [ordinal, entity] of originalRows) {
+                if (ids.has(entity.id)) throw new Error(`Identificador duplicado en ${table}.`);
+                ids.add(entity.id);
+                const data = JSON.stringify(entity);
+                serialized.set(entity.id, { ordinal, data });
+            }
+            const writeRows = [...originalRows];
             // Release the previous responsibility before promoting an earlier row.
             if (['memberships', 'ngoMemberships', 'brigadeMemberships'].includes(table)) {
                 const responsible = entity => Number(entity.active && ['REPRESENTATIVE', 'RESPONSIBLE'].includes(entity.role));
-                rows.sort(([, a], [, b]) => responsible(a) - responsible(b));
+                writeRows.sort(([, a], [, b]) => responsible(a) - responsible(b));
             }
-            for (const [ordinal, entity] of rows) {
-                if (ids.has(entity.id)) throw new Error(`Identificador duplicado en ${table}.`);
-                ids.add(entity.id);
-                const data = JSON.stringify(entity), previous = existing.get(entity.id);
+            for (const [ordinal, entity] of writeRows) {
+                const { data } = serialized.get(entity.id);
+                const previous = existing.get(entity.id);
                 if (previous?.data !== data || previous?.ordinal !== ordinal)
                     this.#query(`INSERT INTO ${table}(id, ordinal, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET ordinal = excluded.ordinal, data = excluded.data`).run(entity.id, ordinal, data);
             }
             for (const id of existing.keys()) if (!ids.has(id)) this.#query(`DELETE FROM ${table} WHERE id = ?`).run(id);
+            if (nextEntityRows) nextEntityRows.set(table, serialized);
         }
-        for (const table of mapTables) this.#persistMap(table, state[table]);
+        const nextMapRows = baseline ? new Map() : null;
+        for (const table of mapTables) {
+            const nextMap = this.#persistMap(table, state[table], baseline ? baseline.mapRows.get(table) : null);
+            if (nextMapRows) nextMapRows.set(table, nextMap);
+        }
         const settings = Object.fromEntries(Object.entries(state).filter(([key]) => !collectionKeys.has(key)));
         if (isDeepStrictEqual(settings.graph, roadGraph)) delete settings.graph;
-        this.#persistMap('settings', settings);
-        const events = new Map(this.#query('SELECT id, ordinal FROM processed_events').all().map(row => [row.id, row.ordinal]));
+        const nextSettings = this.#persistMap('settings', settings, baseline ? baseline.settings : null);
+        const existingEvents = baseline ? baseline.processedEvents : new Map(this.#query('SELECT id, ordinal FROM processed_events').all().map(row => [row.id, row.ordinal]));
         if (new Set(state.processedEvents).size !== state.processedEvents.length) throw new Error('Evento procesado duplicado.');
+        const nextProcessedEvents = new Map();
         for (const [ordinal, id] of state.processedEvents.entries()) {
-            if (events.get(id) !== ordinal)
+            nextProcessedEvents.set(id, ordinal);
+            if (existingEvents.get(id) !== ordinal)
                 this.#query('INSERT INTO processed_events(id, ordinal) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET ordinal = excluded.ordinal').run(id, ordinal);
-            events.delete(id);
         }
-        for (const id of events.keys()) this.#query('DELETE FROM processed_events WHERE id = ?').run(id);
+        for (const id of existingEvents.keys()) if (!nextProcessedEvents.has(id)) this.#query('DELETE FROM processed_events WHERE id = ?').run(id);
+        return baseline ? { settings: nextSettings, entityRows: nextEntityRows, mapRows: nextMapRows, processedEvents: nextProcessedEvents } : null;
     }
 
-    #persistMap(table, values) {
-        const existing = new Map(this.#query(`SELECT key, value FROM ${table}`).all().map(row => [row.key, row.value]));
+    #persistMap(table, values, existingMap = null) {
+        const existing = existingMap ?? new Map(this.#query(`SELECT key, value FROM ${table}`).all().map(row => [row.key, row.value]));
+        const nextMap = new Map();
         for (const [key, value] of Object.entries(values)) {
             const encoded = JSON.stringify(value);
+            nextMap.set(key, encoded);
             if (existing.get(key) !== encoded)
                 this.#query(`INSERT INTO ${table}(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(key, encoded);
-            existing.delete(key);
         }
-        for (const key of existing.keys()) this.#query(`DELETE FROM ${table} WHERE key = ?`).run(key);
+        for (const key of existing.keys()) if (!nextMap.has(key)) this.#query(`DELETE FROM ${table} WHERE key = ?`).run(key);
+        return nextMap;
     }
 
     update(operation) {
-        return this.#transaction('IMMEDIATE', () => {
-            const state = this.#read();
-            const result = operation(state);
-            if (result && typeof result.then === 'function') throw new Error('Las transacciones de estado deben ser síncronas.');
+        let nextRaw = null;
+        const result = this.#transaction('IMMEDIATE', () => {
+            const dv = this.#query('PRAGMA data_version').get().data_version;
+            const baseline = this.#cachedRaw && this.#cachedDataVersion === dv ? this.#cachedRaw : this.#readRaw();
+            const state = this.#hydrateState(baseline);
+            const outcome = operation(state);
+            if (outcome && typeof outcome.then === 'function') throw new Error('Las transacciones de estado deben ser síncronas.');
             validateState(state);
-            this.#persist(state);
-            return result;
+            nextRaw = this.#persist(state, entityTables, baseline);
+            return outcome;
         });
+        this.#cachedRaw = nextRaw;
+        this.#cachedDataVersion = this.#query('PRAGMA data_version').get().data_version;
+        return result;
     }
 
     enroll(operation) {
-        return this.#transaction('IMMEDIATE', () => {
-            const state = this.#read();
+        let nextRaw = null;
+        const result = this.#transaction('IMMEDIATE', () => {
+            const dv = this.#query('PRAGMA data_version').get().data_version;
+            const baseline = this.#cachedRaw && this.#cachedDataVersion === dv ? this.#cachedRaw : this.#readRaw();
+            const state = this.#hydrateState(baseline);
             const { credential, result } = operation(state);
             validateState(state);
-            this.#persist(state);
+            nextRaw = this.#persist(state, entityTables, baseline);
             configuredUsers([...this.accounts().filter(a => a.userId !== credential.userId), credential], state.users);
             this.#writeAccount(credential);
             return result;
         });
+        this.#cachedRaw = nextRaw;
+        this.#cachedDataVersion = this.#query('PRAGMA data_version').get().data_version;
+        return result;
     }
 
     #writeAccount(account) {
@@ -425,6 +603,8 @@ class StateStore {
             user.authVersion = (user.authVersion ?? 0) + 1;
             audit(state, { id: operator, name: operator, role: 'SYS' }, 'CREDENCIAL_ACTUALIZADA', user.id, { reason, active: account.active !== false });
             this.#persist(state);
+            this.#cachedRaw = null;
+            this.#cachedDataVersion = null;
         });
     }
 
@@ -449,6 +629,7 @@ class StateStore {
             state.accessRetiredAt = new Date().toISOString();
             audit(state, { id: operator, name: operator, role: 'SYS' }, 'ACCESOS_RETIRADOS_PARA_INICIO_LIMPIO', 'access', { count: active.length, reason });
             validateState(state); this.#persist(state);
+            this.#cachedRaw = null; this.#cachedDataVersion = null;
             return { retired: active.length, activeUsers: state.users.filter(u => u.active).length };
         });
     }
@@ -464,6 +645,7 @@ class StateStore {
             state.users.push(next); validateState(state);
             audit(state, { id: operator, name: operator, role: 'SYS' }, 'RESPONSABLE_SUSTITUIDO', previous.id, { replacementId: next.id, role: next.role, entityId: next.entityId, reason });
             this.#persist(state);
+            this.#cachedRaw = null; this.#cachedDataVersion = null;
             this.#query('UPDATE credentials SET active = 0 WHERE user_id = ?').run(previous.id);
             const record = { userId: next.id, email: next.email, salt: next.salt, passwordHash: next.passwordHash, active: true };
             configuredUsers([...this.accounts(), record], state.users); this.#writeAccount(record);

@@ -8,6 +8,7 @@ import NgoOperationSummary from './NgoOperationSummary';
 import RequestCorrection from './RequestCorrection';
 import { CommunityDialog as NgoDialog, CommunityResult as NgoResult } from './CommunityFeedback';
 import NgoStatus from './NgoStatus';
+import ShareTrackingBar from './ShareTrackingBar';
 import { receiptStatus } from './ngo-workflow';
 
 const Support = deferredPage('SupportRequest', () => import('./SupportRequest').then(m => m.default));
@@ -42,10 +43,14 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   const active = deliveries.find(x => x.id === selected) ?? dispatch ?? deliveries.find(x => x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false)) ?? deliveries.at(-1);
   if (!requestId) return <Alert>No se encontró una operación accesible para esta cuenta.</Alert>;
   const back = data.user.role === 'COM' ? `/comuna/${kind === 'recepciones' ? 'recepciones' : 'solicitudes'}` : data.user.role === 'ONG' ? `/ong/${kind}` : '/brigada/despachos';
-  if (data.user.role === 'BRI' && dispatch) return <Suspense fallback={<p role="status">Cargando traslado…</p>}><Brigade {...p} id={dispatch.id}/></Suspense>;
+  if (data.user.role === 'BRI' && dispatch) return <>
+    <Suspense fallback={<p role="status">Cargando traslado…</p>}><Brigade {...p} id={dispatch.id}/></Suspense>
+    <ShareTrackingBar requestId={requestId} communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}/>
+  </>;
   if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) return <>
     <Header title={`Recepción ${dispatch.code}`} description={dispatch.destination?.name ?? communeName(data, dispatch.communeId)} back={back} action={<Badge state={data.receipts.find(r => r.dispatchId === dispatch.id)?.state ?? dispatch.state}/>}/>
     <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={dispatch.id} embedded/></Suspense>
+    <ShareTrackingBar requestId={requestId} communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}/>
     <details className="details operation-background"><summary>Solicitud y seguimiento</summary><OperationSummary data={data} requestId={requestId} dispatch={dispatch}/></details>
   </>;
   if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
@@ -57,6 +62,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         ? <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={arrivedPending.id} embedded/></Suspense>
         : <RequestOverview data={data} request={request} dispatch={active} deliveryTo={active ? `/comuna/recepciones/${active.id}` : undefined}/>}
       {deliveries.length > 1 && !canConfirmInline && <section className="request-deliveries community-deliveries"><h2>Entregas ({deliveries.length})</h2>{deliveries.map(item => <Link className="community-delivery-link" key={item.id} to={`/comuna/recepciones/${item.id}`}><div><strong>{item.code} · {data.ngos.find(ngo => ngo.id === item.ngoId)?.name}</strong><small>{item.destination?.name}</small></div><Badge state={data.receipts.find(receipt => receipt.dispatchId === item.id)?.state ?? item.state}/></Link>)}</section>}
+      <ShareTrackingBar requestId={request.id} communeName={communeName(data, request.communeId)}/>
       <details className="details operation-background request-background" onToggle={event => { if (event.currentTarget.open) setBackgroundViewed(true); }}><summary>Más detalles</summary>{backgroundViewed && <><Suspense fallback={<p role="status">Cargando datos…</p>}><Request {...p} id={requestId} embedded concise/></Suspense><RequestCorrection {...p} request={request}/></>}{Boolean(request.revisions?.length) && <ul>{request.revisions!.map(revision => <li key={revision.version}>Versión {revision.version}: {revision.reason}</li>)}</ul>}</details>
     </>;
   }
@@ -71,7 +77,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             {dispatch ? <Dispatch {...p} command={command} id={dispatch.id} embedded/> : assignment ? <Assignment {...p} command={command} id={assignment.id} embedded/> : proposal ? <Proposal {...p} command={command} id={proposal.id} embedded/> : <Support {...p} command={command} id={request.id} onWarehouseChange={setSupportWarehouse}/>}
           </Suspense>
           {assignment && <button type="button" className="btn text ngo-history-button" onClick={() => setHistoryOpen(true)}>Historial del aporte</button>}
-        </section><aside className="ngo-case-context"><NgoOperationSummary data={data} request={request} dispatch={dispatch} state={state} warehouseId={assignment?.warehouseId ?? proposal?.warehouseId ?? supportWarehouse}/></aside></div>
+        </section><aside className="ngo-case-context"><NgoOperationSummary data={data} request={request} dispatch={dispatch} state={state} warehouseId={assignment?.warehouseId ?? proposal?.warehouseId ?? supportWarehouse}/><ShareTrackingBar requestId={request.id} communeName={communeName(data, request.communeId)}/></aside></div>
         {historyOpen && assignment && <NgoDialog title="Historial del aporte" busy={p.busy} close={() => setHistoryOpen(false)}>
           <p>{assignment.code} · Confirmado {date(assignment.createdAt)}</p><LineItems data={data} lines={assignment.lines}/>
           <Suspense fallback={<p role="status">Cargando respuesta original…</p>}><Proposal {...p} command={command} id={assignment.proposalId} embedded/></Suspense>

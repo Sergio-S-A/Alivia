@@ -3,9 +3,8 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Plus, Copy, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
-import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys, navigate, prefixes, WorkspaceRefreshContext } from './ui';
+import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, WorkspaceRefreshContext } from './ui';
 import { post } from './api';
-import { useWorkspaceFilter } from './WorkspaceControls';
 import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
@@ -51,17 +50,40 @@ export function InvitationAcceptance(p: PageProps) {
   return <Panel title="Invitación recibida"><ErrorBox error={error}/><p>{preview ? `${preview.username ?? preview.email} · ${preview.ngoName ?? preview.communeName ?? preview.brigadeName ?? (preview.kind === 'SUPERVISOR' ? 'Defensa Civil' : preview.kind === 'BRIGADE' ? 'Registrar una brigada' : preview.kind === 'NGO' ? 'Registrar una ONG' : 'Registrar una comunidad')}` : 'Comprobando invitación…'}</p><div className="form-actions"><button className="btn secondary" onClick={() => { sessionStorage.removeItem('alivia:invitation'); setToken(''); }}>Cerrar</button><button className="btn primary" disabled={p.busy || !preview || mismatch} onClick={async () => { try { await p.command('ACCEPT_INVITATION', { token }); sessionStorage.removeItem('alivia:invitation'); setToken(''); const prefix = prefixes[p.data.user.role]; if (preview?.kind === 'COMMUNITY') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=community' : `${prefix}/${p.data.user.role === 'COM' ? 'alta' : 'comunidad-alta'}?registro=community`); if (preview?.kind === 'NGO') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=ngo' : `${prefix}/${p.data.user.role === 'ONG' ? 'alta' : 'ong-alta'}`); if (preview?.kind === 'BRIGADE') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=brigade' : `${prefix}/${p.data.user.role === 'BRI' ? 'alta' : 'brigada-alta'}`); } catch (e) { setError(e); } }}>Aceptar invitación</button></div>{preview && mismatch && <Alert tone="warning">Esta invitación corresponde a otra cuenta. Inicia sesión con la cuenta invitada.</Alert>}</Panel>;
 }
 export function AccountDashboard(p: PageProps) {
-  const initialKind = p.data.user.accessType === 'BRI' || p.data.brigadeAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'brigade' : p.data.user.accessType === 'ONG' || p.data.ngoAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'ngo' : 'community';
-  const [selected, setKind] = useWorkspaceFilter('registro', initialKind), kind = selected === 'ong' ? 'ngo' : ['community', 'ngo', 'brigade'].includes(selected) ? selected : initialKind;
-  const tabs = [['community', 'Comunidad'], ['ngo', 'ONG'], ...(p.data.responderAccessVersion ? [['brigade', 'Brigada']] : [])];
-  return <><InvitationAcceptance {...p}/><div className="tabs" role="tablist" aria-label="Tipo de registro" onKeyDown={tabKeys}>{tabs.map(([value, label]) => <button key={value} id={`account-registration-tab-${value}`} role="tab" aria-controls="account-registration-content" aria-selected={kind === value} tabIndex={kind === value ? 0 : -1} onClick={() => setKind(value)}>{label}</button>)}</div><section role="tabpanel" id="account-registration-content" aria-labelledby={`account-registration-tab-${kind}`}>{kind === 'community' ? <CommunityAdmissionPage {...p}/> : <Suspense fallback={<p role="status">Cargando registro…</p>}>{kind === 'brigade' ? <BrigadeAdmissionPage {...p}/> : <NgoAdmissionPage {...p}/>}</Suspense>}</section></>;
+  const path = typeof window !== 'undefined' ? window.location.pathname : '/cuenta/dashboard';
+  if (path.endsWith('/comunidad-alta') || path === '/comuna/alta') {
+    return <><InvitationAcceptance {...p}/><CommunityAdmissionPage {...p}/></>;
+  }
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+  const requested = params.get('registro');
+  const invitedKind = requested === 'brigade' && p.data.brigadeAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state))
+    ? 'brigade'
+    : requested === 'ngo' && p.data.ngoAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state))
+      ? 'ngo'
+      : requested === 'community' && p.data.admissions?.some(a => ['PENDING', 'INVITED'].includes(a.state))
+        ? 'community'
+        : null;
+  const kind = invitedKind
+    ?? (p.data.user.accessType === 'BRI' ? 'brigade'
+      : p.data.user.accessType === 'ONG' ? 'ngo'
+        : p.data.user.accessType === 'COM' ? 'community'
+          : p.data.brigadeAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'brigade'
+            : p.data.ngoAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'ngo'
+              : 'community');
+  return <>
+    <InvitationAcceptance {...p}/>
+    {kind === 'community' ? <CommunityAdmissionPage {...p}/>
+      : <Suspense fallback={<p role="status">Cargando registro…</p>}>
+          {kind === 'brigade' ? <BrigadeAdmissionPage {...p}/> : <NgoAdmissionPage {...p}/>}
+        </Suspense>}
+  </>;
 }
 function CommunityAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'COM')) return <AddPersonalAccess {...p} accessType="COM"/>;
   const pending = p.data.admissions?.find(a => ['PENDING', 'INVITED'].includes(a.state));
   const last = p.data.admissions?.at(-1);
-  return <><Header title="Registrar mi comunidad"/>
-    {pending?.state === 'PENDING' ? <Panel title="Registro por revisar" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Esperando revisión del administrador.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar comunidad' : 'Solicitar registro'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
+  return <><Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Solo los datos básicos para ubicar tu comunidad y coordinar ayuda.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar comunidad' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
   </>;
 }
 export function CommunityProfile(p: PageProps) {

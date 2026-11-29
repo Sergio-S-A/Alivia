@@ -1,20 +1,28 @@
 .login-page.guided-login {
   display: block;
   min-height: 100svh;
-  background: var(--surface);
+  background: #f6f8f9;
+  color: #0f172a;
 }
 
 .guided-login .login-form-section {
-  background: var(--surface);
-  padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right)) max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
+  background: transparent;
+  padding: max(clamp(1.1rem, 4.2svh, 2.75rem), env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(clamp(1rem, 2.5svh, 2rem), env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 .guided-login .login-box {
-  width: min(100%, 25rem);
+  width: min(100%, 26.5rem);
   margin-inline: auto;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
+  padding: 1.25rem 1.3rem 1.1rem;
+  background: #ffffff;
+  border: 1px solid #dbe6eb;
+  border-top: 4px solid #0a5c6b;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.055);
+}
+
+.guided-login.is-community .login-box {
+  border-top-color: #c84b1f;
 }
 
 .guided-login-header {
@@ -22,24 +30,43 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.8rem;
-  margin-block-end: 1.35rem;
-  color: var(--primary-dark);
+  margin-block-end: 0.9rem;
+  padding-block-end: 0.7rem;
+  border-bottom: 1px solid #ebf1f4;
+  color: #0a5c6b;
+}
+
+.guided-login-brand {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: #0a5c6b;
 }
 
 .guided-login-header .public-wordmark {
-  --wordmark-width: 7.5rem;
+  --wordmark-width: 7.2rem;
 }
 
 .guided-login-header .login-home,
 .guided-login-change {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  min-height: 44px;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.22rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid #dbe6eb;
+  background: #f8fafc;
   margin: 0;
-  color: var(--primary-dark);
-  font-size: 1rem;
-  font-weight: 600;
+  color: #0a5c6b;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.guided-login-header .login-home:hover {
+  background: #ecf5f7;
+  border-color: #b4d2da;
 }
 
 .guided-login-change {
@@ -53,36 +80,70 @@
 }
 
 .guided-login h1 {
-  margin: 0 0 0.55rem;
-  color: var(--deep);
-  font-size: clamp(1.8rem, 7vw, 2.45rem);
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  margin: 0 0 0.3rem;
+  color: #0f172a;
+  font-size: clamp(1.5rem, 5.8vw, 1.9rem);
+  font-weight: 800;
+  line-height: 1.14;
+  letter-spacing: -0.028em;
 }
 
 .guided-login .guided-login-hint {
-  margin: 0 0 0.75rem;
-  color: var(--muted);
-  font-size: 1rem;
+  margin: 0 0 0.8rem;
+  color: #475569;
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
 .guided-login .login-box form {
   display: grid;
-  gap: 0.7rem;
+  gap: 0.72rem;
 }
 
 .guided-login :is(input, select, .login-submit) {
-  min-height: 48px;
+  min-height: 45px;
   font-size: 16px;
+  border-radius: 10px;
 }
 
 .guided-login .login-submit:not(:disabled) {
-  border-color: var(--primary-dark);
-  background: var(--primary-dark);
+  border-color: #084d5b;
+  background: linear-gradient(135deg, #0b6d7f 0%, #084d5b 100%);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 5px 14px rgba(8, 77, 91, 0.2);
 }
 
 .guided-login .login-submit:hover:not(:disabled) {
-  background: var(--deep);
+  filter: brightness(1.04);
+}
+
+.guided-login.is-community .login-submit:not(:disabled) {
+  border-color: #a83712;
+  background: linear-gradient(135deg, #d45224 0%, #b13b13 100%);
+  box-shadow: 0 5px 14px rgba(177, 59, 19, 0.22);
+}
+
+.guided-login-links {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e5eef2;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  color: #526576;
+}
+
+.guided-login-links p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.guided-login-links a {
+  color: #0a5c6b;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
 }
 
 .guided-login .access-links {
@@ -93,12 +154,12 @@
 .guided-login .access-links a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 36px;
 }
 
 .guided-login .login-privacy {
   display: block;
-  margin: 0.25rem 0 0;
+  margin: 0.35rem 0 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -110,11 +171,11 @@
 }
 
 .guided-login .privacy-link {
-  min-height: 44px;
+  min-height: 34px;
 }
 
 @media (min-width: 48rem) {
-  .guided-login .login-form-section {
-    padding-top: 3.25rem;
+  .guided-login .login-box {
+    padding: 1.55rem 1.65rem 1.3rem;
   }
 }

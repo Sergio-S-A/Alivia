@@ -1,9 +1,20 @@
-.access-page{min-height:100dvh;display:grid;place-items:center;padding:32px 20px;background:var(--background,#f3f7f6)}
-.access-box{width:min(100%,480px);padding:32px;border:1px solid var(--border);border-radius:14px;background:#fff;box-shadow:0 12px 48px #143e3210}
-.access-box>svg{max-width:145px;height:auto;margin-bottom:18px}.access-box>a{display:block;font-size:13px;margin:8px 0 22px;color:var(--primary-dark)}
-.access-box h1{font-size:25px;line-height:1.3}.access-box>p{color:var(--muted);font-size:14px;line-height:1.6;margin:12px 0 22px}
-.access-box form,.community-form,.invite-form form{display:grid;gap:18px}.access-box form>.btn,.community-form>.btn{justify-self:start}
-.access-box label small{color:var(--muted);font-size:12px;font-weight:400}.access-box input{min-height:46px}
+.access-page{min-height:100dvh;display:grid;align-items:start;justify-items:center;padding:clamp(0.9rem,3.6svh,2.4rem) 16px;background:var(--background,#f6f8f9)}
+.access-box{width:min(100%,450px);padding:20px 24px 22px;border:1px solid #dbe6eb;border-top:4px solid #0a5c6b;border-radius:18px;background:#fff;box-shadow:0 8px 26px rgba(15,23,42,.055)}
+.access-page.is-community .access-box{border-top-color:#c84b1f}
+.access-box-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #ebf1f4}
+.access-brand{display:inline-flex;align-items:center;color:#0a5c6b;--wordmark-width:7rem}
+.access-back{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:4px 10px;border-radius:9px;border:1px solid #dbe6eb;background:#f8fafc;font-size:13px;font-weight:700;color:#0a5c6b}
+.access-back:hover{background:#ecf5f7;border-color:#b4d2da}
+.access-step-badge{display:inline-block;margin-bottom:6px;font-size:11.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:#0a5c6b}
+.access-page.is-community .access-step-badge{color:#b13b13}
+.access-box h1{font-size:23px;font-weight:800;line-height:1.2;color:#0f172a;letter-spacing:-.025em}.access-box>p{color:#475569;font-size:13px;line-height:1.45;margin:6px 0 12px}
+.access-box form,.community-form,.invite-form form{display:grid;gap:11px}.access-box form>.btn,.community-form>.btn{justify-self:start}
+.access-box .access-submit{width:100%;justify-self:stretch;min-height:46px;font-size:15px;font-weight:700;border-radius:10px;background:linear-gradient(135deg,#0b6d7f 0%,#084d5b 100%);border-color:#084d5b}
+.access-page.is-community .access-submit{background:linear-gradient(135deg,#d45224 0%,#b13b13 100%);border-color:#a83712}
+.access-box label small{color:var(--muted);font-size:12px;font-weight:400}.access-box input,.access-box select{min-height:42px;border-radius:10px}
+.community-optional{border:1px solid #e2ecef;border-radius:10px;padding:10px 14px;background:#f9fcfd}
+.community-optional>summary{font-weight:600;color:var(--primary-dark)}
+.community-optional>.form-grid{padding-top:12px}
 .community-form{max-width:760px;padding:22px}.community-form>.form-grid,.place-fields>.form-grid{margin:0;padding:0;gap:16px}.community-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .community-form label,.invite-form label,.access-box label{min-width:0;margin:0}.field-hint{font-size:12px;color:var(--muted);line-height:1.55;font-weight:400}.field-hint>span{font-weight:400}
 .place-fields,.permission-fields{padding:16px;margin:0;border:1px solid var(--border);border-radius:8px;display:grid;gap:16px;min-width:0}

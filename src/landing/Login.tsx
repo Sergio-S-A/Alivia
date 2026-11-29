@@ -82,11 +82,12 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
   }
 
   const returnTo = guidance?.accessType === 'COM' ? '/' : guidance ? '/?opcion=ayudar' : '/';
+  const isCommunity = guidance?.accessType === 'COM';
   const primaryAccounts = mainEmails.flatMap(address => accounts.filter(account => account.email === address));
-  return <main id="main" className="login-page guided-login" tabIndex={-1}>
+  return <main id="main" className={`login-page guided-login${isCommunity ? ' is-community' : ''}`} tabIndex={-1}>
     <div className="login-form-section"><div className="login-box">
       <div className="guided-login-header">
-        <Wordmark/>
+        <Link to="/" className="guided-login-brand" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <Link to={returnTo} className="login-home"><ArrowLeft size={17} aria-hidden="true"/>{guidance ? 'Volver' : 'Inicio'}</Link>
       </div>
       <h1>{guidance ? guidance.title : 'Iniciar sesión'}</h1>
@@ -105,6 +106,10 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         <button className="btn primary login-submit" disabled={busy || !access}>{busy ? 'Verificando cuenta…' : 'Iniciar sesión'}</button>
       </form>}
       {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
+      <div className="guided-login-links" aria-label="Otras opciones">
+        {access?.registrationEnabled && <p>¿Aún no tienes cuenta? <Link to={guidance ? `/registro?tipo=${guidance.accessType.toLowerCase()}` : '/registro'}>Solicitar acceso</Link></p>}
+        <p>¿Solo quieres ver una entrega? <Link to="/rastrear">Rastrear sin cuenta</Link></p>
+      </div>
       <PrivacyNotice/>
       {accounts.length > 0 && <div className="demo-accounts">
         <div className="demo-account-title"><strong>Cuentas de demostración</strong><small>Contraseña común <code>Demo2026!</code></small></div>

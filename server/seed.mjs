@@ -11,7 +11,7 @@ export function createSeed() {
     memberships: [], admissions: [], invitations: [], centers: [], ngoMemberships: [], ngoAdmissions: [], ngoInvitations: [], loginAliases: [], brigadeMemberships: [], brigadeAdmissions: [], responderInvitations: [], supervisionAccesses: [], coordinationAccesses: [], activeEmergencyId: 'lluvias-2026', lots: [], caps: {}, inventoryRevision: 0, requests: [], proposals: [], assignments: [], dispatches: [], receipts: [], audit: [], reports: [], responses: {}, processedEvents: [], commands: {}
   };
   const quantities = [[200, 120, 40, 70, 80], [120, 90, 15, 45, 60], [80, 60, 20, 35, 40]];
-  for (const [i, ngo] of d.ngos.entries()) for (const [j, product] of d.products.entries()) {
+  for (const [i, ngo] of d.ngos.entries()) for (const [j, product] of d.products.slice(0, quantities[i].length).entries()) {
     const user = d.users.find(u => u.entityId === ngo.id);
     for (const [k, quantity] of [Math.ceil(quantities[i][j] / 2), Math.floor(quantities[i][j] / 2)].entries()) {
       execute(d, user, 'ADD_STOCK', { productId: product.id, quantity, unit: product.unit, warehouseId: ngo.warehouseId, batch: `DEMO-${i + 1}${j + 1}-${k + 1}`, expiry: product.expires ? `2027-${k ? '08' : '02'}-28` : null, cap: null });

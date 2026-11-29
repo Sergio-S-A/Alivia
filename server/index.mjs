@@ -8,6 +8,9 @@ import { custodyLines } from './domain-core.mjs';
 import { calculateRoadRoute, routingServiceUrl, validRoutePoint } from './route-service.mjs';
 import { allowsRequestOrigin } from './request-origin.mjs';
 import { AttemptLimits } from './attempt-limits.mjs';
+import { clientIp } from './client-ip.mjs';
+import { openSessionStore } from './session-store.mjs';
+import { ALLOWED_CASE_STAGES, ALLOWED_CATEGORIES, buildPublicSummary, buildPublicTracking, queryPublicCases, queryPublicTransactions, transactionsToCsv } from './public-ledger.mjs';
 import { publicDemoUsernames } from './public-demo.mjs';
 import { checkEmergencyContext } from './emergency-operations.mjs';
 import { requestInEmergencyContext } from './emergency-context.mjs';
@@ -15,10 +18,10 @@ import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { resolve, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { startMaintenance } from './maintenance.mjs';
 import { openStore } from "./database.mjs";
-import { accessTypes, aliasFor, identityEnabled, normalizeUsername, publicIdentity, selectLoginContext, validUsername } from './identity-access.mjs';
+import { accessTypes, identityEnabled, normalizeUsername, publicIdentity, validUsername } from './identity-access.mjs';
 import { administrativeList, administrativeMetadata, districtGeometry } from './administrative-territory.mjs';
 import {
     execute,
@@ -38,7 +41,7 @@ import {
     routesWorkbook,
 } from "./report-documents.mjs";
 import { applyVerifiedGeography, operations } from "./geography.mjs";
-import { assertRuntimeMode, operationalMode, readAccounts, configuredUsers, validPassword, defaultDataDirectory } from "./auth.mjs";
+import { assertRuntimeMode, operationalMode, readAccounts, configuredUsers, passwordRecordAsync, validPasswordAsync, defaultDataDirectory } from "./auth.mjs";
 import { activateAdministrator, registerIdentity, findInvitation } from './communities.mjs';
 import {
     territory,
@@ -96,9 +99,11 @@ const sessionToken = (req) =>
         .find((x) => x.startsWith(`${sessionName}=`))
         ?.slice(sessionName.length + 1);
 const store = openStore(dataDir, { allowCreate: !operationalMode });
+const sessionStore = openSessionStore(dataDir);
 const maintenance = startMaintenance(store, {
     backupDirectory: process.env.RETO21_BACKUP_DIR ? resolve(process.env.RETO21_BACKUP_DIR) : undefined,
     backupMinutes: Number(process.env.RETO21_BACKUP_MINUTES || 60),
+    onMaintenance: () => sessionStore.prune(),
 });
 const initial = store.read();
 if (initial.accessRetiredAt) throw new Error('Esta base conserva el historial anterior con los accesos retirados. Inicia la base nueva de .local/operation.');
@@ -122,8 +127,6 @@ if (initial.simulatedOperations !== false && applyVerifiedGeography(initial)) {
 }
 store.integrity();
 const load = () => store.read();
-const effectiveUsers = d => operationalMode ? (d.bootstrap && !store.accounts().length ? [] : configuredUsers(store.accounts(), d.users)) : d.users;
-const sessions = new Map();
 const attempts = new AttemptLimits();
 const accountWindow = 15 * 60_000;
 const peerWindow = 60_000;
@@ -138,40 +141,39 @@ function enforceAttemptLimit(res, key, time, limit, message) {
 }
 
 function publicRateLimit(req, res, operation, limit = 12) {
-    const key = `${operation}:${req.socket.remoteAddress}`, time = Date.now();
+    const key = `${operation}:${clientIp(req)}`, time = Date.now();
     enforceAttemptLimit(res, key, time, limit, 'Demasiados intentos. Vuelve a intentar en 15 minutos.');
     attempts.record(key, time, accountWindow);
 }
 function startSession(res, user) {
-    for (const [key, value] of sessions) if (value.expires < Date.now()) sessions.delete(key);
-    const token = randomBytes(32).toString('hex'), credential = operationalMode ? store.credential(user.id) : user;
-    sessions.set(token, { userId: user.id, authVersion: user.authVersion ?? 0, credential: credential.passwordHash, expires: Date.now() + 8 * 3600000 });
+    const credential = operationalMode ? store.credential(user.id) : user;
+    const token = sessionStore.create(user, credential, 8 * 3600_000);
     res.setHeader('Set-Cookie', `${sessionName}=${token}; ${cookieFlags}; Max-Age=28800`);
 }
-const json = (res, status, body) => {
+const json = (res, status, body, headOnly = false) => {
+    const payload = Buffer.from(JSON.stringify(body));
     res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
+        "Content-Length": payload.length,
         "Cache-Control": "no-store",
     });
-    res.end(JSON.stringify(body));
+    res.end(headOnly ? undefined : payload);
 };
 function queryUser(req, state) {
     const cookie = sessionToken(req);
-    const session = sessions.get(cookie);
-    if (!session || session.expires < Date.now()) {
-        sessions.delete(cookie);
-        return null;
-    }
+    const session = sessionStore.get(cookie);
+    if (!session) return null;
     const original = state ? state.users.find(user => user.id === session.userId) : store.user(session.userId);
     const credential = original?.active && (operationalMode ? store.credential(original.id) : original);
     if (!credential?.active || session.authVersion !== (original.authVersion ?? 0) || session.credential !== credential.passwordHash) {
-        sessions.delete(cookie);
+        sessionStore.delete(cookie);
         return null;
     }
     return { ...original, ...credential };
 }
 const workspaceResponses = new ResponseCache(16 * 1024 * 1024);
 const geographicResponses = new ResponseCache(24 * 1024 * 1024);
+const publicResponses = new ResponseCache(12 * 1024 * 1024);
 function workspaceEntry(user, screen, revision = store.revision()) {
     const reportId = screen.pathname.match(/^\/defensa-civil\/informes\/([^/]+)$/)?.[1];
     return workspaceResponses.get(`${user.id}:${revision}:${screen.pathname}${screen.search}`, () => {
@@ -184,7 +186,7 @@ const workspaceEvents = createWorkspaceEvents({
     revision: () => store.revision(),
     snapshot: (user, screen, revision) => workspaceFingerprint(workspaceEntry(user, screen, revision)),
     authenticate: queryUser,
-    activeSession: req => (sessions.get(sessionToken(req))?.expires ?? 0) > Date.now(),
+    activeSession: req => Boolean(sessionStore.get(sessionToken(req))),
 });
 function authorizedDispatch(d, user, id) {
     return d.dispatches.find(x => x.id === id && (user.role === 'DC' || user.role === 'COM' && x.communeId === user.entityId ||
@@ -270,6 +272,7 @@ const server = createServer(async (req, res) => {
         if (url.pathname.startsWith("/api/")) {
             if (
                 req.method !== "GET" &&
+                req.method !== "HEAD" &&
                 !allowsRequestOrigin(req, origin, port)
             )
                 throw new DomainError("Origen no permitido.", 403);
@@ -283,12 +286,84 @@ const server = createServer(async (req, res) => {
                               ({ id, entityId, active, ...u }) => u,
                           ),
                 );
-            if (url.pathname === "/api/health" && req.method === "GET")
-                return json(res, maintenance.status.failure ? 503 : 200, { ...store.health(), maintenance: { ok: !maintenance.status.failure } });
-            if (url.pathname === '/api/public-status' && req.method === 'GET') {
+            if (url.pathname === "/api/health" && (req.method === "GET" || req.method === "HEAD"))
+                return json(res, maintenance.status.failure ? 503 : 200, { ...store.health(), maintenance: { ok: !maintenance.status.failure } }, req.method === "HEAD");
+            if (url.pathname === '/api/public-status' && (req.method === 'GET' || req.method === 'HEAD')) {
                 const state = store.publicStatusSettings();
                 const publicDemo = process.env.RETO21_PUBLIC_DEMO === 'true' && state.publicDemoVersion === 1 && state.trainingWorkspace === true;
-                return json(res, 200, { trainingWorkspace: state.trainingWorkspace === true, setupPending: Boolean(state.bootstrap), registrationEnabled: Boolean(state.communityAccessVersion && !state.bootstrap), usernameAccess: identityEnabled(state), ...(publicDemo ? { publicDemo: true, demoUsernames: publicDemoUsernames } : {}), ...(state.bootstrap?.username ? { setupUsername: state.bootstrap.username } : {}) });
+                return json(res, 200, { trainingWorkspace: state.trainingWorkspace === true, setupPending: Boolean(state.bootstrap), registrationEnabled: Boolean(state.communityAccessVersion && !state.bootstrap), usernameAccess: identityEnabled(state), ...(publicDemo ? { publicDemo: true, demoUsernames: publicDemoUsernames } : {}), ...(state.bootstrap?.username ? { setupUsername: state.bootstrap.username } : {}) }, req.method === 'HEAD');
+            }
+            if (url.pathname === '/api/public/summary' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const entry = publicResponses.get(`summary:${revision}`, () => buildPublicSummary(store.publicLedgerSnapshot()));
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
+            if (url.pathname === '/api/public/cases' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const rawStage = url.searchParams.get('stage') || 'all';
+                const stage = ALLOWED_CASE_STAGES.has(rawStage) ? rawStage : 'all';
+                const emergencyId = (url.searchParams.get('emergencyId') || '').slice(0, 64);
+                const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+                const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+                const pageSize = Math.min(48, Math.max(1, Number.parseInt(url.searchParams.get('pageSize') || '12', 10) || 12));
+                const cacheKey = `cases:${revision}:${stage}:${emergencyId}:${q.toLowerCase()}:${page}:${pageSize}`;
+                const entry = publicResponses.get(cacheKey, () => queryPublicCases(store.publicLedgerSnapshot(), { stage, emergencyId, q, page, pageSize }));
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
+            const trackMatch = url.pathname.match(/^\/api\/public\/track\/([^/]+)$/);
+            if (trackMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+                const missKey = `public-track-miss:${clientIp(req)}`;
+                enforceAttemptLimit(res, missKey, Date.now(), 30, 'Demasiadas consultas de códigos inválidos. Vuelve a intentar en unos minutos.');
+                let code;
+                try { code = decodeURIComponent(trackMatch[1]).trim().toUpperCase(); } catch {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('Código de seguimiento inválido.', 400);
+                }
+                if (!code || code.length > 40) {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('Código de seguimiento inválido.', 400);
+                }
+                const revision = store.revision();
+                const snapshot = store.publicLedgerSnapshot();
+                const tracking = buildPublicTracking(snapshot, code);
+                if (!tracking) {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('No encontramos una solicitud o entrega con ese código verificable.', 404);
+                }
+                const entry = publicResponses.get(`track:${revision}:${tracking.code}:${tracking.focusedDispatchCode ?? ''}`, () => tracking);
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
+            if (url.pathname === '/api/public/transactions' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const rawCategory = url.searchParams.get('category') || 'all';
+                const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : 'all';
+                const emergencyId = (url.searchParams.get('emergencyId') || '').slice(0, 64);
+                const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+                const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+                const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
+                const format = url.searchParams.get('format') || 'json';
+                if (format === 'csv') {
+                    publicRateLimit(req, res, 'public-csv', 20);
+                    const csvEntry = publicResponses.get(`csv:${revision}:${category}:${emergencyId}:${q.toLowerCase()}`, () => {
+                        const result = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page: 1, pageSize: 100 });
+                        return { csv: transactionsToCsv(result.csvRows) };
+                    });
+                    const csv = Buffer.from(JSON.parse(csvEntry.json).csv, 'utf8');
+                    res.writeHead(200, {
+                        'Content-Type': 'text/csv; charset=utf-8',
+                        'Content-Length': csv.length,
+                        'Content-Disposition': 'attachment; filename="alivia-transacciones.csv"',
+                        'Cache-Control': 'public, max-age=15, stale-while-revalidate=60',
+                        Vary: 'Accept-Encoding',
+                    });
+                    return res.end(req.method === 'HEAD' ? undefined : csv);
+                }
+                const cacheKey = `tx:${revision}:${category}:${emergencyId}:${q.toLowerCase()}:${page}:${pageSize}`;
+                const entry = publicResponses.get(cacheKey, () => {
+                    const { csvRows, ...payload } = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page, pageSize });
+                    return payload;
+                });
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
             }
             if (url.pathname.startsWith('/api/territory/') && req.method === 'GET') {
                 const geometryCode = url.pathname.match(/^\/api\/territory\/district\/([0-9]{6})$/)?.[1];
@@ -302,7 +377,10 @@ const server = createServer(async (req, res) => {
                 publicRateLimit(req, res, url.pathname);
                 if (!operationalMode) throw new DomainError('El registro de comunidades requiere una base operativa limpia.', 409);
                 const input = await body(req);
-                const result = store.enroll(state => url.pathname === '/api/setup' ? activateAdministrator(state, input) : registerIdentity(state, input));
+                const hashed = typeof input.password === 'string' && input.password.length >= 12 && input.password.length <= 128
+                    ? await passwordRecordAsync(input.password)
+                    : null;
+                const result = store.enroll(state => url.pathname === '/api/setup' ? activateAdministrator(state, input, hashed) : registerIdentity(state, input, hashed));
                 startSession(res, store.user(result.user.id));
                 return json(res, 201, result);
             }
@@ -312,7 +390,8 @@ const server = createServer(async (req, res) => {
                 return json(res, 200, { email: invite.email, username: invite.username, accessType: invite.accessType, targetUserId: invite.targetUserId, kind: invite.kind, communeName: state.communes.find(c => c.id === invite.communeId)?.name ?? null, ngoName: state.ngos.find(n => n.id === invite.ngoId)?.name ?? null, brigadeName: state.brigades.find(b => b.id === invite.brigadeId)?.name ?? null, expiresAt: invite.expiresAt });
             }
             if (url.pathname === "/api/login" && req.method === "POST") {
-                const peerKey = `login-peer:${req.socket.remoteAddress}`;
+                const ip = clientIp(req);
+                const peerKey = `login-peer:${ip}`;
                 const peerMessage = 'Demasiados intentos desde esta conexión. Vuelve a intentar en un minuto.';
                 enforceAttemptLimit(res, peerKey, Date.now(), peerLimit, peerMessage);
                 const input = await body(req), time = Date.now();
@@ -323,12 +402,10 @@ const server = createServer(async (req, res) => {
                 const email = String(input.email ?? "")
                         .trim()
                         .toLowerCase(),
-                    key = usernameMode ? `${req.socket.remoteAddress}:${input.accessType}:${username}` : `${req.socket.remoteAddress}:${email}`;
+                    key = usernameMode ? `${ip}:${input.accessType}:${username}` : `${ip}:${email}`;
                 enforceAttemptLimit(res, key, time, 8, 'Demasiados intentos. Vuelve a intentar en 15 minutos.');
-                const d = load();
-                const alias = usernameMode ? aliasFor(d, input.accessType, username) : null;
-                let user = effectiveUsers(d).find((u) => usernameMode ? u.id === alias?.userId : u.email === email);
-                if (!validPassword(user, input.password)) {
+                let user = store.lookupLoginUser({ usernameMode, accessType: input.accessType, username, email, operationalMode });
+                if (!(await validPasswordAsync(user, input.password))) {
                     attempts.record(key, time, accountWindow);
                     attempts.record(peerKey, time, peerWindow);
                     throw new DomainError(
@@ -337,9 +414,15 @@ const server = createServer(async (req, res) => {
                     );
                 }
                 attempts.clear(key);
-                if (usernameMode) user = store.update(state => selectLoginContext(state, state.users.find(u => u.id === user.id), input.accessType));
+                let identity = publicUser(user);
+                if (usernameMode) {
+                    const selected = store.selectUserLoginContext(user.id, input.accessType);
+                    if (!selected) throw new DomainError('Usuario o contraseña incorrectos, o cuenta inactiva.', 401);
+                    user = selected.user;
+                    identity = selected.identity;
+                }
                 startSession(res, user);
-                return json(res, 200, { user: publicIdentity(d, user) });
+                return json(res, 200, { user: identity });
             }
             const optimizedRead = req.method === 'GET' && (url.pathname === '/api/session' || url.pathname === '/api/workspace' || url.pathname === '/api/workspace-events' || url.pathname.startsWith('/api/geography/') || /^\/api\/receipts\/[^/]+\/evidence$/.test(url.pathname));
             if (optimizedRead) {
@@ -429,6 +512,36 @@ const server = createServer(async (req, res) => {
                 });
                 return json(res, 200, result);
             }
+            if (url.pathname === "/api/logout" && req.method === "POST") {
+                if (!queryUser(req)) throw new DomainError("La sesión venció. Inicia sesión para continuar.", 401);
+                sessionStore.delete(sessionToken(req));
+                res.setHeader(
+                    "Set-Cookie",
+                    `${sessionName}=; ${cookieFlags}; Max-Age=0`,
+                );
+                return json(res, 200, { ok: true });
+            }
+            if (url.pathname === "/api/diagnostics" && req.method === "GET") {
+                const currentUser = queryUser(req);
+                if (!currentUser) throw new DomainError("La sesión venció. Inicia sesión para continuar.", 401);
+                if (currentUser.role !== 'DC') throw new DomainError('Diagnóstico reservado a supervisión.', 403);
+                return json(res, 200, { database: store.integrity(), maintenance: maintenance.status, simulatedOperations: store.simulatedOperations() });
+            }
+            const commandMatch = url.pathname.match(/^\/api\/commands\/([a-zA-Z0-9-]{8,100})$/);
+            if (commandMatch && req.method === "GET") {
+                const currentUser = queryUser(req);
+                if (!currentUser) throw new DomainError("La sesión venció. Inicia sesión para continuar.", 401);
+                const command = store.commandRecord(commandMatch[1]);
+                if (!command || command.userId !== currentUser.id) throw new DomainError("Envío no encontrado para esta cuenta.", 404);
+                return json(res, 200, { result: command.result, committedAt: command.committedAt ?? null });
+            }
+            if (url.pathname === "/api/sessions/revoke" && req.method === "POST") {
+                const currentUser = queryUser(req);
+                if (!currentUser) throw new DomainError("La sesión venció. Inicia sesión para continuar.", 401);
+                store.revokeSessions(currentUser.id, currentUser.name, 'Cierre de todas mis sesiones');
+                sessionStore.deleteByUser(currentUser.id);
+                return json(res, 200, { message: 'Sesiones revocadas.' });
+            }
             const d = load(),
                 user = queryUser(req, d);
             if (!user)
@@ -450,14 +563,6 @@ const server = createServer(async (req, res) => {
                 workspaceResponses.clear(); geographicResponses.clear();
                 return json(res, 200, route);
             }
-            if (url.pathname === "/api/logout" && req.method === "POST") {
-                sessions.delete(sessionToken(req));
-                res.setHeader(
-                    "Set-Cookie",
-                    `${sessionName}=; ${cookieFlags}; Max-Age=0`,
-                );
-                return json(res, 200, { ok: true });
-            }
             if (url.pathname === "/api/state" && req.method === "GET")
                 return json(res, 200, presentOperations({
                     ...view(d, user),
@@ -465,20 +570,6 @@ const server = createServer(async (req, res) => {
                     demoMode: !operationalMode,
                     simulatedOperations: d.simulatedOperations !== false,
                 }, !operationalMode));
-            if (url.pathname === "/api/diagnostics" && req.method === "GET") {
-                if (user.role !== 'DC') throw new DomainError('Diagnóstico reservado a supervisión.', 403);
-                return json(res, 200, { database: store.integrity(), maintenance: maintenance.status, simulatedOperations: d.simulatedOperations !== false });
-            }
-            const commandMatch = url.pathname.match(/^\/api\/commands\/([a-zA-Z0-9-]{8,100})$/);
-            if (commandMatch && req.method === "GET") {
-                const command = d.commands[commandMatch[1]];
-                if (!command || command.userId !== user.id) throw new DomainError("Envío no encontrado para esta cuenta.", 404);
-                return json(res, 200, { result: command.result, committedAt: command.committedAt ?? null });
-            }
-            if (url.pathname === "/api/sessions/revoke" && req.method === "POST") {
-                store.revokeSessions(user.id, user.name, 'Cierre de todas mis sesiones');
-                return json(res, 200, { message: 'Sesiones revocadas.' });
-            }
             const reportMatch = url.pathname.match(
                 /^\/api\/defensa\/reports\/(community|receipt|route|final)\/([^/]+)\.pdf$/,
             );
@@ -663,8 +754,11 @@ const server = createServer(async (req, res) => {
             `Prototipo local: http://127.0.0.1:${port}\nDatos persistidos en ${store.path}`,
         ),
 );
+server.requestTimeout = 30_000;
+server.headersTimeout = 15_000;
+server.keepAliveTimeout = 65_000;
 for (const signal of ["SIGTERM", "SIGINT"])
     process.once(signal, () => {
         workspaceEvents.close();
-        server.close(async () => { await maintenance.stop(); store.close(); process.exit(0); });
+        server.close(async () => { await maintenance.stop(); sessionStore.close(); store.close(); process.exit(0); });
     });

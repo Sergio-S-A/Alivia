@@ -1,5 +1,10 @@
 export class AttemptLimits {
   #attempts = new Map();
+  #maxEntries;
+
+  constructor(maxEntries = 10_000) {
+    this.#maxEntries = maxEntries;
+  }
 
   current(key, now) {
     const attempt = this.#attempts.get(key);
@@ -12,6 +17,13 @@ export class AttemptLimits {
 
   record(key, now, duration) {
     const attempt = this.current(key, now);
+    if (!attempt && this.#attempts.size >= this.#maxEntries) {
+      this.removeExpired(now);
+      while (this.#attempts.size >= this.#maxEntries) {
+        this.#attempts.delete(this.#attempts.keys().next().value);
+      }
+    }
+    if (attempt) this.#attempts.delete(key);
     this.#attempts.set(key, { count: (attempt?.count ?? 0) + 1, until: attempt?.until ?? now + duration });
   }
 

@@ -1,6 +1,6 @@
 const cacheName = 'alivia-continuidad-v1';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
-const applicationPath = /^\/(?:login|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|defensa-civil|admin)(?:\/|$)/;
+const applicationPath = /^\/(?:login|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|defensa-civil|admin|rastrear|transacciones)(?:\/|$)/;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

@@ -19,6 +19,7 @@
     "escenario:finalizar": "node scripts/scenario-event.mjs",
     "cuentas:configurar": "node scripts/configure-account.mjs",
     "verificar:rendimiento": "node scripts/check-performance.mjs",
+    "verificar:carga": "node scripts/check-load.mjs",
     "db:backup": "node scripts/database-backup.mjs",
     "db:restore": "node scripts/database-restore.mjs",
     "db:check": "node scripts/database-check.mjs",
