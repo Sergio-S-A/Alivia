@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { clientModuleUrl } from './helpers/client-module.mjs';
 import { emergencyFixture } from './helpers/emergency-fixture.mjs';
 import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
+import { staticAsset } from '../server/static-assets.mjs';
 
 const { communityRequestStages } = await import(
   clientModuleUrl(new URL('../src/request-progress.ts', import.meta.url))
@@ -87,6 +88,35 @@ test('manifest.webmanifest es válido y todos los íconos PWA existen en public/
   for (const icon of manifest.icons) {
     assert.ok(existsSync(`${publicDir}${icon.src}`), `Falta ícono PWA ${icon.src}`);
   }
+});
+
+test('metadatos Open Graph y vista previa para enlaces compartidos están completos y resuelven URLs absolutas', () => {
+  const rootDir = fileURLToPath(new URL('..', import.meta.url));
+  const previewPath = `${rootDir}public/og-preview.jpg`;
+  assert.ok(existsSync(previewPath), 'Falta public/og-preview.jpg');
+  const previewStat = statSync(previewPath);
+  assert.ok(previewStat.size > 5_000 && previewStat.size < 300_000, 'og-preview.jpg debe pesar menos de 300 KB');
+  const header = readFileSync(previewPath).subarray(0, 3);
+  assert.deepEqual([...header], [0xff, 0xd8, 0xff], 'og-preview.jpg debe ser un archivo JPEG válido');
+
+  const indexPath = `${rootDir}index.html`;
+  const rawHtml = readFileSync(indexPath, 'utf8');
+  const expectedDesc = 'Pide ayuda, aporta insumos o traslada entregas con seguimiento público paso a paso.';
+  assert.ok(rawHtml.includes(`name="description" content="${expectedDesc}"`));
+  assert.ok(rawHtml.includes(`property="og:description" content="${expectedDesc}"`));
+  assert.ok(rawHtml.includes('property="og:image:width" content="1200"'));
+  assert.ok(rawHtml.includes('property="og:image:height" content="630"'));
+  assert.ok(rawHtml.includes('name="twitter:card" content="summary_large_image"'));
+  assert.doesNotMatch(expectedDesc, /aliv[ií]a/i);
+
+  const prodAsset = staticAsset(indexPath, 'https://alivia-demo-gratis.onrender.com');
+  const prodHtml = prodAsset.body.toString('utf8');
+  assert.ok(prodHtml.includes('property="og:url" content="https://alivia-demo-gratis.onrender.com/"'));
+  assert.ok(prodHtml.includes('property="og:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg"'));
+  assert.ok(prodHtml.includes('name="twitter:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg"'));
+
+  const localAsset = staticAsset(indexPath, 'http://127.0.0.1:4173');
+  assert.notEqual(prodAsset.etag, localAsset.etag);
 });
 
 test('AccessTypeField oculta Defensa Civil del login genérico y RequestOverview renderiza la barra de 5 pasos', async () => {
