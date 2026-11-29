@@ -338,8 +338,12 @@
 
 @media (min-width: 48rem) {
   .help-entry {
-    display: grid;
-    align-content: center;
+    padding-block-start: clamp(1.5rem, 4.5svh, 2.75rem);
+  }
+
+  .help-entry-brand,
+  .help-entry-content {
+    width: min(100%, 33.5rem);
   }
 
   .help-entry-content h1 {

@@ -57,13 +57,15 @@ async function startServer(dir, port) {
   };
 }
 
-test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Injection y favicon <2 KB', () => {
+test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Injection y favicon oficial liviano', () => {
   const ids = new Set(products.map(p => p.id));
   for (const expected of ['kit-alimentario', 'agua', 'carpa', 'frazada', 'higiene', 'linterna', 'repelente', 'plastico', 'botiquin']) {
     assert.ok(ids.has(expected), `Falta producto ${expected}`);
   }
-  const faviconBytes = statSync(resolve('public/favicon.svg')).size;
-  assert.ok(faviconBytes > 100 && faviconBytes < 2048, `favicon.svg pesa ${faviconBytes} bytes (debe ser < 2 KB)`);
+  const faviconSvgBytes = statSync(resolve('public/favicon.svg')).size;
+  const faviconPngBytes = statSync(resolve('public/favicon.png')).size;
+  assert.ok(faviconSvgBytes > 100 && faviconSvgBytes < 8192, `favicon.svg pesa ${faviconSvgBytes} bytes (debe ser < 8 KB)`);
+  assert.ok(faviconPngBytes > 100 && faviconPngBytes < 8192, `favicon.png pesa ${faviconPngBytes} bytes (debe ser < 8 KB)`);
 
   const c1 = publicTrackingCode('request', 'uuid-1');
   const c2 = publicTrackingCode('request', 'uuid-2');

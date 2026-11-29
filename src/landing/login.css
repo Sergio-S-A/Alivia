@@ -1,7 +1,5 @@
 .login-page.guided-login {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
+  display: block;
   min-height: 100svh;
   background: #f6f8f9;
   color: #0f172a;
@@ -9,7 +7,7 @@
 
 .guided-login .login-form-section {
   background: transparent;
-  padding: max(clamp(0.85rem, 2.4svh, 1.75rem), env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(clamp(0.85rem, 2.4svh, 1.75rem), env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  padding: max(clamp(1.1rem, 4.2svh, 2.75rem), env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(clamp(1rem, 2.5svh, 2rem), env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 .guided-login .login-box {
