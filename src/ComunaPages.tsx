@@ -22,7 +22,16 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
     const status = r.state === 'ATENDIDA' ? 'Solicitud atendida' : awaitingPickup ? 'Pendiente de retiro' : step.title;
     return <li className="community-list-item request-list-item" key={r.id}>
       <div className="community-list-title">
-        <p className="community-request-items">{r.lines.map(line => <span key={line.productId}>{num(line.quantity)} {productName(data, line.productId)}</span>)}</p>
+        <p className="community-request-items">
+          {r.lines.slice(0, 4).map(line => (
+            <span key={line.productId}>
+              {num(line.quantity)} {productName(data, line.productId)}
+            </span>
+          ))}
+          {r.lines.length > 4 && (
+            <span className="community-request-more">+{r.lines.length - 4} más</span>
+          )}
+        </p>
         <small><time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
       </div>
       <span className="community-list-status">{status}</span>

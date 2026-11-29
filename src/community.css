@@ -130,7 +130,7 @@
   min-height: 44px;
   font-weight: 600;
 }
-.community-requests { width: min(100%, 860px); margin-inline: auto; }
+.community-requests { width: 100%; max-width: 1120px; margin-inline: 0; }
 .community-list-filters {
   margin-block: 12px 4px;
   color: var(--primary-dark);
@@ -147,6 +147,7 @@
 .community-request-filter .operational-emergency-filter { margin: 0; }
 .community-request-count { color: var(--muted); font-size: 13px; }
 .community-request-items { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0 0 4px; font-weight: 600; }
+.community-request-more { color: var(--primary-dark); font-size: 12.5px; font-weight: 700; }
 .community-list-status {
   display: inline-block;
   width: fit-content;
@@ -170,8 +171,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Home: single axial shell on desktop so header, refresh, CTA and requests share exact edges. */
-.community-home-shell { width: min(100%, 840px); margin-inline: auto; }
+/* Home: fixed left axis matching all workspace headings on desktop. */
+.community-home-shell { width: 100%; max-width: 1120px; margin-inline: 0; }
 .community-home-notices, .community-home-requests, .community-context-filter, .community-profile-details { max-width: none; }
 .community-home-requests {
   margin: 4px 0 12px;
@@ -206,7 +207,7 @@
 .organization-role-links { display: flex; flex-wrap: wrap; gap: 8px 12px; }
 .organization-role-links .btn.text { justify-content: flex-start; min-height: 38px; padding-inline: 2px; }
 
-.profile-page-shell { width: min(100%, 820px); margin-inline: auto; display: grid; gap: 18px; }
+.profile-page-shell { width: 100%; max-width: 1040px; margin-inline: 0; display: grid; gap: 18px; }
 .profile-page-shell > .panel { margin-bottom: 0; }
 .profile-panel-body { padding: 18px 22px; display: grid; gap: 16px; }
 .profile-panel-body .territory-path { margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }

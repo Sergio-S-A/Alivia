@@ -211,6 +211,36 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     assert.match(overviewHtml, /En camino/);
     assert.match(overviewHtml, /Recibida/);
 
+    const manyBalance = Array.from({ length: 24 }, (_, i) => ({
+      productId: `p-${i + 1}`,
+      quantity: 10,
+      requested: 10,
+      approved: 4,
+      grossApproved: 4,
+      withdrawn: 0,
+      received: 0,
+      approvedNotReceived: 4,
+      unassigned: 6,
+      unsatisfied: 10,
+    }));
+    const manyOverviewHtml = renderToStaticMarkup(
+      createElement(RequestOverview, {
+        data: {
+          ...data,
+          products: manyBalance.map(b => ({
+            id: b.productId,
+            name: `Artículo ${b.productId}`,
+            unit: 'unidad',
+            category: 'General',
+            expires: false,
+          })),
+        },
+        request: { ...request, balance: manyBalance },
+      }),
+    );
+    assert.match(manyOverviewHtml, /Mostrando 1–10 de 24 productos/);
+    assert.match(manyOverviewHtml, /Filtrar producto/);
+
     const comHomeData = projectWorkspace(d, user, workspaceLocation('/comuna/dashboard', user), 'test');
     const comHomeHtml = renderToStaticMarkup(
       createElement(

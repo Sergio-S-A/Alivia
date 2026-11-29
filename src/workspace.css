@@ -452,11 +452,51 @@
   }
 }
 
-/* Kimberly Elam axial alignment: centered single-column shell for focused form screens
-   so back link, header, step bar, form body, and footer actions share identical margins. */
+/* Fixed left axis aligned with main-content so headings never shift horizontally between routes. */
 .focused-form-shell {
-  width: min(100%, 720px);
-  margin-inline: auto;
+  width: 100%;
+  max-width: 960px;
+  margin-inline: 0;
+}
+
+.focused-form-shell.request-form-shell {
+  max-width: 1180px;
+}
+
+.list-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0 4px;
+  border-top: 1px solid #e6eff1;
+  margin-top: 8px;
+}
+
+.list-pagination-info {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.list-pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.list-pagination-btn {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.list-pagination-page {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary-dark);
+  min-width: 44px;
+  text-align: center;
 }
 
 .focused-form-shell .heading-row:not(:has(.heading-action)) {

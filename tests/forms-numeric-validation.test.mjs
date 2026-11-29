@@ -116,11 +116,35 @@ test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin A
         createElement(NewRequest, { data: comData, command: noop, busy: false }),
       ),
     );
-    assert.match(newReqHtml, /class="focused-form-shell"/);
+    assert.match(newReqHtml, /class="focused-form-shell request-form-shell"/);
     assert.doesNotMatch(newReqHtml, /page-refresh|Actualizar/);
     assert.doesNotMatch(newReqHtml, /\+5|qty-boost/);
-    assert.match(newReqHtml, /Guardar borrador/);
+    assert.match(newReqHtml, /Seleccionados/);
+    assert.match(newReqHtml, /Continuar/);
+    assert.doesNotMatch(newReqHtml, /Guardar borrador/);
     assert.match(newReqHtml, /request-draft-indicator/);
+
+    // With 32 products, catalog paginates automatically (10 per page)
+    const manyProducts = Array.from({ length: 32 }, (_, idx) => ({
+      id: `prod-${idx + 1}`,
+      name: `Insumo ${idx + 1}`,
+      unit: 'unidad',
+      category: 'General',
+      expires: false,
+    }));
+    const paginatedHtml = renderToStaticMarkup(
+      createElement(
+        WorkspaceRefreshContext.Provider,
+        { value: refreshCtx },
+        createElement(NewRequest, {
+          data: { ...comData, products: manyProducts },
+          command: noop,
+          busy: false,
+        }),
+      ),
+    );
+    assert.match(paginatedHtml, /Mostrando 1–10 de 32 productos/);
+    assert.match(paginatedHtml, /1 \/ 4/);
 
     const stockEntryHtml = renderToStaticMarkup(
       createElement(
