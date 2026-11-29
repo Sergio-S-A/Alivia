@@ -107,7 +107,7 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
       </form>}
       {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
       <div className="guided-login-links" aria-label="Otras opciones">
-        {access?.registrationEnabled && <p>¿Aún no tienes cuenta? <Link to="/registro">Solicitar acceso</Link></p>}
+        {access?.registrationEnabled && <p>¿Aún no tienes cuenta? <Link to={guidance ? `/registro?tipo=${guidance.accessType.toLowerCase()}` : '/registro'}>Solicitar acceso</Link></p>}
         <p>¿Solo quieres ver una entrega? <Link to="/rastrear">Rastrear sin cuenta</Link></p>
       </div>
       <PrivacyNotice/>

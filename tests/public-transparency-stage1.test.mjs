@@ -261,3 +261,65 @@ test('shared/public-code.mjs coincide bit a bit con Node crypto SHA-256 para nav
     }
   }
 });
+
+
+test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pestañas para cambiar entre Comunidad, ONG y Brigada', async () => {
+  const { createServer } = await import('vite');
+  const { createElement } = await import('react');
+  const { renderToPipeableStream } = await import('react-dom/server');
+  const { PassThrough } = await import('node:stream');
+  const { fileURLToPath } = await import('node:url');
+  const vite = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] },
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: 'custom',
+  });
+  const render = (Component, props) => new Promise((done, reject) => {
+    let html = '';
+    const out = new PassThrough();
+    out.on('data', chunk => { html += chunk; });
+    out.on('end', () => done(html));
+    out.on('error', reject);
+    const stream = renderToPipeableStream(createElement(Component, props), { onAllReady: () => stream.pipe(out), onError: reject });
+  });
+  const previousWindow = globalThis.window;
+  const previousLocation = globalThis.location;
+  const previousSession = globalThis.sessionStorage;
+  try {
+    globalThis.location = new URL('http://localhost/cuenta/dashboard');
+    globalThis.window = { location: globalThis.location };
+    globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    const { AccountDashboard } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
+    const baseData = (accessType) => ({
+      user: { id: `u-${accessType}`, name: 'Prueba', role: 'PENDING', accessType, username: `usr_${accessType.toLowerCase()}` },
+      identityAccessVersion: 1,
+      responderAccessVersion: 1,
+      administrativeAccessVersion: 1,
+      loginAccesses: [{ accessType, username: `usr_${accessType.toLowerCase()}` }],
+      admissions: [],
+      ngoAdmissions: [],
+      brigadeAdmissions: [],
+      communes: [],
+      ngos: [],
+      brigades: [],
+      map: { tileUrl: '', attribution: '' },
+    });
+    for (const [accessType, expectedHeading, forbidden] of [
+      ['COM', /Registrar mi comunidad/, /Registrar mi ONG|Registrar mi brigada/],
+      ['ONG', /Registrar mi ONG/, /Registrar mi comunidad|Registrar mi brigada/],
+      ['BRI', /Registrar mi brigada/, /Registrar mi comunidad|Registrar mi ONG/],
+    ]) {
+      const html = await render(AccountDashboard, { data: baseData(accessType), busy: false, command: async () => ({ message: '' }) });
+      assert.doesNotMatch(html, /role="tablist"|Tipo de registro/);
+      assert.match(html, expectedHeading);
+      assert.doesNotMatch(html, forbidden);
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+    if (previousLocation === undefined) delete globalThis.location; else globalThis.location = previousLocation;
+    if (previousSession === undefined) delete globalThis.sessionStorage; else globalThis.sessionStorage = previousSession;
+    await vite.close();
+  }
+});

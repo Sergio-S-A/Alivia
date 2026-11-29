@@ -15,9 +15,9 @@ import { CommunityDialog, CommunityResult } from './CommunityFeedback';
 export function BrigadeAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'BRI')) return <AddPersonalAccess {...p} accessType="BRI"/>;
   const pending = p.data.brigadeAdmissions?.find(a => ['PENDING', 'INVITED'].includes(a.state)), last = p.data.brigadeAdmissions?.at(-1);
-  return <><Header title="Registrar mi brigada"/>{pending?.state === 'PENDING' ? <Panel title="Registro por revisar"><Meta items={[["Brigada", pending.profile?.name], ["Zona de referencia", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Esperando revisión del administrador.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>
+  return <><Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Completa estos 3 datos para activar el acceso de tu brigada.'}/>{pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>
     {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
-    <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar brigada' : 'Solicitar registro'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
+    <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar brigada' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
   </Panel>}</>;
 }
 export function BrigadeProfile(p: PageProps & { embedded?: boolean }) {
