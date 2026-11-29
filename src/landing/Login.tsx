@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, Search, UserPlus } from 'lucide-react';
+import { ArrowLeft, ChevronRight } from 'lucide-react';
 import Wordmark from './Wordmark';
 import { api, post } from '../api';
 import { showPracticeLabel } from '../EnvironmentNotice';
@@ -106,17 +106,9 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         <button className="btn primary login-submit" disabled={busy || !access}>{busy ? 'Verificando cuenta…' : 'Iniciar sesión'}</button>
       </form>}
       {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
-      <div className="guided-login-exits" aria-label="Otras opciones sin cuenta">
-        {access?.registrationEnabled && <Link className="guided-login-exit" to="/registro">
-          <UserPlus size={16} aria-hidden="true"/>
-          <span><strong>¿Aún no tienes cuenta?</strong><small>Solicitar acceso para tu comunidad, ONG o brigada</small></span>
-          <ArrowRight size={15} aria-hidden="true"/>
-        </Link>}
-        <Link className="guided-login-exit" to="/rastrear">
-          <Search size={16} aria-hidden="true"/>
-          <span><strong>Solo quiero ver cómo va una entrega</strong><small>Rastrear envío sin iniciar sesión</small></span>
-          <ArrowRight size={15} aria-hidden="true"/>
-        </Link>
+      <div className="guided-login-links" aria-label="Otras opciones">
+        {access?.registrationEnabled && <p>¿Aún no tienes cuenta? <Link to="/registro">Solicitar acceso</Link></p>}
+        <p>¿Solo quieres ver una entrega? <Link to="/rastrear">Rastrear sin cuenta</Link></p>
       </div>
       <PrivacyNotice/>
       {accounts.length > 0 && <div className="demo-accounts">

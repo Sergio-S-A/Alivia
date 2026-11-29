@@ -114,41 +114,28 @@ export function App({ search }: { search: string }) {
         )}
 
         {intent === 'ayudar' && (
-          <>
-            <div className="help-entry-routes" aria-label="Opciones para colaborar">
-              <Link className="help-entry-route" to={`/login?acceso=${contribute.code}`}>
-                <span className="help-route-icon is-teal" aria-hidden="true">
-                  <HandHeart size={23} />
-                </span>
-                <span>
-                  <strong>{contribute.label}</strong>
-                  <small>ONG o centro de acopio: ver necesidades y enviar ayuda.</small>
-                </span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-              <Link className="help-entry-route" to={`/login?acceso=${transport.code}`}>
-                <span className="help-route-icon is-blue" aria-hidden="true">
-                  <Truck size={23} />
-                </span>
-                <span>
-                  <strong>{transport.label}</strong>
-                  <small>Brigada o transporte: elegir cargas listas y registrar traslados.</small>
-                </span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="help-entry-onboard">
-              <div className="help-entry-onboard-copy">
-                <UserPlus size={17} aria-hidden="true" />
-                <span>¿Tu organización o brigada aún no tiene cuenta?</span>
-              </div>
-              <Link className="help-entry-onboard-link" to="/registro">
-                Solicitar acceso
-                <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-            </div>
-          </>
+          <div className="help-entry-routes" aria-label="Opciones para colaborar">
+            <Link className="help-entry-route" to={`/login?acceso=${contribute.code}`}>
+              <span className="help-route-icon is-teal" aria-hidden="true">
+                <HandHeart size={23} />
+              </span>
+              <span>
+                <strong>{contribute.label}</strong>
+                <small>ONG o centro de acopio: ver necesidades y enviar ayuda.</small>
+              </span>
+              <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+            <Link className="help-entry-route" to={`/login?acceso=${transport.code}`}>
+              <span className="help-route-icon is-blue" aria-hidden="true">
+                <Truck size={23} />
+              </span>
+              <span>
+                <strong>{transport.label}</strong>
+                <small>Brigada o transporte: elegir cargas listas y registrar traslados.</small>
+              </span>
+              <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </div>
         )}
       </main>
     </div>
