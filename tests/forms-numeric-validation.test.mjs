@@ -10,6 +10,9 @@ import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
 const { sanitizeNonNegativeInteger, sanitizeCoordinate } = await import(
   clientModuleUrl(new URL('../src/numeric-input.ts', import.meta.url))
 );
+const { sessionMatchesGuidedAccess } = await import(
+  clientModuleUrl(new URL('../src/landing/guided-access.ts', import.meta.url))
+);
 
 test('sanitizeNonNegativeInteger bloquea negativos, letras, decimales y símbolos silenciosamente', () => {
   assert.deepEqual(sanitizeNonNegativeInteger(''), { value: '', accepted: true, reason: 'ok' });
@@ -35,6 +38,18 @@ test('sanitizeCoordinate acepta latitudes y longitudes negativas con punto o com
   assert.equal(sanitizeCoordinate('--5..19-2'), '-5.192');
   assert.equal(sanitizeCoordinate('.5'), '0.5');
   assert.equal(sanitizeCoordinate('-.5'), '-0.5');
+});
+
+test('sessionMatchesGuidedAccess solo auto-reanuda cuando el acceso guiado coincide con la sesión activa', () => {
+  assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, '?acceso=traslado'), true);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, '?acceso=comunidad'), false);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, '?acceso=aporte'), false);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'COM' }, '?acceso=comunidad'), true);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'ONG' }, '?acceso=aporte'), true);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=comunidad'), true);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=aporte'), false);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, ''), true);
+  assert.equal(sessionMatchesGuidedAccess(null, '?acceso=comunidad'), false);
 });
 
 test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin Actualizar y con pie integrado de borrador', async () => {

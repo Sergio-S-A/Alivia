@@ -421,6 +421,8 @@ const server = createServer(async (req, res) => {
                     user = selected.user;
                     identity = selected.identity;
                 }
+                const previousToken = sessionToken(req);
+                if (previousToken) sessionStore.delete(previousToken);
                 startSession(res, user);
                 return json(res, 200, { user: identity });
             }

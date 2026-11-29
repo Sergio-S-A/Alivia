@@ -11,6 +11,7 @@ import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 import Missing from './Missing';
 import Login from './landing/Login';
+import { sessionMatchesGuidedAccess } from './landing/guided-access';
 import { LocationProvider } from './LocationContext';
 import AliviaLogo from './AliviaLogo';
 import EmergencyContext from './EmergencyContext';
@@ -286,7 +287,17 @@ export default function App() {
     setRefreshing(true);
     try {
       if (!navigator.onLine) throw new ApiError('Sin conexión. Vuelve a conectar para consultar esta pantalla.', 0);
-      if (current === '/login') { const session = await api<{ user: User }>('/session'); navigate(`${prefixes[session.user.role]}/dashboard`, true); return; }
+      if (current === '/login') {
+        const session = await api<{ user: User }>('/session');
+        if (version !== refreshVersion.current) return;
+        if (sessionMatchesGuidedAccess(session.user, window.location.search)) {
+          navigate(`${prefixes[session.user.role]}/dashboard`, true);
+          return;
+        }
+        setData(null);
+        setError(null);
+        return;
+      }
       const screen = current + window.location.search;
       const [result] = await Promise.all([cachedRead<Data>(`/api/workspace?screen=${encodeURIComponent(screen)}`), preloadScreen(current)]);
       if (version === refreshVersion.current && screen === window.location.pathname + window.location.search) { setData(result); setCheckedAt(new Date()); setError(null); }
@@ -328,7 +339,7 @@ export default function App() {
   }
   useWorkspaceUpdates(data?.workspace.screen === currentScreen ? currentScreen : null,
     userId ? `${owner}:${workspace}` : undefined, refresh, () => !inFlight.current && !refreshing);
-  useEffect(() => { if (!loading && data && path === '/login') navigate(`${prefixes[data.user.role]}/dashboard`, true); }, [data, path, loading]);
+  useEffect(() => { if (!loading && data && path === '/login' && sessionMatchesGuidedAccess(data.user, search)) navigate(`${prefixes[data.user.role]}/dashboard`, true); }, [data, path, search, loading]);
   function storedPending() {
     if (!userId) return null;
     const saved = readPending(commandStorage(), userId, operationId);
@@ -451,7 +462,7 @@ export default function App() {
   if (publicAccessPaths.includes(path)) return <PageBoundary path={path}><Suspense fallback={<PageLoading/>}><PublicAccess path={path} complete={async () => { clearReadCache(); setData(null); await refresh(); }}/></Suspense></PageBoundary>;
   if (loading) return <div className="loading-screen"><Brand/><Loader2 className="spin"/><p>Preparando tu espacio…</p></div>;
   if (!data && error instanceof PageLoadError) return <main className="public-missing"><Brand/><PageRecovery/></main>;
-  if (!data) return <>{sessionNotice && <div className="connection-error" role="status">Tu sesión terminó. Inicia sesión para recuperar tus borradores y comprobar envíos.</div>}{error && <div className="connection-error"><ErrorBox error={error}/><button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar conexión</button></div>}{path !== '/login' && path !== '/' && !routeRole(path) && path !== '/acceso-denegado' ? <main className="public-missing"><Brand/><Suspense fallback={<PageLoading/>}><Missing/></Suspense></main> : <Login search={search} onLogin={async () => { clearReadCache(); setSessionNotice(false); await refresh(); }}/>}</>;
+  if (!data || (path === '/login' && !sessionMatchesGuidedAccess(data.user, search))) return <>{sessionNotice && <div className="connection-error" role="status">Tu sesión terminó. Inicia sesión para recuperar tus borradores y comprobar envíos.</div>}{error && <div className="connection-error"><ErrorBox error={error}/><button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar conexión</button></div>}{path !== '/login' && path !== '/' && !routeRole(path) && path !== '/acceso-denegado' ? <main className="public-missing"><Brand/><Suspense fallback={<PageLoading/>}><Missing/></Suspense></main> : <Login search={search} onLogin={async () => { clearReadCache(); setSessionNotice(false); await refresh(); }}/>}</>;
   const allowed = !routeRole(path) || routeRole(path) === prefixes[data.user.role].slice(1);
   const loadedPath = data.workspace.screen.split('?')[0];
   const switching = allowed && loadedPath !== path && path !== '/acceso-denegado' && refreshing;
