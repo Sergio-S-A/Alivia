@@ -20,3 +20,32 @@ export function communityRequestStep(data: Data, request: Request, dispatch?: Di
   if (request.balance.some(b => b.received > 0)) return { title: 'Ayuda recibida parcialmente', detail: 'Quedan productos pendientes de atención.', tone: 'normal', deliveryAction: dispatch ? 'Ver entregas' : undefined };
   return { title: 'Pendiente de aporte', detail: 'Una ONG debe confirmar un aporte para iniciar la entrega.', tone: 'normal' };
 }
+
+export type RequestStageStatus = 'done' | 'current' | 'pending';
+export interface RequestStage {
+  key: 'registered' | 'committed' | 'prepared' | 'in_transit' | 'confirmed';
+  label: string;
+  status: RequestStageStatus;
+}
+
+/**
+ * 5-step lifecycle tracker aligned with public `/rastrear`, so community members
+ * can identify aid status at a glance without scrolling or opening disclosures.
+ */
+export function communityRequestStages(data: Data, request: Request, dispatch?: Dispatch): RequestStage[] {
+  const receipt = data.receipts.find(r => r.dispatchId === dispatch?.id);
+  const activeDispatch = dispatch && !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(dispatch.state) ? dispatch : undefined;
+  const isCompleted = request.state === 'ATENDIDA' || Boolean(receipt && receipt.final !== false);
+  const hasArrived = isCompleted || Boolean(activeDispatch?.arrivedAt || activeDispatch?.state === 'LLEGADA_REGISTRADA');
+  const hasWithdrawn = hasArrived || Boolean(activeDispatch?.withdrawnAt || activeDispatch?.state === 'EN_TRANSITO' || activeDispatch?.state === 'INTERRUMPIDO');
+  const isPrepared = hasWithdrawn || Boolean(activeDispatch && !activeDispatch.preparationPending);
+  const hasContribution = isPrepared || hasConfirmedContribution(data, request.id, request) || request.balance.some(b => b.approved > 0 || b.received > 0);
+
+  return [
+    { key: 'registered', label: 'Registrada', status: 'done' },
+    { key: 'committed', label: 'Aporte', status: hasContribution ? 'done' : 'current' },
+    { key: 'prepared', label: 'Preparada', status: isPrepared ? 'done' : hasContribution ? 'current' : 'pending' },
+    { key: 'in_transit', label: 'En camino', status: hasArrived ? 'done' : isPrepared ? 'current' : 'pending' },
+    { key: 'confirmed', label: 'Recibida', status: isCompleted ? 'done' : hasArrived ? 'current' : 'pending' },
+  ];
+}

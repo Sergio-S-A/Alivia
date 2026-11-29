@@ -33,7 +33,7 @@ export function EmergenciesPage(p: PageProps) {
 }
 
 export function NewEmergency(p: PageProps) {
-  return <div className="focused-form-shell"><Header title="Iniciar simulacro" back={basePath(p)} hideRefresh/>{p.data.user.role === 'ADMIN' && p.data.trainingWorkspace ? <Panel><EmergencyFields {...p} saved={id => navigate(`${basePath(p)}/${id}`)}/></Panel> : <Empty title="El simulacro requiere una instancia de ensayo y acceso de superadmin"/>}</div>;
+  return <div className="focused-form-shell"><Header title="Iniciar simulacro" back={basePath(p)}/>{p.data.user.role === 'ADMIN' && p.data.trainingWorkspace ? <Panel><EmergencyFields {...p} saved={id => navigate(`${basePath(p)}/${id}`)}/></Panel> : <Empty title="El simulacro requiere una instancia de ensayo y acceso de superadmin"/>}</div>;
 }
 
 function SimulationStatus({ state }: { state: string }) {

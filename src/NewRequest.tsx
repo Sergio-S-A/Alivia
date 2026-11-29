@@ -173,7 +173,7 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
         : 'Tus cambios se guardan en este dispositivo.';
 
   return <div className="focused-form-shell">
-    <Header title="Solicitar ayuda" back="/comuna/solicitudes" hideRefresh/>
+    <Header title="Solicitar ayuda" back="/comuna/solicitudes"/>
     {!allowed ? <Alert>Tu cuenta no puede registrar solicitudes en este momento.</Alert> : <form ref={form} className="request-entry" onSubmit={check} onInvalidCapture={revealInvalidControl}>
       <fieldset className="request-body" disabled={busy} aria-label="Datos de la solicitud">
         <div className="request-step-bar" aria-label="Paso actual">

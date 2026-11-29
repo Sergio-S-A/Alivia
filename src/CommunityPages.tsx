@@ -82,7 +82,7 @@ function CommunityAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'COM')) return <AddPersonalAccess {...p} accessType="COM"/>;
   const pending = p.data.admissions?.find(a => ['PENDING', 'INVITED'].includes(a.state));
   const last = p.data.admissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Solo los datos básicos para ubicar tu comunidad y coordinar ayuda.'} hideRefresh={pending?.state !== 'PENDING'}/>
+  return <div className="focused-form-shell"><Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Solo los datos básicos para ubicar tu comunidad y coordinar ayuda.'}/>
     {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar comunidad' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
   </div>;
 }
@@ -116,7 +116,7 @@ export function CommunityProfile(p: PageProps) {
   const invited = p.data.communityAccessVersion && p.data.admissions?.some(a => a.state === 'INVITED');
   const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 4);
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
-  return <>
+  return <div className="community-home-shell">
     <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
       <Header title="Mi comunidad"/>
     </WorkspaceRefreshContext.Provider>
@@ -153,7 +153,7 @@ export function CommunityProfile(p: PageProps) {
         {canEdit && <button ref={editButton} className="btn text community-edit-link" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
       </details>}
     <CommunityResult message={message}/>
-  </>;
+  </div>;
 }
 
 export function CommunitySelector(p: PageProps) {

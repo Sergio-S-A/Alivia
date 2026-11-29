@@ -7,7 +7,7 @@ let bytes = 0;
 export function staticAsset(path) {
   const stat = statSync(path), key = `${path}:${stat.mtimeMs}:${stat.size}`;
   if (files.has(key)) return files.get(key);
-  const body = readFileSync(path), compressed = /\.(?:js|css|html|json|geojson|svg)$/.test(path);
+  const body = readFileSync(path), compressed = /\.(?:js|css|html|json|geojson|svg|webmanifest)$/.test(path);
   const gzip = compressed ? gzipSync(body) : null;
   const value = { body, gzip, etag: `"${createHash('sha256').update(body).digest('hex')}"`, bytes: body.length + (gzip?.length ?? 0) };
   if (value.bytes <= 16 * 1024 * 1024) {

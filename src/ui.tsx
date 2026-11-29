@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type MouseEvent } from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, Info, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, Info, Loader2, X } from 'lucide-react';
 import type { Data, Line, Dispatch, Receipt, Audit, User } from './types';
 import { ApiError } from './api';
 import { emergencyLink } from './emergency-context';
@@ -32,10 +32,8 @@ export function Badge({ state }: { state: string }) {
   const Icon = success ? CheckCircle2 : danger ? AlertCircle : Clock3;
   return <span className={`badge ${success ? 'green' : danger ? 'red' : warning ? 'amber' : 'teal'}`}><Icon size={13}/>{labels[state] ?? state}</span>;
 }
-export function Header({ title, description, eyebrow, action, back, filters, hideRefresh = false }: { title: string; description?: string; eyebrow?: string; action?: ReactNode; back?: string; filters?: ReactNode; hideRefresh?: boolean }) {
-  const workspace = useContext(WorkspaceRefreshContext);
-  const showRefresh = Boolean(workspace && !hideRefresh);
-  return <header className={`page-heading${back ? ' has-back' : ''}`}><div className={`heading-row ${!action ? 'heading-row-compact' : ''}`}><div className="heading-title-wrap">{back && <Link to={back} className="back" aria-label="Volver"><ArrowLeft size={18} aria-hidden="true"/><span>Volver</span></Link>}<div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div></div>{(action || showRefresh) && <div className="heading-action">{action}{showRefresh && workspace && <button type="button" className="btn text page-refresh" disabled={workspace.refreshing} onClick={workspace.refresh} aria-label="Actualizar" title={workspace.unavailable ? 'No se pudieron actualizar los datos' : workspace.checkedAt ? `Última actualización: ${date(workspace.checkedAt.toISOString())}` : 'Actualizar datos'}><RefreshCw size={16} className={workspace.refreshing ? 'spin' : ''}/><span>Actualizar</span>{workspace.unavailable && <AlertCircle size={15}/>}</button>}</div>}</div>{filters ? <div className="heading-filters"><EmergencyPicker/>{filters}</div> : <EmergencyPicker/>}</header>;
+export function Header({ title, description, eyebrow, action, back, filters }: { title: string; description?: string; eyebrow?: string; action?: ReactNode; back?: string; filters?: ReactNode }) {
+  return <header className={`page-heading${back ? ' has-back' : ''}`}><div className={`heading-row ${!action ? 'heading-row-compact' : ''}`}><div className="heading-title-wrap">{back && <Link to={back} className="back" aria-label="Volver"><ArrowLeft size={18} aria-hidden="true"/><span>Volver</span></Link>}<div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div></div>{action && <div className="heading-action">{action}</div>}</div>{filters ? <div className="heading-filters"><EmergencyPicker/>{filters}</div> : <EmergencyPicker/>}</header>;
 }
 /** Keeps the emergency selector one tap away without displacing the screen's main task. */
 function EmergencyPicker() {

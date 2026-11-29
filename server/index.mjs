@@ -260,6 +260,7 @@ const types = {
     ".woff2": "font/woff2",
     ".png": "image/png",
     ".jpg": "image/jpeg",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
     ".geojson": "application/geo+json; charset=utf-8",
 };
 const server = createServer(async (req, res) => {
