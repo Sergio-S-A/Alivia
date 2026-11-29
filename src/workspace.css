@@ -1,6 +1,7 @@
 /* Shared navigation, operation tracking and result states. */
 .app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 .main-content{flex:1;min-height:0}
+.workspace-stage{width:min(100%,1060px);margin-inline:auto;min-width:0}
 .mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:var(--surface);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
 .operation-result{display:flex;align-items:flex-start;gap:12px;border:1px solid #a9d5c7;background:#edf8f3;border-radius:10px;padding:16px;margin-bottom:20px;color:#205b49;scroll-margin-top:80px}
 .operation-result>div{flex:1;min-width:0}.operation-result p{margin:3px 0 5px}.operation-result small{color:#376c5b}.operation-result .icon-btn{border:0;flex-shrink:0}
@@ -44,7 +45,7 @@
 
 .ngo-cargo>.line-items{padding:16px 22px 0;margin:0}.ngo-cargo>.line-items li{gap:12px;font-size:15px}.ngo-cargo>.line-items strong{font-size:22px;line-height:1.35}.ngo-cargo>.line-items small{margin-top:3px}@media(max-width:760px){.ngo-cargo>.line-items{padding:16px 18px 0}}
 
-@media(max-width:760px){.heading-row-compact{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:start}.heading-row-compact .heading-action{width:44px}.heading-row-compact .page-refresh{width:44px;min-height:44px}.heading-row-compact .page-refresh>span{display:none}}
+@media(max-width:760px){.heading-row-compact{display:block}}
 
 @media(max-width:760px){.filters{display:flex;flex-wrap:wrap}.filters>label{flex:1 1 100%;width:100%;min-width:0}.filters>label select,.filters>label input{width:100%;max-width:100%}}
 
@@ -207,16 +208,8 @@
     display: none;
   }
 
-  .page-heading.has-back .page-refresh {
-    display: none;
-  }
-
   .main-content {
     padding: 12px 16px 24px;
-  }
-
-  .heading-action > .page-refresh {
-    min-height: 40px;
   }
 }
 
@@ -251,19 +244,28 @@
   white-space: nowrap;
 }
 
-/* Floating top notifications: NEVER push or shift screen content. */
+/* Floating notifications: immediately visible regardless of scroll, never covering headers or nav. */
 .operation-result,
 .continuity-notice,
 .floating-toast,
 .main-content > .error-feedback {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top));
-  left: 12px;
-  right: 12px;
-  max-width: 520px;
-  margin: 0 auto;
+  top: 76px;
+  right: 24px;
+  left: auto;
+  width: min(440px, calc(100vw - 300px));
+  max-width: none;
+  margin: 0;
   z-index: 1600;
-  box-shadow: 0 8px 24px #0f2c3629;
+  box-shadow: 0 10px 28px rgba(15, 44, 54, 0.16);
+}
+.continuity-notice,
+.main-content > .error-feedback {
+  left: calc(252px + 24px);
+  right: 24px;
+  width: auto;
+  max-width: 560px;
+  margin: 0 auto;
 }
 .floating-toast {
   display: flex;
@@ -276,6 +278,27 @@
 }
 .floating-toast > .alert { border: 0; background: transparent; flex: 1; margin: 0; padding: 8px 10px; }
 .floating-toast > .icon-btn { border: 0; background: transparent; flex-shrink: 0; }
+@media (max-width: 760px) {
+  .operation-result,
+  .floating-toast {
+    top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+  .app-shell:has(.mobile-bottom-nav) .operation-result,
+  .app-shell:has(.mobile-bottom-nav) .floating-toast {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+  .continuity-notice,
+  .main-content > .error-feedback {
+    top: 78px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
 
 /* Shared 3-step visual progress bar for ONG deliveries and Brigade transfers. */
 .guided-steps {
@@ -333,21 +356,40 @@
   font-size: 13px;
   line-height: 1.45;
 }
+.brigade-decision > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
 .brigade-main-actions {
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 6px;
-  width: 100%;
+  flex-shrink: 0;
+  width: auto;
+  max-width: 100%;
 }
 .brigade-main-actions > .btn.primary {
-  width: 100%;
+  width: auto;
   justify-content: center;
 }
 .brigade-problem-btn {
-  align-self: flex-start;
+  align-self: flex-end;
   color: var(--muted);
   min-height: 36px;
   padding: 4px 0;
+}
+@media (max-width: 760px) {
+  .brigade-main-actions {
+    width: 100%;
+    align-items: stretch;
+  }
+  .brigade-main-actions > .btn.primary {
+    width: 100%;
+  }
+  .brigade-problem-btn {
+    align-self: flex-start;
+  }
 }
 
 /* Mobile one-handed bottom navigation with clear active section pill. */
@@ -405,9 +447,43 @@
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
   .app-shell:has(.mobile-bottom-nav) .ngo-operation-actions,
-  .app-shell:has(.mobile-bottom-nav) .request-entry-actions,
   .app-shell:has(.mobile-bottom-nav) form > .form-actions {
     bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Kimberly Elam axial alignment: centered single-column shell for focused form screens
+   so back link, header, step bar, form body, and footer actions share identical margins. */
+.focused-form-shell {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+
+.focused-form-shell .heading-row:not(:has(.heading-action)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.focused-form-shell > .ngo-stock-entry,
+.focused-form-shell > .ngo-stock-review {
+  background: var(--surface);
+  border: 1px solid #dbe6eb;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+}
+
+.focused-form-shell > .ngo-stock-entry .form-actions,
+.focused-form-shell > .ngo-stock-review .form-actions {
+  margin: 8px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #e6eff1;
+}
+
+@media (max-width: 760px) {
+  .focused-form-shell > .ngo-stock-entry,
+  .focused-form-shell > .ngo-stock-review {
+    padding: 16px 14px;
+    border-radius: 12px;
   }
 }
 

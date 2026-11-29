@@ -16,8 +16,8 @@ import Missing from './Missing';
 export function BrigadaDashboard(p: PageProps) {
   const { data } = p;
   const pending = brigadeDashboardTasks(data);
-  if (data.responderAccessVersion && !pending.length && !data.availablePickups?.length) return <><Header title="Inicio"/><Panel><Empty title={data.workspace.totals.dispatchHistory ? 'No hay traslados pendientes en esta selección' : 'No hay ayuda preparada ni traslados pendientes'} action={<Link className="btn primary" to={data.workspace.totals.dispatchHistory ? '/brigada/despachos?emergency=all' : '/brigada/disponibles'}>{data.workspace.totals.dispatchHistory ? 'Consultar historial' : 'Consultar ayuda disponible'}<ArrowRight size={17}/></Link>}>{data.workspace.totals.dispatchHistory ? 'Puedes consultar los traslados de otros eventos y los finalizados.' : 'Las ONG preparan la ayuda y tu brigada elige qué entregas puede asumir.'}</Empty></Panel></>;
-  return <><Header title="Inicio"/>
+  if (data.responderAccessVersion && !pending.length && !data.availablePickups?.length) return <div className="brigade-shell"><Header title="Inicio"/><Panel><Empty title={data.workspace.totals.dispatchHistory ? 'No hay traslados pendientes en esta selección' : 'No hay ayuda preparada ni traslados pendientes'} action={<Link className="btn primary" to={data.workspace.totals.dispatchHistory ? '/brigada/despachos?emergency=all' : '/brigada/disponibles'}>{data.workspace.totals.dispatchHistory ? 'Consultar historial' : 'Consultar ayuda disponible'}<ArrowRight size={17}/></Link>}>{data.workspace.totals.dispatchHistory ? 'Puedes consultar los traslados de otros eventos y los finalizados.' : 'Las ONG preparan la ayuda y tu brigada elige qué entregas puede asumir.'}</Empty></Panel></div>;
+  return <div className="brigade-shell"><Header title="Inicio"/>
     <div className="brigade-home">
       {pending.length > 0 && <section>
         <h2>Traslados del equipo</h2>
@@ -29,7 +29,7 @@ export function BrigadaDashboard(p: PageProps) {
       </section>}
       <ActionLink to="/brigada/despachos?emergency=all">Historial de traslados</ActionLink>
     </div>
-  </>;
+  </div>;
 }
 function BrigadeDispatchList({ data, dispatches, highlightFirst = false }: { data: PageProps['data']; dispatches: Dispatch[]; highlightFirst?: boolean }) {
   if (!dispatches.length) return <Empty title={data.dispatches.length ? 'No hay traslados en esta etapa' : 'No hay salidas autorizadas para tu brigada'}/>;
@@ -48,18 +48,18 @@ function BrigadeDispatchList({ data, dispatches, highlightFirst = false }: { dat
         {highlightFirst && lines.length > 2 && <small>Y {lines.length - 2} productos más</small>}
         <div className="brigade-dispatch-meta"><BrigadeStatus data={data} dispatch={dispatch}/><small>{dispatch.code}</small></div>
       </div>
-      {next ? <Link className="btn primary" to={to}>{action}<ArrowRight size={16}/></Link> : <ActionLink to={to}>{action}</ActionLink>}
+      <Link className={next ? 'btn primary' : 'btn secondary'} to={to}>{action}<ArrowRight size={16}/></Link>
     </li>;
   })}</ul>;
 }
 function BrigadeStatus({ data, dispatch }: { data: PageProps['data']; dispatch: Dispatch }) { const status = brigadeStatus(data, dispatch); return <span className={`brigade-status ${status.tone}`}>{status.label}</span>; }
 export function BrigadeDispatches(p: PageProps) {
   const { data } = p;
-  return <><Header title="Traslados"/>
+  return <div className="brigade-shell"><Header title="Traslados"/>
     <p className="brigade-guide-hint">Cómo funciona: 1. Verifica el acceso · 2. Recoge la carga · 3. Confirma la llegada.</p>
     <BrigadeDispatchList data={data} dispatches={data.dispatches} highlightFirst/>
     {Boolean(data.availablePickups?.length) && <section className="brigade-available-section"><h2>Ayuda disponible para asumir</h2><PickupOffers {...p} preview/></section>}
-  </>;
+  </div>;
 }
 export function BrigadeDispatchDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
   const x = data.dispatches.find(x => x.id === id);

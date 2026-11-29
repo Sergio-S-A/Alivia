@@ -122,7 +122,7 @@
   min-height: 44px;
   font-weight: 600;
 }
-.community-requests { max-width: 58rem; }
+.community-requests { width: min(100%, 860px); margin-inline: auto; }
 .community-list-filters {
   margin-block: 12px 4px;
   color: var(--primary-dark);
@@ -162,12 +162,33 @@
   overflow-wrap: anywhere;
 }
 
-/* Home: actions first, then what is already in progress; capped width on desktop. */
-.community-home-notices, .community-home-requests, .community-context-filter, .community-profile-details { max-width: 46rem; }
-.community-home-requests { margin: 4px 0 8px; }
+/* Home: single axial shell on desktop so header, refresh, CTA and requests share exact edges. */
+.community-home-shell { width: min(100%, 840px); margin-inline: auto; }
+.community-home-notices, .community-home-requests, .community-context-filter, .community-profile-details { max-width: none; }
+.community-home-requests {
+  margin: 4px 0 12px;
+  padding: 14px 18px 8px;
+  background: var(--surface);
+  border: 1px solid #dbe6eb;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
 .community-home-requests-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .community-home-requests-heading > h2 { margin: 0; font-size: 15px; color: var(--muted); font-weight: 600; }
 .community-home-requests-heading > a { font-size: 13px; font-weight: 600; color: var(--primary-dark); min-height: 44px; display: inline-flex; align-items: center; }
 .community-home-requests .community-list { margin-top: 0; gap: 0; }
+.community-requests .community-list {
+  background: var(--surface);
+  border: 1px solid #dbe6eb;
+  border-radius: 12px;
+  padding: 4px 18px;
+  gap: 0;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+.community-requests .community-list-item:first-child { border-top: 0; }
+@media (max-width: 760px) {
+  .community-home-requests { padding: 12px 14px 6px; }
+  .community-requests .community-list { padding: 2px 14px; }
+}
 .receipt-count-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
 .receipt-count-row > .receipt-conforming { flex: 1; min-width: 130px; margin: 0!important; }

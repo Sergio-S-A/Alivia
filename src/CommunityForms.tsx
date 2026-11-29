@@ -3,6 +3,7 @@ import { useDraft } from './useDraft';
 import type { AdministrativeArea, Commune, MapConfig, Point, MapContext } from './types';
 import { Alert, ErrorBox, FieldError } from './ui';
 import IntegerInput from './IntegerInput';
+import { sanitizeCoordinate } from './numeric-input';
 import TerritorySelector from './TerritorySelector';
 import { administrativePayload, emptyAdministrativeArea } from './administrative-cache';
 import { useTerritoryCheck } from './useTerritoryCheck';
@@ -25,7 +26,7 @@ export function PlaceFields({ value, onChange, map, error, context, administrati
     {!alwaysVisible && <button type="button" className="btn secondary" disabled={!available} aria-expanded={showMap} onClick={() => setRequested(!requested)}>{showMap ? 'Ocultar mapa' : 'Seleccionar en el mapa'}</button>}
     {administrativeArea && !administrativeArea.districtCode && <p className="field-hint">Primero elige el distrito arriba para abrir el mapa.</p>}
     {showMap && <div className="place-map" ref={mapRegion}><p className="field-hint">Toca el mapa en el punto exacto donde recibirán la ayuda.</p><Suspense fallback={<p role="status">Cargando mapa…</p>}><LocationPicker onReady={alwaysVisible ? undefined : () => mapRegion.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} point={point} map={map} context={context} administrativeArea={administrativeArea} onPick={position => edit({ latitude: position[0].toString(), longitude: position[1].toString() })}/></Suspense></div>}
-    <details className="coordinate-details"><summary>Ingresar coordenadas manualmente (opcional)</summary><div className="form-grid"><label>Latitud<input type="number" inputMode="decimal" min={-90} max={90} step="any" value={value.latitude} onChange={e => edit({ latitude: e.target.value })}/></label><label>Longitud<input type="number" inputMode="decimal" min={-180} max={180} step="any" value={value.longitude} onChange={e => edit({ longitude: e.target.value })}/></label></div></details>
+    <details className="coordinate-details"><summary>Ingresar coordenadas manualmente (opcional)</summary><div className="form-grid"><label>Latitud<input type="text" inputMode="decimal" autoComplete="off" placeholder="Ej. -5.1945" value={value.latitude} onChange={e => edit({ latitude: sanitizeCoordinate(e.target.value) })}/></label><label>Longitud<input type="text" inputMode="decimal" autoComplete="off" placeholder="Ej. -80.6328" value={value.longitude} onChange={e => edit({ longitude: sanitizeCoordinate(e.target.value) })}/></label></div></details>
     {territoryCheck.status === 'loading' && <p className="field-hint" role="status">Comprobando el distrito del punto…</p>}
     {territoryCheck.status === 'outside' && <Alert tone="warning">El punto está fuera del límite de referencia de {administrativeArea?.districtName ?? 'este distrito'}. Revisa el punto o el distrito elegido. Si son correctos, puedes continuar.</Alert>}
     {territoryCheck.status === 'unavailable' && <Alert tone="warning">No se pudo comprobar el límite del distrito. Revisa la ubicación antes de confirmarla.<button type="button" className="btn text" onClick={territoryCheck.retry}>Volver a comprobar</button></Alert>}

@@ -14,6 +14,7 @@ export default function SupportRequest({ data, command, busy, id, onWarehouseCha
   const [review, setReview] = useState<{ signature: string; lines: Line[]; warehouseId: string; version: number }>();
   useEffect(() => { onWarehouseChange?.(draft.warehouseId); }, [draft.warehouseId, onWarehouseChange]);
   const [error, setError] = useState<unknown>();
+  const [fillNotice, setFillNotice] = useState('');
   const signature = JSON.stringify([request.version, request.balance, data.warehouses, data.warehouseStock, data.assignments.map(a => [a.id, a.state, a.lines])]);
   const open = request.emergencyId == null || data.emergencies.some(e => e.id === request.emergencyId && e.state === 'ACTIVA');
   const allowed = canNgo(data, 'contributions') && open;
@@ -28,24 +29,30 @@ export default function SupportRequest({ data, command, busy, id, onWarehouseCha
     catch (error) { setError(error); }
   }
   const pendingLines = limits.filter(l => l.unassigned > 0);
+  const selectedProducts = draft.lines.filter(l => Number(l.quantity) > 0).length;
   function setLineQty(productId: string, max: number, next: number) {
+    setFillNotice('');
     const qty = Math.max(0, Math.min(max, Math.trunc(next)));
     setDraft({ ...draft, lines: draft.lines.map(l => l.productId === productId ? { ...l, quantity: qty ? String(qty) : '' } : l) });
   }
   function fillAll() {
-    setDraft({ ...draft, lines: draft.lines.map(l => {
+    const filled = draft.lines.map(l => {
       const lim = limits.find(item => item.productId === l.productId);
       return lim && lim.max > 0 ? { ...l, quantity: String(lim.max) } : l;
-    }) });
+    });
+    const count = filled.filter(l => Number(l.quantity) > 0).length;
+    setDraft({ ...draft, lines: filled });
+    setFillNotice(count > 0 ? `Listo: se completaron ${count} ${count === 1 ? 'producto disponible' : 'productos disponibles'}.` : '');
   }
-  return <>{warning && <Alert tone="warning">{warning}</Alert>}{!review && <ErrorBox error={error}/>}
-    {allowed && <label className="ngo-warehouse-choice">Almacén de recogida<select required disabled={busy} value={draft.warehouseId} onChange={e => setDraft({ ...draft, warehouseId: e.target.value })}><option value="">Selecciona almacén</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
+  return <div className="ngo-support-card">{warning && <Alert tone="warning">{warning}</Alert>}{!review && <ErrorBox error={error}/>}
+    {allowed && <label className="ngo-warehouse-choice">Almacén de recogida<select required disabled={busy} value={draft.warehouseId} onChange={e => { setFillNotice(''); setDraft({ ...draft, warehouseId: e.target.value }); }}><option value="">Selecciona almacén</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
     <form onSubmit={event => { event.preventDefault(); if (!allowed || busy || !draft.warehouseId) return; const lines = draft.lines.filter(l => Number(l.quantity) > 0).map(l => ({ productId: l.productId, quantity: Number(l.quantity) })); if (!lines.length) { setError(new Error('Indica la cantidad de al menos un producto.')); return; } setError(undefined); setReview({ signature, lines, warehouseId: draft.warehouseId, version: request.version ?? 1 }); }}>
       <section className="ngo-support-list">
         <div className="ngo-support-head">
           <h2>¿Cuánto puedes aportar?</h2>
           {allowed && draft.warehouseId && pendingLines.some(l => l.max > 0) && <button type="button" className="quick-chip" onClick={fillAll}>Cubrir todo</button>}
         </div>
+        {fillNotice && <p className="ngo-support-live" role="status">{fillNotice}</p>}
         {pendingLines.map(line => {
           const raw = draft.lines.find(l => l.productId === line.productId)?.quantity ?? '';
           const qty = Number(raw || 0);
@@ -56,16 +63,16 @@ export default function SupportRequest({ data, command, busy, id, onWarehouseCha
             </div>
             {allowed ? <div className="qty-stepper">
               <button type="button" aria-label={`Quitar ${productName(data, line.productId)}`} disabled={busy || !draft.warehouseId || qty <= 0} onClick={() => setLineQty(line.productId, line.max, qty - 1)}>−</button>
-              <IntegerInput aria-label={`Aporte ${productName(data, line.productId)}`} min={0} max={line.max} disabled={busy || !draft.warehouseId || !line.max} value={raw} placeholder="0" onValueChange={quantity => setDraft({ ...draft, lines: draft.lines.map(l => l.productId === line.productId ? { ...l, quantity } : l) })}/>
+              <IntegerInput aria-label={`Aporte ${productName(data, line.productId)}`} min={0} max={line.max} disabled={busy || !draft.warehouseId || !line.max} value={raw} placeholder="0" onValueChange={quantity => { setFillNotice(''); setDraft({ ...draft, lines: draft.lines.map(l => l.productId === line.productId ? { ...l, quantity } : l) }); }}/>
               <button type="button" aria-label={`Sumar ${productName(data, line.productId)}`} disabled={busy || !draft.warehouseId || qty >= line.max} onClick={() => setLineQty(line.productId, line.max, qty + 1)}>+</button>
             </div> : <small>Solo consulta</small>}
           </div>;
         })}
         <FieldError error={error} field="lines"/>
       </section>
-      {allowed && <div className="ngo-operation-actions"><button className="btn primary" disabled={busy || !draft.warehouseId || !warehouses.length}>Confirmar aporte</button></div>}
+      {allowed && <div className="ngo-operation-actions"><button className="btn primary" disabled={busy || !draft.warehouseId || !warehouses.length || selectedProducts === 0}>Confirmar aporte{selectedProducts > 0 ? ` (${selectedProducts})` : ''}</button></div>}
     </form>
     {!warehouses.length && <Alert>Registra un almacén y sus existencias para aportar.</Alert>}
     {review && <ConfirmDialog title="Confirmar aporte" label="Confirmar y reservar" busy={busy} confirmDisabled={changed} resultFocus="local" onClose={() => setReview(undefined)} onConfirm={commit}><ErrorBox error={error}/>{changed && <Alert tone="warning">El saldo cambió. Revisa antes de confirmar.</Alert>}<LineItems data={data} lines={review.lines}/><p>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</p></ConfirmDialog>}
-  </>;
+  </div>;
 }

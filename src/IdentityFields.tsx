@@ -13,6 +13,6 @@ export function UsernameField({ value, change, readOnly = false, label = 'Usuari
 }
 
 export function AccessTypeField({ value, change, publicOnly = false, label = 'Tipo de acceso' }: { value: AccessType; change: (value: AccessType) => void; publicOnly?: boolean; label?: string }) {
-  const values: AccessType[] = publicOnly ? ['COM', 'ONG', 'BRI'] : ['COM', 'ONG', 'BRI', 'DC', 'ADMIN'];
+  const values: AccessType[] = publicOnly ? ['COM', 'ONG', 'BRI'] : ['COM', 'ONG', 'BRI', 'ADMIN'];
   return <label>{label}<select value={value} onChange={event => change(event.target.value as AccessType)}>{values.map(type => <option key={type} value={type}>{accessLabels[type]}</option>)}</select></label>;
 }

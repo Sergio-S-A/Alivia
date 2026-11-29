@@ -7,19 +7,30 @@ type DraftState<T> = {
   value: T;
   restored: boolean;
   dirty: boolean;
+  savedAt: string | null;
   warning: string;
   raw?: string;
   cleanup?: { source: string; raw: string; migrate?: boolean };
 };
 
+function parseSavedAt(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { savedAt?: unknown };
+    return typeof parsed?.savedAt === 'string' ? parsed.savedAt : null;
+  } catch {
+    return null;
+  }
+}
+
 function restoreDraft<T>(userId: string, key: string, initial: T, legacy?: LegacyDraft<T>): DraftState<T> {
   const storageKey = draftStorageKey(key);
-  const empty = { key: storageKey, value: initial, restored: false, dirty: false, warning: '' };
+  const empty: DraftState<T> = { key: storageKey, value: initial, restored: false, dirty: false, savedAt: null, warning: '' };
   if (typeof window === 'undefined') return empty;
   try {
     const storage = window.localStorage;
     const saved = readStoredDraft<T>(storage, userId, storageKey);
-    if (saved.status === 'ready') return { ...empty, value: saved.value, raw: saved.raw, restored: true, dirty: true };
+    if (saved.status === 'ready') return { ...empty, value: saved.value, raw: saved.raw, savedAt: parseSavedAt(saved.raw), restored: true, dirty: true };
     if (saved.status === 'unreadable') return { ...empty, warning: 'No se pudo abrir el borrador guardado en este dispositivo.' };
     if (saved.status === 'expired') return {
       ...empty, warning: 'El borrador caducó tras siete días sin cambios. Puedes iniciar uno nuevo.',
@@ -34,7 +45,7 @@ function restoreDraft<T>(userId: string, key: string, initial: T, legacy?: Legac
           cleanup: { source, raw: previous.raw },
         };
         return {
-          ...empty, value: previous.value, raw: previous.raw, restored: true, dirty: true,
+          ...empty, value: previous.value, raw: previous.raw, savedAt: parseSavedAt(previous.raw), restored: true, dirty: true,
           cleanup: { source, raw: previous.raw, migrate: true },
         };
       }
@@ -47,7 +58,7 @@ function restoreDraft<T>(userId: string, key: string, initial: T, legacy?: Legac
 
 export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
   T, Dispatch<SetStateAction<T>>, () => void, string,
-  { restored: boolean; dirty: boolean; discard: () => void; storageKeys: string[] },
+  { restored: boolean; dirty: boolean; savedAt: string | null; saveNow: () => void; discard: () => void; storageKeys: string[] },
 ] {
   const storageKey = draftStorageKey(key), userId = key.split(':', 1)[0];
   const [saved, setSaved] = useState(() => restoreDraft(userId, key, initial, legacy));
@@ -69,20 +80,29 @@ export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
     latest.current = entry;
     setSaved(entry);
   }
-  const update: Dispatch<SetStateAction<T>> = next => {
-    const previous = getCurrent();
-    const value = next instanceof Function ? next(previous.value) : next;
-    let warning = '', raw = previous.raw;
+  function persist(value: T, previous: DraftState<T>) {
+    let warning = '', raw = previous.raw, savedAt = previous.savedAt;
     try {
       const storage = window.localStorage;
       if (hasPendingDraft(storage, userId, storageKey)) warning = 'Comprueba el envío pendiente antes de volver a guardar este borrador.';
       else {
-        const serialized = JSON.stringify({ value, savedAt: new Date().toISOString() });
+        const timestamp = new Date().toISOString();
+        const serialized = JSON.stringify({ value, savedAt: timestamp });
         storage.setItem(storageKey, serialized);
         raw = serialized;
+        savedAt = timestamp;
       }
     } catch { warning = 'No se pudo guardar el borrador en este dispositivo. Mantén la pantalla abierta hasta confirmar.'; }
-    change({ ...previous, value, raw, warning, dirty: true });
+    change({ ...previous, value, raw, savedAt, warning, restored: false, dirty: true });
+  }
+  const update: Dispatch<SetStateAction<T>> = next => {
+    const previous = getCurrent();
+    const value = next instanceof Function ? next(previous.value) : next;
+    persist(value, previous);
+  };
+  const saveNow = () => {
+    const previous = getCurrent();
+    persist(previous.value, previous);
   };
   const cleanup = current.cleanup;
   const storageKeys = cleanup?.migrate ? [storageKey, cleanup.source] : [storageKey];
@@ -98,9 +118,9 @@ export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
       if (cleanup?.migrate) retireStoredDraft(storage, userId, cleanup.source, cleanup.raw);
       if (storage.getItem(storageKey) === previous.raw) storage.removeItem(storageKey);
     } catch { warning = 'No se pudo retirar el borrador de este dispositivo.'; }
-    change({ key: storageKey, value: discard ? initial : previous.value, warning, restored: false, dirty: false });
+    change({ key: storageKey, value: discard ? initial : previous.value, warning, savedAt: null, restored: false, dirty: false });
   }
   const clear = () => finish(false);
   const discard = () => finish(true);
-  return [current.value, update, clear, current.warning, { restored: current.restored, dirty: current.dirty, discard, storageKeys }];
+  return [current.value, update, clear, current.warning, { restored: current.restored, dirty: current.dirty, savedAt: current.savedAt, saveNow, discard, storageKeys }];
 }

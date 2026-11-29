@@ -1,15 +1,15 @@
-.brigade-detail{max-width:1600px}
+.brigade-detail{max-width:100%}
 .brigade-status{display:inline-flex;align-items:center;border-radius:5px;padding:5px 9px;font-size:13px;font-weight:500;background:#edf4f6;color:#315765;line-height:1.4}
 .brigade-status.warning{background:#fff3dc;color:#835600}.brigade-status.success{background:#e6f3ec;color:#246344}.brigade-status.info{background:#e3f3f7;color:#075c74}
-.brigade-decision{display:flex;align-items:center;justify-content:space-between;gap:18px;border-left:3px solid var(--primary);padding:14px 18px;margin-bottom:16px;background:var(--surface);border-radius:0 8px 8px 0}
+.brigade-decision{display:flex;align-items:center;justify-content:space-between;gap:18px;border:1px solid #dbe6eb;border-left:4px solid var(--primary);padding:16px 20px;margin-bottom:16px;background:var(--surface);border-radius:12px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
 .brigade-decision.warning{border-left-color:#b17a15}.brigade-decision.success{border-left-color:var(--green)}
 .brigade-decision h2{font-size:18px;margin:0 0 5px}.brigade-decision p{font-size:14px;margin:0;line-height:1.6}.brigade-decision .brigade-reason{margin-top:9px}.brigade-decision small{display:block;margin-top:5px;color:var(--muted)}
 .brigade-main-actions{display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0;justify-content:flex-end}.brigade-main-actions .btn{min-height:44px}
 .brigade-milestones{list-style:none;padding:0;margin:0 0 20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .brigade-milestones li{border-top:2px solid var(--border);padding:9px 0;min-width:0}.brigade-milestones li.recorded{border-top-color:var(--primary)}.brigade-milestones strong{display:block;font-size:13px}.brigade-milestones small{display:block;font-size:12px;color:var(--muted);margin-top:4px}
-.brigade-journey-layout{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.55fr);gap:16px;align-items:start}.brigade-result-layout{max-width:1050px}
+.brigade-journey-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}.brigade-journey-layout:has(.brigade-journey){grid-template-columns:minmax(300px,1fr) minmax(0,1.55fr)}.brigade-result-layout{max-width:100%}
 .brigade-journey{min-width:0;padding:16px 0}
-.brigade-cargo{min-width:0}
+.brigade-cargo{min-width:0;background:var(--surface);border:1px solid #dbe6eb;border-radius:12px;padding:16px 20px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
 .brigade-route-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}.brigade-route-heading h2,.brigade-cargo h2{font-size:18px;margin:0 0 8px}.brigade-route-heading .btn{font-size:12px;min-height:40px}
 .brigade-route-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}.brigade-route-tabs button{border:1px solid var(--border);border-radius:6px;padding:8px 11px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;min-height:44px}.brigade-route-tabs button[aria-pressed=true]{background:#e7f4f7;border-color:var(--primary);color:var(--primary-dark)}
 .brigade-endpoints{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0 0 16px}.brigade-endpoints>div{display:flex;gap:10px;min-width:0}.brigade-endpoints small{display:block;color:var(--muted);font-size:12px}.brigade-endpoints strong{display:block;font-size:14px;overflow-wrap:anywhere;margin:3px 0}.brigade-endpoints p{font-size:12px;color:var(--muted);margin:5px 0;line-height:1.5}
@@ -33,17 +33,18 @@
 .brigade-trip-endpoints{font-size:14px;overflow-wrap:anywhere}
 .brigade-history .brigade-milestones{margin:8px 0 0}
 
+.brigade-shell{width:min(100%,880px);margin-inline:auto}
 .brigade-home{display:grid;gap:18px}
-.brigade-home h2{font-size:16px;margin:0 0 6px}
+.brigade-home h2{font-size:16px;margin:0 0 8px}
 .brigade-home .row-link{min-height:44px}
-.brigade-dispatch-list{list-style:none;margin:0;padding:0}
-.brigade-dispatch-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
-.brigade-dispatch-list>li.brigade-dispatch-next{padding:12px;border-left:3px solid var(--primary);background:var(--surface)}
+.brigade-dispatch-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.brigade-dispatch-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 18px;padding:16px 18px;background:var(--surface);border:1px solid #dbe6eb;border-radius:12px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
+.brigade-dispatch-list>li.brigade-dispatch-next{border-left:4px solid var(--primary)}
 .brigade-dispatch-info h3{font-size:16px;margin:0;overflow-wrap:anywhere}
 .brigade-dispatch-info p{margin:4px 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
-.brigade-dispatch-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.brigade-dispatch-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px}
 .brigade-dispatch-info small{color:var(--muted);font-size:12px}
-.brigade-dispatch-list>li>a{min-height:44px}
+.brigade-dispatch-list>li>a{min-height:44px;justify-content:center}
 .brigade-home .pickup-offer{padding-inline:0}
 .brigade-home .pickup-offer>button{min-height:44px}
-@media(max-width:480px){.brigade-dispatch-list>li{grid-template-columns:minmax(0,1fr);gap:4px}.brigade-dispatch-list>li>.btn.primary{justify-self:start;white-space:normal}}
+@media(max-width:600px){.brigade-dispatch-list>li{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}.brigade-dispatch-list>li>a{width:100%;white-space:normal}}

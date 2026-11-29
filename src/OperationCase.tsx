@@ -43,20 +43,20 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   const active = deliveries.find(x => x.id === selected) ?? dispatch ?? deliveries.find(x => x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false)) ?? deliveries.at(-1);
   if (!requestId) return <Alert>No se encontró una operación accesible para esta cuenta.</Alert>;
   const back = data.user.role === 'COM' ? `/comuna/${kind === 'recepciones' ? 'recepciones' : 'solicitudes'}` : data.user.role === 'ONG' ? `/ong/${kind}` : '/brigada/despachos';
-  if (data.user.role === 'BRI' && dispatch) return <>
+  if (data.user.role === 'BRI' && dispatch) return <div className="brigade-shell">
     <Suspense fallback={<p role="status">Cargando traslado…</p>}><Brigade {...p} id={dispatch.id}/></Suspense>
     <ShareTrackingBar requestId={requestId} communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}/>
-  </>;
-  if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) return <>
+  </div>;
+  if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) return <div className="community-case-shell">
     <Header title={`Recepción ${dispatch.code}`} description={dispatch.destination?.name ?? communeName(data, dispatch.communeId)} back={back} action={<Badge state={data.receipts.find(r => r.dispatchId === dispatch.id)?.state ?? dispatch.state}/>}/>
     <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={dispatch.id} embedded/></Suspense>
     <ShareTrackingBar requestId={requestId} communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}/>
     <details className="details operation-background"><summary>Solicitud y seguimiento</summary><OperationSummary data={data} requestId={requestId} dispatch={dispatch}/></details>
-  </>;
+  </div>;
   if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
     const arrivedPending = deliveries.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
     const canConfirmInline = Boolean(arrivedPending && (!data.communityAccessVersion || data.user.communityRole === 'REPRESENTATIVE'));
-    return <>
+    return <div className="community-case-shell">
       <Header title={`Solicitud ${request.code}`} back={back}/>
       {canConfirmInline && arrivedPending
         ? <Suspense fallback={<p role="status">Cargando recepción…</p>}><Receipt {...p} id={arrivedPending.id} embedded/></Suspense>
@@ -64,7 +64,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
       {deliveries.length > 1 && !canConfirmInline && <section className="request-deliveries community-deliveries"><h2>Entregas ({deliveries.length})</h2>{deliveries.map(item => <Link className="community-delivery-link" key={item.id} to={`/comuna/recepciones/${item.id}`}><div><strong>{item.code} · {data.ngos.find(ngo => ngo.id === item.ngoId)?.name}</strong><small>{item.destination?.name}</small></div><Badge state={data.receipts.find(receipt => receipt.dispatchId === item.id)?.state ?? item.state}/></Link>)}</section>}
       <ShareTrackingBar requestId={request.id} communeName={communeName(data, request.communeId)}/>
       <details className="details operation-background request-background" onToggle={event => { if (event.currentTarget.open) setBackgroundViewed(true); }}><summary>Más detalles</summary>{backgroundViewed && <><Suspense fallback={<p role="status">Cargando datos…</p>}><Request {...p} id={requestId} embedded concise/></Suspense><RequestCorrection {...p} request={request}/></>}{Boolean(request.revisions?.length) && <ul>{request.revisions!.map(revision => <li key={revision.version}>Versión {revision.version}: {revision.reason}</li>)}</ul>}</details>
-    </>;
+    </div>;
   }
   if (data.user.role === 'ONG' && request) {
     const state = receiptStatus(data.receipts.find(r => r.dispatchId === dispatch?.id), dispatch?.preparationPending ? 'RESERVADA' : dispatch && !dispatch.withdrawnAt && !dispatch.acceptedAt ? 'PREPARADA' : dispatch?.state ?? (assignment?.state === 'RESERVADA' && assignment.preparedAt ? 'PREPARADA' : assignment?.state) ?? proposal?.state ?? request.state);

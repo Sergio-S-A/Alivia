@@ -1,6 +1,6 @@
 import './request-form.css';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, MapPin } from 'lucide-react';
+import { ArrowLeft, Check, MapPin, Save } from 'lucide-react';
 import type { PageProps } from './types';
 import { ApiError } from './api';
 import { useDraft } from './useDraft';
@@ -16,9 +16,16 @@ const extraNeedPresets = ['Medicinas', 'Colchones', 'Pañales', 'Lonas', 'Linter
 
 const PointMap = lazy(() => import('./LocationPicker'));
 
+function formatSavedTime(iso: string | null) {
+  if (!iso) return '';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
 export default function NewRequest(p: PageProps) {
   const { data } = p;
-  const selectedEvent = new URLSearchParams(location.search).get('emergency');
+  const selectedEvent = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('emergency') : null;
   const routeEvent = data.emergencyAccessVersion
     ? selectedEvent && !['all', 'active', 'open', 'none'].includes(selectedEvent) ? selectedEvent : ''
     : data.activeEmergencyId ?? '';
@@ -46,6 +53,8 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const [extraOpen, setExtraOpen] = useState(Boolean(draft.justification));
   const [step, setStep] = useState<1 | 2>(1);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [editingQty, setEditingQty] = useState<Record<string, string>>({});
+  const [manualSaved, setManualSaved] = useState(false);
   const form = useRef<HTMLFormElement>(null), duplicateField = useRef<HTMLTextAreaElement>(null), sending = useRef(false);
   const destination = requestDestination(data, draft.centerId);
   const event = data.emergencies.find(e => e.id === draft.emergencyId);
@@ -59,7 +68,18 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     return () => cancelAnimationFrame(frame);
   }, [duplicateError]);
 
+  function clearEditing(productId: string) {
+    setEditingQty(prev => {
+      if (!(productId in prev)) return prev;
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  }
+
   function setQuantity(productId: string, nextQty: number) {
+    clearEditing(productId);
+    setManualSaved(false);
     const qty = Math.max(0, Math.min(1_000_000_000, Math.trunc(nextQty)));
     setDraft(previous => {
       const exists = previous.lines.some(line => line.productId === productId);
@@ -68,7 +88,30 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
       return { ...previous, lines: [...previous.lines, { productId, quantity: qty }] };
     });
   }
-  function chooseDestination(centerId: string) { setDraft(previous => ({ ...previous, centerId, destinationVersion: requestDestination(data, centerId)?.version })); setDialog(undefined); }
+
+  function handleManualQuantity(productId: string, raw: string) {
+    setManualSaved(false);
+    if (raw === '' || raw === '0') {
+      // Keep the stepper mounted while the user clears '1' to type another number (e.g. '25').
+      setEditingQty(prev => ({ ...prev, [productId]: raw }));
+      return;
+    }
+    setQuantity(productId, Number(raw));
+  }
+
+  function handleQuantityBlur(productId: string) {
+    if (!(productId in editingQty)) return;
+    const raw = editingQty[productId];
+    clearEditing(productId);
+    if (raw === '' || Number(raw) <= 0) setQuantity(productId, 0);
+  }
+
+  function saveDraftExplicitly() {
+    draftState.saveNow();
+    setManualSaved(true);
+  }
+
+  function chooseDestination(centerId: string) { setManualSaved(false); setDraft(previous => ({ ...previous, centerId, destinationVersion: requestDestination(data, centerId)?.version })); setDialog(undefined); }
   function goToStep2(e?: { preventDefault?: () => void }) {
     e?.preventDefault?.();
     if (!draft.lines.some(line => line.quantity > 0)) {
@@ -118,7 +161,19 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   }
 
   const allowed = data.communityAccessVersion ? data.user.permissions?.includes('requests') : data.emergencies.some(e => e.id === data.activeEmergencyId && e.state === 'ACTIVA');
-  return <><Header title="Solicitar ayuda" back="/comuna/solicitudes"/>
+  const savedTime = formatSavedTime(draftState.savedAt);
+  const draftStatusText = draftWarning
+    ? ''
+    : manualSaved
+      ? `Borrador guardado${savedTime ? ` · ${savedTime}` : ''}`
+      : draftState.dirty
+        ? (draftState.restored
+          ? `Borrador recuperado${savedTime ? ` · ${savedTime}` : ''}`
+          : `Cambios guardados automáticamente${savedTime ? ` · ${savedTime}` : ''}`)
+        : 'Tus cambios se guardan en este dispositivo.';
+
+  return <div className="focused-form-shell">
+    <Header title="Solicitar ayuda" back="/comuna/solicitudes"/>
     {!allowed ? <Alert>Tu cuenta no puede registrar solicitudes en este momento.</Alert> : <form ref={form} className="request-entry" onSubmit={check} onInvalidCapture={revealInvalidControl}>
       <fieldset className="request-body" disabled={busy} aria-label="Datos de la solicitud">
         <div className="request-step-bar" aria-label="Paso actual">
@@ -127,16 +182,29 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
         </div>
         {step === 1 && <fieldset className="request-catalog" id="request-products" tabIndex={-1}><legend>¿Qué necesitas?</legend>
           {data.products.map(product => {
-            const index = draft.lines.findIndex(line => line.productId === product.id), line = draft.lines[index], qty = line?.quantity ?? 0;
+            const index = draft.lines.findIndex(line => line.productId === product.id);
+            const line = draft.lines[index];
+            const qty = line?.quantity ?? 0;
+            const isEditing = product.id in editingQty;
+            const showStepper = qty > 0 || isEditing;
+            const inputVal = isEditing ? editingQty[product.id] : qty;
             return <div className={`request-product${qty > 0 ? ' selected' : ''}`} key={product.id}>
               <div className="request-product-label"><strong>{product.name}</strong><small>{product.unit}</small></div>
-              {qty === 0
+              {!showStepper
                 ? <button type="button" className="quick-chip" onClick={() => setQuantity(product.id, 1)}>+ Agregar</button>
                 : <div className="qty-stepper">
-                    <button type="button" aria-label={`Quitar ${product.name}`} onClick={() => setQuantity(product.id, qty - 1)}>−</button>
-                    <IntegerInput id={`request-quantity-${product.id}`} name={`lines.${index}.quantity`} min={0} value={qty} onValueChange={value => setQuantity(product.id, Number(value || 0))} aria-label={`Cantidad de ${product.name}`} aria-describedby={`error-lines.${index}.quantity`}/>
+                    <button type="button" aria-label={`Quitar ${product.name}`} onClick={() => setQuantity(product.id, Math.max(0, qty - 1))}>−</button>
+                    <IntegerInput
+                      id={`request-quantity-${product.id}`}
+                      name={`lines.${index >= 0 ? index : 0}.quantity`}
+                      min={0}
+                      value={inputVal}
+                      onValueChange={value => handleManualQuantity(product.id, value)}
+                      onBlur={() => handleQuantityBlur(product.id)}
+                      aria-label={`Cantidad de ${product.name}`}
+                      aria-describedby={`error-lines.${index}.quantity`}
+                    />
                     <button type="button" aria-label={`Sumar ${product.name}`} onClick={() => setQuantity(product.id, qty + 1)}>+</button>
-                    <button type="button" className="qty-boost" aria-label={`Sumar 5 ${product.name}`} onClick={() => setQuantity(product.id, qty + 5)}>+5</button>
                   </div>}
               {index >= 0 && <><FieldError error={error} field={`lines.${index}.quantity`}/><FieldError error={error} field={`lines.${index}.productId`}/></>}
             </div>;
@@ -145,15 +213,15 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
           <FieldError error={error} field="lines"/>
           <details className="request-extra" open={extraOpen} onToggle={event => setExtraOpen(event.currentTarget.open)}>
             <summary>¿Necesitas otro artículo o nota?</summary>
-            <QuickChips label="Otros artículos frecuentes" options={extraNeedPresets} value={draft.justification} multi onSelect={justification => setDraft({ ...draft, justification })}/>
-            <label>Otro artículo o detalle<input maxLength={4000} placeholder="Ej. 20 pañales talla M, medicinas…" value={draft.justification} onChange={event => setDraft({ ...draft, justification: event.target.value })}/><FieldError error={error} field="justification"/></label>
+            <QuickChips label="Otros artículos frecuentes" options={extraNeedPresets} value={draft.justification} multi onSelect={justification => { setManualSaved(false); setDraft({ ...draft, justification }); }}/>
+            <label>Otro artículo o detalle<input maxLength={4000} placeholder="Ej. 20 pañales talla M, medicinas…" value={draft.justification} onChange={event => { setManualSaved(false); setDraft({ ...draft, justification: event.target.value }); }}/><FieldError error={error} field="justification"/></label>
           </details>
         </fieldset>}
         {step === 2 && <div className="request-essentials">
           <div className="request-situation-block">
             <label htmlFor="request-situation">¿Qué está pasando?</label>
-            <QuickChips label="Situación rápida" options={situationPresets} value={draft.situation} multi onSelect={situation => setDraft({ ...draft, situation })}/>
-            <input id="request-situation" name="situation" required maxLength={4000} placeholder="Toca arriba o escribe en una línea…" value={draft.situation} onChange={event => setDraft({ ...draft, situation: event.target.value })} aria-describedby="error-situation"/>
+            <QuickChips label="Situación rápida" options={situationPresets} value={draft.situation} multi onSelect={situation => { setManualSaved(false); setDraft({ ...draft, situation }); }}/>
+            <input id="request-situation" name="situation" required maxLength={4000} placeholder="Toca arriba o escribe en una línea…" value={draft.situation} onChange={event => { setManualSaved(false); setDraft({ ...draft, situation: event.target.value }); }} aria-describedby="error-situation"/>
             <FieldError error={error} field="situation"/>
           </div>
           <div className="request-summary-line">
@@ -161,7 +229,7 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
             <button type="button" className="btn text" onClick={() => setDetailsOpen(o => !o)}>{detailsOpen ? 'Listo' : 'Editar'}</button>
           </div>
           {detailsOpen && <div className="request-details-drawer">
-            <RequestPopulation value={draft.population} unknown={draft.populationUnknown === true} change={population => setDraft({ ...draft, population })} setUnknown={populationUnknown => setDraft({ ...draft, populationUnknown })} error={error}/>
+            <RequestPopulation value={draft.population} unknown={draft.populationUnknown === true} change={population => { setManualSaved(false); setDraft({ ...draft, population }); }} setUnknown={populationUnknown => { setManualSaved(false); setDraft({ ...draft, populationUnknown }); }} error={error}/>
             <section className="request-destination" id="request-destination" tabIndex={-1} aria-label="Lugar de entrega"><div><MapPin size={18}/><div><span>Entrega</span><strong>{destination?.name ?? 'Selecciona un lugar'}</strong></div><button type="button" className="btn text" aria-label="Cambiar lugar de entrega" onClick={() => { requestMap(false); setDialog('destination'); }}>Cambiar</button></div><FieldError error={error} field="centerId"/></section>
             {data.emergencyAccessVersion && (draft.emergencyId || data.emergencies.some(e => e.state === 'ACTIVA')) && <div className="request-event" id="request-event" tabIndex={-1}><div><span>{event?.name ?? (draft.emergencyId ? 'Evento no disponible' : 'Sin evento')}</span><button type="button" className="btn text" aria-label={draft.emergencyId ? 'Cambiar evento relacionado' : undefined} onClick={() => setDialog('event')}>{draft.emergencyId ? 'Cambiar' : 'Vincular evento'}</button></div><FieldError error={error} field="emergencyId"/></div>}
           </div>}
@@ -169,10 +237,14 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
       </fieldset>
       {draftWarning && <Alert tone="warning">{draftWarning}</Alert>}<ErrorBox error={error} reveal={false}/>
       <div className="request-entry-actions">
-        {step === 1
-          ? <button key="step-next" type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
-          : <button key="step-submit" type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
-        <small className="request-draft-indicator" role="status">{draftState.dirty && !draftWarning ? (draftState.restored ? 'Borrador recuperado' : 'Borrador guardado') : '\u00a0'}</small>
+        <div className="request-entry-buttons">
+          {step === 2 && <button type="button" className="btn text request-step-back" disabled={busy} onClick={() => setStep(1)}><ArrowLeft size={16} aria-hidden="true"/>Productos</button>}
+          <button type="button" className="btn secondary" disabled={busy} onClick={saveDraftExplicitly}><Save size={15} aria-hidden="true"/>Guardar borrador</button>
+          {step === 1
+            ? <button key="step-next" type="button" className="btn primary" disabled={busy} onClick={goToStep2}>Continuar{selectedCount > 0 ? ` (${selectedCount})` : ''}</button>
+            : <button key="step-submit" type="submit" className="btn primary" disabled={busy}>Enviar solicitud</button>}
+        </div>
+        {draftStatusText && <small className="request-draft-indicator" role="status">{draftStatusText}</small>}
       </div>
     </form>}
     {allowed && dialog && <CommunityDialog title={dialog === 'destination' ? 'Lugar de entrega' : 'Evento relacionado'} busy={busy} close={() => setDialog(undefined)}>
@@ -196,5 +268,5 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
       {staleReview && <Alert tone="warning">El destino o el evento cambió. Vuelve a revisar antes de enviar.</Alert>}
       <ErrorBox error={reviewError} reveal={!duplicateError}/>{duplicateError && <label className="request-duplicate-reason">¿Por qué necesitas ayuda adicional?<textarea ref={duplicateField} rows={2} maxLength={2000} value={draft.duplicateReason} onChange={event => setDraft({ ...draft, duplicateReason: event.target.value })}/><FieldError error={reviewError} field="duplicateReason"/></label>}
     </ConfirmDialog>}
-  </>;
+  </div>;
 }

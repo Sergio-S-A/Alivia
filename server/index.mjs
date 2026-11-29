@@ -260,6 +260,7 @@ const types = {
     ".woff2": "font/woff2",
     ".png": "image/png",
     ".jpg": "image/jpeg",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
     ".geojson": "application/geo+json; charset=utf-8",
 };
 const server = createServer(async (req, res) => {
@@ -421,6 +422,8 @@ const server = createServer(async (req, res) => {
                     user = selected.user;
                     identity = selected.identity;
                 }
+                const previousToken = sessionToken(req);
+                if (previousToken) sessionStore.delete(previousToken);
                 startSession(res, user);
                 return json(res, 200, { user: identity });
             }
