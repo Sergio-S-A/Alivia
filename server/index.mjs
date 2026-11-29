@@ -725,7 +725,7 @@ const server = createServer(async (req, res) => {
             return json(res, 503, {
                 error: "Ejecuta npm run build para preparar el prototipo.",
             });
-        const asset = staticAsset(file), buffer = asset.gzip && acceptsGzip(req.headers['accept-encoding']) ? asset.gzip : asset.body;
+        const asset = staticAsset(file, originUrl.origin), buffer = asset.gzip && acceptsGzip(req.headers['accept-encoding']) ? asset.gzip : asset.body;
         res.setHeader('ETag', asset.etag);
         res.setHeader('Vary', 'Accept-Encoding');
         res.setHeader('Cache-Control', /\/assets\/[^/]+-[\w-]+\./.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
