@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, ClipboardList, Copy, FileCheck2, Search, Share2, ShieldCheck, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, ClipboardList, Copy, FileCheck2, HelpCircle, Search, Share2, ShieldCheck, Truck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
 import { Link, navigate } from './ui';
 import './public-transparency.css';
@@ -225,6 +226,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
     <div className="pub-header-bar">
       <header className="pub-topbar">
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
+        <span className="pub-mobile-badge"><ShieldCheck size={13} aria-hidden="true"/>Consulta abierta</span>
         <nav className="pub-nav" aria-label="Navegación pública">
           <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
           <Link className="pub-nav-link is-active" to="/rastrear" aria-current="page"><Search size={14} aria-hidden="true"/>Rastrear</Link>
@@ -236,9 +238,9 @@ export default function PublicTracking({ code, search }: { code?: string; search
     <main id="main" tabIndex={-1} className="pub-shell">
       <section className={`pub-hero${tracking ? ' is-compact' : ''}`}>
         {!tracking && <>
-          <span className="pub-hero-eyebrow"><ShieldCheck size={14} aria-hidden="true"/>Trazabilidad verificable</span>
+          <span className="pub-hero-eyebrow"><ShieldCheck size={14} aria-hidden="true"/>Seguimiento público verificado</span>
           <h1>Rastrear ayuda humanitaria</h1>
-          <p>Ingresa el código verificable de solicitud o envío para consultar su etapa real en la cadena de custodia, sin cuenta.</p>
+          <p>Escribe el código de una solicitud o envío para ver su avance real paso a paso, sin crear cuenta.</p>
         </>}
         <form className="pub-search" onSubmit={onSubmit} role="search" aria-label="Buscar por código de seguimiento">
           <input
@@ -251,6 +253,14 @@ export default function PublicTracking({ code, search }: { code?: string; search
           />
           <button type="submit"><Search size={17} aria-hidden="true"/>Buscar</button>
         </form>
+        {!tracking && <details className="pub-guide">
+          <summary><HelpCircle size={15} aria-hidden="true"/>¿Primera vez aquí? Cómo leer este seguimiento</summary>
+          <ul>
+            <li><strong>Código ALV-XXXXXX:</strong> identifica una solicitud comunitaria sin mostrar datos personales.</li>
+            <li><strong>Etapas 1 a 5:</strong> van desde que la comunidad pide ayuda hasta que confirma la entrega recibida.</li>
+            <li><strong>Sin código a la mano:</strong> elige cualquier solicitud activa en la lista de abajo para ver su avance.</li>
+          </ul>
+        </details>}
       </section>
 
       {loading && <section className="pub-section" role="status"><p style={{ margin: 0 }}>Consultando estado verificado de <strong>{queryCode.toUpperCase()}</strong>…</p></section>}
@@ -342,7 +352,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
 
         {tracking.dispatches.length > 0 && <section className="pub-section" aria-label="Traslados vinculados">
           <div className="pub-section-head">
-            <h2>Traslados y cadena de custodia</h2>
+            <h2>Traslados y entregas verificadas</h2>
           </div>
           {tracking.dispatches.map(dispatch => <div key={dispatch.code} className="pub-dispatch-card">
             <div className="pub-code-row">
@@ -418,5 +428,6 @@ export default function PublicTracking({ code, search }: { code?: string; search
         <span>Por seguridad de las familias y centros de acopio, esta consulta pública usa códigos verificables no secuenciales y no expone datos personales ni direcciones de almacenes privados.</span>
       </aside>
     </main>
+    <PublicBottomNav active="track" />
   </div>;
 }

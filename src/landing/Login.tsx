@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, Search, UserPlus } from 'lucide-react';
 import Wordmark from './Wordmark';
 import { api, post } from '../api';
 import { showPracticeLabel } from '../EnvironmentNotice';
@@ -82,11 +82,12 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
   }
 
   const returnTo = guidance?.accessType === 'COM' ? '/' : guidance ? '/?opcion=ayudar' : '/';
+  const isCommunity = guidance?.accessType === 'COM';
   const primaryAccounts = mainEmails.flatMap(address => accounts.filter(account => account.email === address));
-  return <main id="main" className="login-page guided-login" tabIndex={-1}>
+  return <main id="main" className={`login-page guided-login${isCommunity ? ' is-community' : ''}`} tabIndex={-1}>
     <div className="login-form-section"><div className="login-box">
       <div className="guided-login-header">
-        <Wordmark/>
+        <Link to="/" className="guided-login-brand" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <Link to={returnTo} className="login-home"><ArrowLeft size={17} aria-hidden="true"/>{guidance ? 'Volver' : 'Inicio'}</Link>
       </div>
       <h1>{guidance ? guidance.title : 'Iniciar sesión'}</h1>
@@ -105,6 +106,18 @@ export default function Login({ onLogin, search }: { onLogin: () => Promise<void
         <button className="btn primary login-submit" disabled={busy || !access}>{busy ? 'Verificando cuenta…' : 'Iniciar sesión'}</button>
       </form>}
       {access?.setupPending && <div className="access-links"><Link to="/configuracion">Activar superadmin inicial</Link></div>}
+      <div className="guided-login-exits" aria-label="Otras opciones sin cuenta">
+        {access?.registrationEnabled && <Link className="guided-login-exit" to="/registro">
+          <UserPlus size={16} aria-hidden="true"/>
+          <span><strong>¿Aún no tienes cuenta?</strong><small>Solicitar acceso para tu comunidad, ONG o brigada</small></span>
+          <ArrowRight size={15} aria-hidden="true"/>
+        </Link>}
+        <Link className="guided-login-exit" to="/rastrear">
+          <Search size={16} aria-hidden="true"/>
+          <span><strong>Solo quiero ver cómo va una entrega</strong><small>Rastrear envío sin iniciar sesión</small></span>
+          <ArrowRight size={15} aria-hidden="true"/>
+        </Link>
+      </div>
       <PrivacyNotice/>
       {accounts.length > 0 && <div className="demo-accounts">
         <div className="demo-account-title"><strong>Cuentas de demostración</strong><small>Contraseña común <code>Demo2026!</code></small></div>

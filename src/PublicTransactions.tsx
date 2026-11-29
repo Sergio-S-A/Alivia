@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Activity, ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, PackageOpen, Search, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, HelpCircle, PackageOpen, Search, ShieldCheck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
 import { Link, navigate } from './ui';
 import './public-transparency.css';
@@ -146,6 +147,7 @@ export default function PublicTransactions({ search }: { search: string }) {
     <div className="pub-header-bar">
       <header className="pub-topbar">
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
+        <span className="pub-mobile-badge"><ShieldCheck size={13} aria-hidden="true"/>Registro abierto</span>
         <nav className="pub-nav" aria-label="Navegación pública">
           <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
           <Link className="pub-nav-link" to="/rastrear"><Search size={14} aria-hidden="true"/>Rastrear</Link>
@@ -158,7 +160,15 @@ export default function PublicTransactions({ search }: { search: string }) {
       <section className="pub-hero">
         <span className="pub-hero-eyebrow"><ShieldCheck size={14} aria-hidden="true"/>Transparencia abierta</span>
         <h1>Registro público de transacciones</h1>
-        <p>Historial auditable en vivo de ingresos, solicitudes, aportes, traslados, entregas confirmadas e incidencias.</p>
+        <p>Cada ingreso, pedido comunitario, aporte de ONG, traslado y entrega confirmada en un solo lugar, sin cuenta.</p>
+        <details className="pub-guide">
+          <summary><HelpCircle size={15} aria-hidden="true"/>¿Cómo leer este registro abierto?</summary>
+          <ul>
+            <li><strong>Filtra por tipo:</strong> revisa solo entregas confirmadas, traslados, pedidos o incidencias.</li>
+            <li><strong>Sigue un caso:</strong> pulsa «Rastrear ALV-…» en cualquier fila para ver sus 5 pasos de avance.</li>
+            <li><strong>Descarga CSV:</strong> exporta la lista filtrada para auditoría ciudadana o reportes en Excel.</li>
+          </ul>
+        </details>
       </section>
 
       {summary && <section className="pub-kpis" aria-label="Indicadores operativos en vivo">
@@ -168,7 +178,7 @@ export default function PublicTransactions({ search }: { search: string }) {
           <small>{summary.totals.requestsOpen.toLocaleString('es-PE')} en curso</small>
         </div>
         <div className="pub-kpi tone-teal">
-          <div className="pub-kpi-top"><span>Unidades aportadas</span><HandHeart size={15} aria-hidden="true"/></div>
+          <div className="pub-kpi-top"><span>Ayuda comprometida</span><HandHeart size={15} aria-hidden="true"/></div>
           <strong>{summary.totals.unitsCommitted.toLocaleString('es-PE')}</strong>
           <div className="pub-mini-bar"><span style={{ width: `${coveragePct}%` }}/></div>
           <small>{coveragePct}% de {summary.totals.unitsRequested.toLocaleString('es-PE')} solicitadas</small>
@@ -267,5 +277,6 @@ export default function PublicTransactions({ search }: { search: string }) {
         <span>Registro público protegido: usa códigos verificables no secuenciales y omite datos personales y ubicaciones de almacenes privados.</span>
       </aside>
     </main>
+    <PublicBottomNav active="transactions" />
   </div>;
 }

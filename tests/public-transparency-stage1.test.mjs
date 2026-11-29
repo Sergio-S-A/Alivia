@@ -5,10 +5,11 @@ import { createServer } from 'node:net';
 import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { preparePublicDemo } from '../server/public-demo.mjs';
 import { products } from '../server/config.mjs';
 import { csvCell, publicTrackingCode } from '../server/public-ledger.mjs';
+import { publicTrackingCode as sharedTrackingCode } from '../shared/public-code.mjs';
 
 async function unusedPort() {
   const socket = createServer();
@@ -239,4 +240,22 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(csvText.includes('Almacén Central Castilla'), false);
   assert.equal(csvText.includes('jose.ramos'), false);
   assert.equal(csvText.includes('972410285'), false);
+});
+
+
+test('shared/public-code.mjs coincide bit a bit con Node crypto SHA-256 para navegador y servidor', () => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const expected = (kind, id) => {
+    const digest = createHash('sha256').update(`alivia-public-${kind}-v1:${id}`).digest();
+    let suffix = '';
+    for (let i = 0; i < 6; i++) suffix += alphabet[digest[i] & 31];
+    return `${kind === 'dispatch' ? 'ENV' : 'ALV'}-${suffix}`;
+  };
+  for (const kind of ['request', 'dispatch']) {
+    for (const id of ['req-1', 'd4f8a0c1-983b-4f7c-b411-901234567890', 'piura-catacaos-áéíóú-ñ-2026', 'a'.repeat(140)]) {
+      const nodeCode = expected(kind, id);
+      assert.equal(sharedTrackingCode(kind, id), nodeCode);
+      assert.equal(publicTrackingCode(kind, id), nodeCode);
+    }
+  }
 });

@@ -1,16 +1,8 @@
-import { createHash } from 'node:crypto';
 import { balance, sum } from './domain-core.mjs';
+import { publicTrackingCode } from '../shared/public-code.mjs';
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export { publicTrackingCode };
 const indexedCache = new WeakMap();
-
-export function publicTrackingCode(kind, entityId) {
-  const prefix = kind === 'dispatch' ? 'ENV' : 'ALV';
-  const digest = createHash('sha256').update(`alivia-public-${kind}-v1:${String(entityId)}`).digest();
-  let chars = '';
-  for (let i = 0; i < 6; i++) chars += CODE_ALPHABET[digest[i] & 31];
-  return `${prefix}-${chars}`;
-}
 
 export const ALLOWED_CATEGORIES = new Set(['all', 'ingresos', 'solicitudes', 'aportes', 'traslados', 'entregas', 'incidencias']);
 export const ALLOWED_CASE_STAGES = new Set(['all', 'open', 'transit', 'delivered']);
@@ -152,7 +144,7 @@ function caseProgress(snapshot, request, maps) {
     stageBucket = 'transit';
   } else if (hasArrival) {
     stage = 4;
-    stageLabel = 'Llegó · esperando confirmación';
+    stageLabel = 'Llegó · por confirmar';
     state = 'LLEGADA_REGISTRADA';
     stageBucket = 'transit';
   } else if (hasInTransit) {
@@ -162,12 +154,12 @@ function caseProgress(snapshot, request, maps) {
     stageBucket = 'transit';
   } else if (hasPrepared) {
     stage = 3;
-    stageLabel = dispatches.length ? 'Asignada a brigada · lista para retiro' : 'Preparada para recojo';
+    stageLabel = dispatches.length ? 'Lista para recoger · brigada asignada' : 'Lista para recoger';
     state = 'PREPARADA';
     stageBucket = 'transit';
   } else if (hasCommitment) {
     stage = 2;
-    stageLabel = 'Aporte comprometido por ONG';
+    stageLabel = 'Ayuda comprometida por ONG';
     state = 'EN_ATENCION';
     stageBucket = 'open';
   }
@@ -529,22 +521,22 @@ export function buildPublicTracking(snapshot, rawCode) {
     {
       step: 2,
       key: 'committed',
-      title: 'Aporte comprometido',
+      title: 'Ayuda comprometida',
       status: info.hasCommitment ? 'done' : 'current',
       at: firstCommittedAt,
       detail: info.hasCommitment
         ? `${ngosInvolved.join(', ') || 'Organización aliada'} reservó ${info.unitsCommitted} de ${info.unitsRequested} unidades.`
-        : 'Abierta para que una organización comprometa stock real.',
+        : 'Abierta para que una organización comprometa ayuda disponible.',
     },
     {
       step: 3,
       key: 'prepared',
-      title: 'Preparado para recojo',
+      title: 'Lista para recoger',
       status: info.hasPrepared ? 'done' : info.hasCommitment ? 'current' : 'pending',
       at: firstPreparedAt,
       detail: info.hasPrepared
-        ? `Carga preparada por ${ngosInvolved.join(', ') || 'organización aliada'}${brigadesInvolved.length ? ` · asignada a ${brigadesInvolved.join(', ')}` : ''}.`
-        : 'Pendiente de empaque y confirmación de disponibilidad.',
+        ? `Preparada por ${ngosInvolved.join(', ') || 'organización aliada'}${brigadesInvolved.length ? ` · ${/^brigada\b/i.test(brigadesInvolved[0]) ? brigadesInvolved.join(', ') : `brigada ${brigadesInvolved.join(', ')}`}` : ''}.`
+        : 'Pendiente de empaque y confirmación de salida.',
     },
     {
       step: 4,
