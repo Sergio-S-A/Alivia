@@ -32,10 +32,10 @@ export function App({ search }: { search: string }) {
         </div>
         <nav className="help-entry-trust" aria-label="Transparencia y seguimiento público">
           <Link className="help-entry-trust-link" to="/rastrear">
-            <Search size={18} aria-hidden="true"/><span><strong>Rastrear ayuda</strong><small>Ver recorrido por código</small></span>
+            <Search size={18} aria-hidden="true"/><span><strong>Rastrear ayuda</strong><small>Seguir un envío</small></span>
           </Link>
           <Link className="help-entry-trust-link" to="/transacciones">
-            <ClipboardList size={18} aria-hidden="true"/><span><strong>Transacciones</strong><small>Registro público</small></span>
+            <ClipboardList size={18} aria-hidden="true"/><span><strong>Transacciones</strong><small>Registro abierto</small></span>
           </Link>
         </nav>
         <details className="help-entry-about">

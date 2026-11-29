@@ -10,7 +10,7 @@ import { allowsRequestOrigin } from './request-origin.mjs';
 import { AttemptLimits } from './attempt-limits.mjs';
 import { clientIp } from './client-ip.mjs';
 import { openSessionStore } from './session-store.mjs';
-import { buildPublicSummary, buildPublicTracking, queryPublicTransactions, transactionsToCsv } from './public-ledger.mjs';
+import { ALLOWED_CASE_STAGES, ALLOWED_CATEGORIES, buildPublicSummary, buildPublicTracking, queryPublicCases, queryPublicTransactions, transactionsToCsv } from './public-ledger.mjs';
 import { publicDemoUsernames } from './public-demo.mjs';
 import { checkEmergencyContext } from './emergency-operations.mjs';
 import { requestInEmergencyContext } from './emergency-context.mjs';
@@ -298,29 +298,57 @@ const server = createServer(async (req, res) => {
                 const entry = publicResponses.get(`summary:${revision}`, () => buildPublicSummary(store.publicLedgerSnapshot()));
                 return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
             }
+            if (url.pathname === '/api/public/cases' && (req.method === 'GET' || req.method === 'HEAD')) {
+                const revision = store.revision();
+                const rawStage = url.searchParams.get('stage') || 'all';
+                const stage = ALLOWED_CASE_STAGES.has(rawStage) ? rawStage : 'all';
+                const emergencyId = (url.searchParams.get('emergencyId') || '').slice(0, 64);
+                const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+                const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+                const pageSize = Math.min(48, Math.max(1, Number.parseInt(url.searchParams.get('pageSize') || '12', 10) || 12));
+                const cacheKey = `cases:${revision}:${stage}:${emergencyId}:${q.toLowerCase()}:${page}:${pageSize}`;
+                const entry = publicResponses.get(cacheKey, () => queryPublicCases(store.publicLedgerSnapshot(), { stage, emergencyId, q, page, pageSize }));
+                return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
+            }
             const trackMatch = url.pathname.match(/^\/api\/public\/track\/([^/]+)$/);
             if (trackMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+                const missKey = `public-track-miss:${clientIp(req)}`;
+                enforceAttemptLimit(res, missKey, Date.now(), 30, 'Demasiadas consultas de códigos inválidos. Vuelve a intentar en unos minutos.');
                 let code;
-                try { code = decodeURIComponent(trackMatch[1]).trim().toUpperCase(); } catch { throw new DomainError('Código de seguimiento inválido.', 400); }
-                if (!code || code.length > 40) throw new DomainError('Código de seguimiento inválido.', 400);
+                try { code = decodeURIComponent(trackMatch[1]).trim().toUpperCase(); } catch {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('Código de seguimiento inválido.', 400);
+                }
+                if (!code || code.length > 40) {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('Código de seguimiento inválido.', 400);
+                }
                 const revision = store.revision();
                 const snapshot = store.publicLedgerSnapshot();
                 const tracking = buildPublicTracking(snapshot, code);
-                if (!tracking) throw new DomainError('No encontramos una solicitud o entrega con ese código.', 404);
+                if (!tracking) {
+                    attempts.record(missKey, Date.now(), accountWindow);
+                    throw new DomainError('No encontramos una solicitud o entrega con ese código verificable.', 404);
+                }
                 const entry = publicResponses.get(`track:${revision}:${tracking.code}:${tracking.focusedDispatchCode ?? ''}`, () => tracking);
                 return sendCachedJson(req, res, entry, { publicCache: true, maxAge: 15, swr: 60 });
             }
             if (url.pathname === '/api/public/transactions' && (req.method === 'GET' || req.method === 'HEAD')) {
                 const revision = store.revision();
-                const category = url.searchParams.get('category') || 'all';
-                const emergencyId = url.searchParams.get('emergencyId') || '';
-                const q = (url.searchParams.get('q') || '').slice(0, 80);
-                const page = url.searchParams.get('page') || '1';
-                const pageSize = url.searchParams.get('pageSize') || '25';
+                const rawCategory = url.searchParams.get('category') || 'all';
+                const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : 'all';
+                const emergencyId = (url.searchParams.get('emergencyId') || '').slice(0, 64);
+                const q = (url.searchParams.get('q') || '').trim().slice(0, 60);
+                const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
+                const pageSize = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('pageSize') || '20', 10) || 20));
                 const format = url.searchParams.get('format') || 'json';
                 if (format === 'csv') {
-                    const result = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page: 1, pageSize: 100 });
-                    const csv = Buffer.from(transactionsToCsv(result.csvRows), 'utf8');
+                    publicRateLimit(req, res, 'public-csv', 20);
+                    const csvEntry = publicResponses.get(`csv:${revision}:${category}:${emergencyId}:${q.toLowerCase()}`, () => {
+                        const result = queryPublicTransactions(store.publicLedgerSnapshot(), { category, emergencyId, q, page: 1, pageSize: 100 });
+                        return { csv: transactionsToCsv(result.csvRows) };
+                    });
+                    const csv = Buffer.from(JSON.parse(csvEntry.json).csv, 'utf8');
                     res.writeHead(200, {
                         'Content-Type': 'text/csv; charset=utf-8',
                         'Content-Length': csv.length,

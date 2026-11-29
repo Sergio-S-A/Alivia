@@ -90,13 +90,16 @@ try {
   const rows = [];
 
   // 1. 1,200 lecturas públicas concurrentes (concurrencia 100)
+  const initialSummary = await (await fetch(`${base}/api/public/summary`)).json();
+  const samplePublicCode = initialSummary.recentCases[0].code;
   const publicEndpoints = [
     { path: '/api/health', method: 'GET' },
     { path: '/api/health', method: 'HEAD' },
     { path: '/api/public-status', method: 'GET' },
     { path: '/api/public/summary', method: 'GET' },
+    { path: '/api/public/cases?page=1&pageSize=12', method: 'GET' },
     { path: '/api/public/transactions?page=1&pageSize=20', method: 'GET' },
-    { path: '/api/public/track/SOL-001', method: 'GET' },
+    { path: `/api/public/track/${encodeURIComponent(samplePublicCode)}`, method: 'GET' },
     { path: '/api/territory/departments', method: 'GET' },
   ];
   const pub = await runPool(1200, 100, async i => {

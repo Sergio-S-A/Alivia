@@ -355,7 +355,7 @@ class StateStore {
                 emergencies: read('emergencies'),
                 communes: read('communes').map(({ id, name, zone }) => ({ id, name, zone })),
                 ngos: read('ngos').map(({ id, name, short }) => ({ id, name, short })),
-                warehouses: read('warehouses').map(({ id, ngoId, name }) => ({ id, ngoId, name })),
+                warehouses: read('warehouses').map(({ id, ngoId }) => ({ id, ngoId })),
                 brigades: read('brigades').map(({ id, name }) => ({ id, name })),
                 lots: read('lots').map(({ id, ngoId, warehouseId, productId, physical, reserved, condition }) => ({ id, ngoId, warehouseId, productId, physical, reserved, condition })),
                 requests: read('requests').map(({ id, code, communeId, emergencyId, lines, createdAt }) => ({ id, code, communeId, emergencyId, lines, createdAt })),

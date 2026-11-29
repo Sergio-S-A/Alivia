@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, ClipboardList, Download, Search, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, PackageOpen, Search, ShieldCheck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicPagination, { type PaginationInfo } from './PublicPagination';
 import { Link, navigate } from './ui';
 import './public-transparency.css';
 
@@ -26,7 +27,7 @@ interface TransactionRow {
 interface TransactionsResponse {
   items: TransactionRow[];
   filteredTotal: number;
-  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  pagination: PaginationInfo;
   facets: {
     countsByCategory: Record<string, number>;
     emergencies: { id: string; name: string; state: string }[];
@@ -59,7 +60,9 @@ const CATEGORIES: { id: string; label: string }[] = [
 function formatDateTime(value: string) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const day = parsed.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' });
+  const time = parsed.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day} · ${time}`;
 }
 
 export default function PublicTransactions({ search }: { search: string }) {
@@ -68,6 +71,7 @@ export default function PublicTransactions({ search }: { search: string }) {
   const emergencyId = params.get('emergencyId') || '';
   const q = params.get('q') || '';
   const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
+  const pageSize = Math.min(100, Math.max(20, Number.parseInt(params.get('pageSize') || '20', 10) || 20));
 
   const [queryInput, setQueryInput] = useState(q);
   const [summary, setSummary] = useState<PublicSummary | null>(null);
@@ -95,7 +99,7 @@ export default function PublicTransactions({ search }: { search: string }) {
     if (emergencyId) qs.set('emergencyId', emergencyId);
     if (q) qs.set('q', q);
     qs.set('page', String(page));
-    qs.set('pageSize', '20');
+    qs.set('pageSize', String(pageSize));
     fetch(`/api/public/transactions?${qs}`, { signal: controller.signal })
       .then(async res => {
         if (!res.ok) throw new Error('No se pudo cargar el registro de transacciones.');
@@ -107,18 +111,20 @@ export default function PublicTransactions({ search }: { search: string }) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, emergencyId, q, page]);
+  }, [category, emergencyId, q, page, pageSize]);
 
-  function updateQuery(next: { category?: string; emergencyId?: string; q?: string; page?: number }) {
+  function updateQuery(next: { category?: string; emergencyId?: string; q?: string; page?: number; pageSize?: number }) {
     const qs = new URLSearchParams();
     const nextCat = next.category ?? category;
     const nextEm = next.emergencyId ?? emergencyId;
     const nextQ = next.q ?? q;
     const nextPage = next.page ?? 1;
+    const nextSize = next.pageSize ?? pageSize;
     if (nextCat && nextCat !== 'all') qs.set('category', nextCat);
     if (nextEm) qs.set('emergencyId', nextEm);
     if (nextQ.trim()) qs.set('q', nextQ.trim());
     if (nextPage > 1) qs.set('page', String(nextPage));
+    if (nextSize !== 20) qs.set('pageSize', String(nextSize));
     navigate(`/transacciones${qs.toString() ? `?${qs}` : ''}`);
   }
 
@@ -132,138 +138,134 @@ export default function PublicTransactions({ search }: { search: string }) {
   if (emergencyId) csvQs.set('emergencyId', emergencyId);
   if (q) csvQs.set('q', q);
 
+  const coveragePct = summary && summary.totals.unitsRequested > 0
+    ? Math.min(100, Math.round((summary.totals.unitsCommitted / summary.totals.unitsRequested) * 100))
+    : 0;
+
   return <div className="pub-page">
-    <div className="pub-shell">
+    <div className="pub-header-bar">
       <header className="pub-topbar">
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <nav className="pub-nav" aria-label="Navegación pública">
-          <Link className="pub-nav-link" to="/"><ArrowLeft size={16} aria-hidden="true"/>Inicio</Link>
-          <Link className="pub-nav-link" to="/rastrear"><Search size={15} aria-hidden="true"/>Rastrear</Link>
-          <Link className="pub-nav-link is-active" to="/transacciones" aria-current="page"><ClipboardList size={15} aria-hidden="true"/>Transacciones</Link>
+          <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
+          <Link className="pub-nav-link" to="/rastrear"><Search size={14} aria-hidden="true"/>Rastrear</Link>
+          <Link className="pub-nav-link is-active" to="/transacciones" aria-current="page"><ClipboardList size={14} aria-hidden="true"/>Transacciones</Link>
         </nav>
       </header>
-
-      <main id="main" tabIndex={-1} className="pub-shell">
-        <section className="pub-hero">
-          <h1>Registro público de transacciones</h1>
-          <p>Historial abierto y auditable de ingresos, solicitudes, aportes, traslados, entregas confirmadas e incidencias.</p>
-        </section>
-
-        {summary && <section className="pub-kpis" aria-label="Indicadores operativos en vivo">
-          <div className="pub-kpi">
-            <strong>{summary.totals.requestsTotal}</strong>
-            <span>Solicitudes</span>
-            <small>{summary.totals.requestsOpen} en curso</small>
-          </div>
-          <div className="pub-kpi">
-            <strong>{summary.totals.unitsCommitted}</strong>
-            <span>Unidades aportadas</span>
-            <small>de {summary.totals.unitsRequested} solicitadas</small>
-          </div>
-          <div className="pub-kpi">
-            <strong>{summary.totals.deliveriesConfirmed}</strong>
-            <span>Entregas confirmadas</span>
-            <small>{summary.totals.unitsDelivered} unidades conformes</small>
-          </div>
-          <div className="pub-kpi">
-            <strong>{summary.totals.transactionsTotal}</strong>
-            <span>Movimientos auditados</span>
-            <small>{summary.totals.communitiesReached} comunidades</small>
-          </div>
-        </section>}
-
-        <section className="pub-section" aria-label="Filtros y listado de transacciones">
-          <div className="tx-controls">
-            <div className="tx-filter-pills" role="group" aria-label="Filtrar por tipo de movimiento">
-              {CATEGORIES.map(cat => <button
-                key={cat.id}
-                type="button"
-                className={`tx-pill${category === cat.id ? ' is-active' : ''}`}
-                onClick={() => updateQuery({ category: cat.id, page: 1 })}
-              >
-                {cat.label}
-                {data?.facets.countsByCategory[cat.id] !== undefined && <span>({data.facets.countsByCategory[cat.id]})</span>}
-              </button>)}
-            </div>
-
-            <form className="tx-search-row" onSubmit={onSearch}>
-              <input
-                type="search"
-                value={queryInput}
-                onChange={event => setQueryInput(event.target.value)}
-                placeholder="Buscar código (SOL-001), comunidad, ONG o insumo…"
-                aria-label="Buscar en transacciones"
-              />
-              {data && data.facets.emergencies.length > 0 && <select
-                aria-label="Filtrar por emergencia"
-                value={emergencyId}
-                onChange={event => updateQuery({ emergencyId: event.target.value, page: 1 })}
-              >
-                <option value="">Todas las emergencias</option>
-                {data.facets.emergencies.map(em => <option key={em.id} value={em.id}>{em.name}</option>)}
-              </select>}
-              <button type="submit" className="pub-mini-btn"><Search size={15} aria-hidden="true"/>Filtrar</button>
-              <a className="pub-mini-btn" href={`/api/public/transactions?${csvQs}`} download="alivia-transacciones.csv">
-                <Download size={15} aria-hidden="true"/>Descargar CSV
-              </a>
-            </form>
-          </div>
-
-          {loading && <p role="status" style={{ margin: 0, color: 'var(--muted)' }}>Cargando movimientos verificados…</p>}
-          {error && <p role="alert" style={{ margin: 0, color: '#9a4a00', fontWeight: 600 }}>{error}</p>}
-
-          {!loading && data && data.items.length === 0 && <p style={{ margin: 0, color: 'var(--muted)' }}>No hay movimientos registrados con los filtros seleccionados.</p>}
-
-          {!loading && data && data.items.length > 0 && <>
-            <ul className="tx-list">
-              {data.items.map(tx => <li key={tx.id} className="tx-row">
-                <div className="tx-row-top">
-                  <div className="tx-row-badges">
-                    <span className={`tx-cat cat-${tx.category}`}>{tx.categoryLabel}</span>
-                    {tx.code && <span className="pub-code-pill">{tx.code}</span>}
-                    {tx.hasDifference && <span className="pub-status-badge is-alert">Con observación</span>}
-                  </div>
-                  <time style={{ fontSize: '0.8rem', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(tx.at)}</time>
-                </div>
-                <div className="tx-row-route">
-                  {tx.actionLabel}
-                  {tx.origin && tx.destination && tx.origin !== tx.destination ? ` · ${tx.origin} → ${tx.destination}` : tx.origin ? ` · ${tx.origin}` : ''}
-                </div>
-                <p className="tx-row-summary">{tx.summary}</p>
-                <div className="tx-row-foot">
-                  <span>{tx.emergencyName ? `Emergencia: ${tx.emergencyName}` : 'Operación verificada'}{tx.units > 0 ? ` · ${tx.units} u.` : ''}</span>
-                  {tx.trackCode && <Link className="tx-track-link" to={`/rastrear/${encodeURIComponent(tx.trackCode)}`}>
-                    Rastrear {tx.trackCode}<ArrowRight size={14} aria-hidden="true"/>
-                  </Link>}
-                </div>
-              </li>)}
-            </ul>
-
-            {data.pagination.totalPages > 1 && <nav className="pub-pagination" aria-label="Paginación de transacciones">
-              <button
-                type="button"
-                className="pub-mini-btn"
-                disabled={data.pagination.page <= 1}
-                onClick={() => updateQuery({ page: data.pagination.page - 1 })}
-              >Anterior</button>
-              <span style={{ fontSize: '0.86rem', color: 'var(--muted)' }}>
-                Página {data.pagination.page} de {data.pagination.totalPages} ({data.pagination.total} movimientos)
-              </span>
-              <button
-                type="button"
-                className="pub-mini-btn"
-                disabled={data.pagination.page >= data.pagination.totalPages}
-                onClick={() => updateQuery({ page: data.pagination.page + 1 })}
-              >Siguiente</button>
-            </nav>}
-          </>}
-        </section>
-
-        <aside className="pub-privacy-note" aria-label="Aviso de privacidad pública">
-          <ShieldCheck size={18} aria-hidden="true" style={{ flex: '0 0 auto', color: 'var(--primary-dark)' }}/>
-          <span>Registro público sin datos personales (sin nombres de vecinos, teléfonos ni correos). Solo se muestran entidades, insumos, cantidades, fechas y estados auditados.</span>
-        </aside>
-      </main>
     </div>
+
+    <main id="main" tabIndex={-1} className="pub-shell">
+      <section className="pub-hero">
+        <span className="pub-hero-eyebrow"><ShieldCheck size={14} aria-hidden="true"/>Transparencia abierta</span>
+        <h1>Registro público de transacciones</h1>
+        <p>Historial auditable en vivo de ingresos, solicitudes, aportes, traslados, entregas confirmadas e incidencias.</p>
+      </section>
+
+      {summary && <section className="pub-kpis" aria-label="Indicadores operativos en vivo">
+        <div className="pub-kpi tone-slate">
+          <div className="pub-kpi-top"><span>Solicitudes</span><PackageOpen size={15} aria-hidden="true"/></div>
+          <strong>{summary.totals.requestsTotal.toLocaleString('es-PE')}</strong>
+          <small>{summary.totals.requestsOpen.toLocaleString('es-PE')} en curso</small>
+        </div>
+        <div className="pub-kpi tone-teal">
+          <div className="pub-kpi-top"><span>Unidades aportadas</span><HandHeart size={15} aria-hidden="true"/></div>
+          <strong>{summary.totals.unitsCommitted.toLocaleString('es-PE')}</strong>
+          <div className="pub-mini-bar"><span style={{ width: `${coveragePct}%` }}/></div>
+          <small>{coveragePct}% de {summary.totals.unitsRequested.toLocaleString('es-PE')} solicitadas</small>
+        </div>
+        <div className="pub-kpi tone-green">
+          <div className="pub-kpi-top"><span>Entregas confirmadas</span><CheckCircle2 size={15} aria-hidden="true"/></div>
+          <strong>{summary.totals.deliveriesConfirmed.toLocaleString('es-PE')}</strong>
+          <small>{summary.totals.unitsDelivered.toLocaleString('es-PE')} u. conformes</small>
+        </div>
+        <div className="pub-kpi tone-blue">
+          <div className="pub-kpi-top"><span>Movimientos</span><Activity size={15} aria-hidden="true"/></div>
+          <strong>{summary.totals.transactionsTotal.toLocaleString('es-PE')}</strong>
+          <small>{summary.totals.communitiesReached} comunidades</small>
+        </div>
+      </section>}
+
+      <section className="pub-section" aria-label="Filtros y listado de transacciones">
+        <div className="tx-controls">
+          <div className="tx-filter-pills" role="group" aria-label="Filtrar por tipo de movimiento">
+            {CATEGORIES.map(cat => <button
+              key={cat.id}
+              type="button"
+              className={`tx-pill${category === cat.id ? ' is-active' : ''}`}
+              onClick={() => updateQuery({ category: cat.id, page: 1 })}
+            >
+              {cat.label}
+              {data?.facets.countsByCategory[cat.id] !== undefined && <span>({data.facets.countsByCategory[cat.id].toLocaleString('es-PE')})</span>}
+            </button>)}
+          </div>
+
+          <form className="tx-search-row" onSubmit={onSearch}>
+            <input
+              type="search"
+              value={queryInput}
+              onChange={event => setQueryInput(event.target.value)}
+              placeholder="Buscar código ALV-…, comunidad, ONG o insumo…"
+              aria-label="Buscar en transacciones"
+            />
+            {data && data.facets.emergencies.length > 0 && <select
+              aria-label="Filtrar por emergencia"
+              value={emergencyId}
+              onChange={event => updateQuery({ emergencyId: event.target.value, page: 1 })}
+            >
+              <option value="">Todas las emergencias</option>
+              {data.facets.emergencies.map(em => <option key={em.id} value={em.id}>{em.name}</option>)}
+            </select>}
+            <button type="submit" className="pub-mini-btn is-primary"><Search size={14} aria-hidden="true"/>Filtrar</button>
+            <a className="pub-mini-btn" href={`/api/public/transactions?${csvQs}`} download="alivia-transacciones.csv">
+              <Download size={14} aria-hidden="true"/>CSV
+            </a>
+          </form>
+        </div>
+
+        {loading && <p role="status" style={{ margin: 0, color: 'var(--muted)' }}>Cargando movimientos verificados…</p>}
+        {error && <p role="alert" style={{ margin: 0, color: '#9a4a00', fontWeight: 600 }}>{error}</p>}
+
+        {!loading && data && data.items.length === 0 && <p style={{ margin: 0, color: 'var(--muted)' }}>No hay movimientos registrados con los filtros seleccionados.</p>}
+
+        {!loading && data && data.items.length > 0 && <>
+          <ul className="tx-list">
+            {data.items.map(tx => <li key={tx.id} className={`tx-row cat-${tx.category}`}>
+              <div className="tx-row-top">
+                <div className="tx-row-badges">
+                  <span className={`tx-cat cat-${tx.category}`}>{tx.categoryLabel}</span>
+                  {tx.code && <span className="pub-code-pill">{tx.code}</span>}
+                  {tx.hasDifference && <span className="pub-status-badge is-alert">Con observación</span>}
+                </div>
+                <time style={{ fontSize: '0.78rem', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{formatDateTime(tx.at)}</time>
+              </div>
+              <div className="tx-row-route">
+                {tx.actionLabel}
+                {tx.origin && tx.destination && tx.origin !== tx.destination ? ` · ${tx.origin} → ${tx.destination}` : tx.origin ? ` · ${tx.origin}` : ''}
+              </div>
+              <p className="tx-row-summary">{tx.summary}</p>
+              <div className="tx-row-foot">
+                <span>{tx.emergencyName ? tx.emergencyName : 'Operación verificada'}{tx.units > 0 ? ` · ${tx.units.toLocaleString('es-PE')} u.` : ''}</span>
+                {tx.trackCode && <Link className="tx-track-link" to={`/rastrear/${encodeURIComponent(tx.trackCode)}`}>
+                  Rastrear {tx.trackCode}<ArrowRight size={13} aria-hidden="true"/>
+                </Link>}
+              </div>
+            </li>)}
+          </ul>
+
+          <PublicPagination
+            pagination={data.pagination}
+            itemLabel="movimientos"
+            pageSizes={[20, 50, 100]}
+            onPage={nextPage => updateQuery({ page: nextPage })}
+            onPageSize={nextSize => updateQuery({ pageSize: nextSize, page: 1 })}
+          />
+        </>}
+      </section>
+
+      <aside className="pub-privacy-note" aria-label="Aviso de privacidad y seguridad pública">
+        <ShieldCheck size={18} aria-hidden="true" style={{ flex: '0 0 auto', color: 'var(--primary-dark)' }}/>
+        <span>Registro público protegido: usa códigos verificables no secuenciales y omite datos personales y ubicaciones de almacenes privados.</span>
+      </aside>
+    </main>
   </div>;
 }

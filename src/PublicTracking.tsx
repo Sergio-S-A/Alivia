@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, ClipboardList, Copy, FileCheck2, Search, Share2, ShieldCheck, Truck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicPagination, { type PaginationInfo } from './PublicPagination';
 import { Link, navigate } from './ui';
 import './public-transparency.css';
 
@@ -12,6 +13,7 @@ interface SummaryCase {
   emergencyName: string | null;
   stage: number;
   stageLabel: string;
+  progressPercent: number;
   state: string;
   updatedAt: string | null;
   itemsSummary: string;
@@ -20,18 +22,13 @@ interface SummaryCase {
   unitsDelivered: number;
 }
 
-interface PublicSummary {
-  updatedAt: string;
-  totals: {
-    requestsTotal: number;
-    requestsOpen: number;
-    deliveriesConfirmed: number;
-    unitsRequested: number;
-    unitsCommitted: number;
-    unitsDelivered: number;
-    transactionsTotal: number;
+interface CasesResponse {
+  items: SummaryCase[];
+  pagination: PaginationInfo;
+  facets: {
+    countsByStage: Record<string, number>;
+    emergencies: { id: string; name: string; state: string }[];
   };
-  recentCases: SummaryCase[];
 }
 
 interface TrackStep {
@@ -60,7 +57,6 @@ interface TrackDispatch {
   state: string;
   stateLabel: string;
   ngoName: string;
-  warehouseName: string;
   brigadeName: string;
   acceptedAt: string | null;
   withdrawnAt: string | null;
@@ -81,6 +77,7 @@ interface TrackData {
   emergencyName: string | null;
   stage: number;
   stageLabel: string;
+  progressPercent: number;
   state: string;
   createdAt: string | null;
   updatedAt: string | null;
@@ -93,11 +90,20 @@ interface TrackData {
   dispatches: TrackDispatch[];
 }
 
+const CASE_STAGES: { id: string; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'open', label: 'Abiertas' },
+  { id: 'transit', label: 'En traslado' },
+  { id: 'delivered', label: 'Entregadas' },
+];
+
 function formatDateTime(value: string | null) {
   if (!value) return 'Pendiente';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const day = parsed.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' });
+  const time = parsed.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day} · ${time}`;
 }
 
 function statusClass(state: string) {
@@ -108,9 +114,16 @@ function statusClass(state: string) {
 }
 
 export default function PublicTracking({ code, search }: { code?: string; search: string }) {
-  const queryCode = code || new URLSearchParams(search).get('codigo') || '';
+  const params = new URLSearchParams(search);
+  const queryCode = code || params.get('codigo') || '';
+  const stageFilter = params.get('stage') || 'all';
+  const listQuery = params.get('q') || '';
+  const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
+  const pageSize = Math.min(48, Math.max(12, Number.parseInt(params.get('pageSize') || '12', 10) || 12));
+
   const [input, setInput] = useState(queryCode);
-  const [summary, setSummary] = useState<PublicSummary | null>(null);
+  const [listSearch, setListSearch] = useState(listQuery);
+  const [casesData, setCasesData] = useState<CasesResponse | null>(null);
   const [tracking, setTracking] = useState<TrackData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -121,14 +134,19 @@ export default function PublicTracking({ code, search }: { code?: string; search
     setCopied(false);
   }, [queryCode]);
 
+  useEffect(() => { setListSearch(listQuery); }, [listQuery]);
+
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/public/summary', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : Promise.reject(new Error('No se pudo cargar el resumen público.')))
-      .then((data: PublicSummary) => { if (!controller.signal.aborted) setSummary(data); })
+    const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (stageFilter && stageFilter !== 'all') qs.set('stage', stageFilter);
+    if (listQuery) qs.set('q', listQuery);
+    fetch(`/api/public/cases?${qs}`, { signal: controller.signal })
+      .then(res => res.ok ? res.json() : Promise.reject(new Error('No se pudo cargar el listado público.')))
+      .then((data: CasesResponse) => { if (!controller.signal.aborted) setCasesData(data); })
       .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [stageFilter, listQuery, page, pageSize]);
 
   useEffect(() => {
     if (!queryCode.trim()) {
@@ -143,7 +161,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
     fetch(`/api/public/track/${encodeURIComponent(queryCode.trim().toUpperCase())}`, { signal: controller.signal })
       .then(async res => {
         const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || 'No encontramos una solicitud o entrega con ese código.');
+        if (!res.ok) throw new Error(body.error || 'No encontramos una solicitud o entrega con ese código verificable.');
         return body as TrackData;
       })
       .then(data => {
@@ -168,6 +186,20 @@ export default function PublicTracking({ code, search }: { code?: string; search
     navigate(`/rastrear/${encodeURIComponent(cleaned)}`);
   }
 
+  function updateDirectory(next: { stage?: string; q?: string; page?: number; pageSize?: number }) {
+    const qs = new URLSearchParams();
+    const nextStage = next.stage ?? stageFilter;
+    const nextQ = next.q ?? listQuery;
+    const nextPage = next.page ?? 1;
+    const nextSize = next.pageSize ?? pageSize;
+    if (nextStage && nextStage !== 'all') qs.set('stage', nextStage);
+    if (nextQ.trim()) qs.set('q', nextQ.trim());
+    if (nextPage > 1) qs.set('page', String(nextPage));
+    if (nextSize !== 12) qs.set('pageSize', String(nextSize));
+    const basePath = code ? `/rastrear/${encodeURIComponent(code)}` : '/rastrear';
+    navigate(`${basePath}${qs.toString() ? `?${qs}` : ''}`);
+  }
+
   async function copyLink() {
     if (!tracking) return;
     const shareUrl = `${window.location.origin}/rastrear/${encodeURIComponent(tracking.code)}`;
@@ -184,148 +216,207 @@ export default function PublicTracking({ code, search }: { code?: string; search
   const whatsappHref = tracking
     ? `https://wa.me/?text=${encodeURIComponent(`Seguimiento de ayuda en Alivía (${tracking.code} · ${tracking.communeName}): ${tracking.stageLabel}. Consulta en vivo: ${shareUrl}`)}`
     : '';
+  const featuredTone = tracking
+    ? ['ENTREGADA', 'CONFORME'].includes(tracking.state) ? ' tone-delivered'
+      : ['INTERRUMPIDO', 'CON_OBSERVACIONES'].includes(tracking.state) ? ' tone-alert' : ''
+    : '';
 
   return <div className="pub-page">
-    <div className="pub-shell">
+    <div className="pub-header-bar">
       <header className="pub-topbar">
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <nav className="pub-nav" aria-label="Navegación pública">
-          <Link className="pub-nav-link" to="/"><ArrowLeft size={16} aria-hidden="true"/>Inicio</Link>
-          <Link className="pub-nav-link is-active" to="/rastrear" aria-current="page"><Search size={15} aria-hidden="true"/>Rastrear</Link>
-          <Link className="pub-nav-link" to="/transacciones"><ClipboardList size={15} aria-hidden="true"/>Transacciones</Link>
+          <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
+          <Link className="pub-nav-link is-active" to="/rastrear" aria-current="page"><Search size={14} aria-hidden="true"/>Rastrear</Link>
+          <Link className="pub-nav-link" to="/transacciones"><ClipboardList size={14} aria-hidden="true"/>Transacciones</Link>
         </nav>
       </header>
+    </div>
 
-      <main id="main" tabIndex={-1} className="pub-shell">
-        <section className="pub-hero">
+    <main id="main" tabIndex={-1} className="pub-shell">
+      <section className={`pub-hero${tracking ? ' is-compact' : ''}`}>
+        {!tracking && <>
+          <span className="pub-hero-eyebrow"><ShieldCheck size={14} aria-hidden="true"/>Trazabilidad verificable</span>
           <h1>Rastrear ayuda humanitaria</h1>
-          {!tracking && <p>Consulta en tiempo real en qué etapa del recorrido se encuentra una solicitud o entrega, sin necesidad de cuenta.</p>}
-          <form className="pub-search" onSubmit={onSubmit} role="search" aria-label="Buscar por código de seguimiento">
-            <input
-              type="text"
-              value={input}
-              onChange={event => setInput(event.target.value)}
-              placeholder="Ej. SOL-001 o DESP-001"
-              aria-label="Código de solicitud o traslado"
-              autoCapitalize="characters"
-            />
-            <button type="submit"><Search size={18} aria-hidden="true"/>Buscar</button>
-          </form>
+          <p>Ingresa el código verificable de solicitud o envío para consultar su etapa real en la cadena de custodia, sin cuenta.</p>
+        </>}
+        <form className="pub-search" onSubmit={onSubmit} role="search" aria-label="Buscar por código de seguimiento">
+          <input
+            type="text"
+            value={input}
+            onChange={event => setInput(event.target.value)}
+            placeholder="Ej. ALV-7K9M2P o ENV-4R8W3N"
+            aria-label="Código verificable de solicitud o envío"
+            autoCapitalize="characters"
+          />
+          <button type="submit"><Search size={17} aria-hidden="true"/>Buscar</button>
+        </form>
+      </section>
+
+      {loading && <section className="pub-section" role="status"><p style={{ margin: 0 }}>Consultando estado verificado de <strong>{queryCode.toUpperCase()}</strong>…</p></section>}
+
+      {error && <section className="pub-section is-featured tone-alert" role="alert">
+        <div className="pub-code-row"><AlertTriangle size={18} aria-hidden="true"/><strong>{error}</strong></div>
+        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>Los códigos públicos tienen el formato <code>ALV-XXXXXX</code> o <code>ENV-XXXXXX</code>. También puedes seleccionar una solicitud activa en el directorio de abajo.</p>
+      </section>}
+
+      {tracking && <>
+        <section className={`pub-section is-featured${featuredTone}`} aria-label="Resumen del caso rastreado">
+          <div className="pub-case-header">
+            <div style={{ display: 'grid', gap: '0.35rem' }}>
+              <div className="pub-code-row">
+                <span className="pub-code-pill">{tracking.code}</span>
+                {tracking.focusedDispatchCode && <span className="pub-code-pill"><Truck size={13} aria-hidden="true"/>{tracking.focusedDispatchCode}</span>}
+                <span className={statusClass(tracking.state)}>{tracking.stageLabel}</span>
+              </div>
+              <h1 style={{ margin: 0, fontSize: 'clamp(1.3rem, 4.5vw, 1.65rem)', lineHeight: 1.15 }}>{tracking.communeName}{tracking.zone ? ` · ${tracking.zone}` : ''}</h1>
+              {tracking.emergencyName && <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>{tracking.emergencyName} · Actualizado {formatDateTime(tracking.updatedAt)}</p>}
+            </div>
+            <div className="pub-share-actions">
+              <button type="button" className="pub-mini-btn" onClick={() => void copyLink()}>
+                {copied ? <Check size={15} aria-hidden="true"/> : <Copy size={15} aria-hidden="true"/>}
+                {copied ? 'Enlace copiado' : 'Copiar enlace'}
+              </button>
+              <a className="pub-mini-btn is-primary" href={whatsappHref} target="_blank" rel="noopener noreferrer">
+                <Share2 size={15} aria-hidden="true"/>WhatsApp
+              </a>
+            </div>
+          </div>
+
+          <div className="track-progress-band">
+            <div className="track-progress-meta">
+              <strong>Avance del recorrido · Etapa {tracking.stage} de 5</strong>
+              <span>{tracking.progressPercent}%</span>
+            </div>
+            <div className="track-progress-bar" role="progressbar" aria-valuenow={tracking.progressPercent} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                className={`track-progress-fill${['ENTREGADA', 'CONFORME'].includes(tracking.state) ? ' is-delivered' : ['INTERRUMPIDO', 'CON_OBSERVACIONES'].includes(tracking.state) ? ' is-alert' : ''}`}
+                style={{ width: `${tracking.progressPercent}%` }}
+              />
+            </div>
+          </div>
+
+          <ol className="track-steps" aria-label="Recorrido de la ayuda en 5 etapas">
+            {tracking.steps.map(step => <li key={step.key} className={`track-step is-${step.status}`}>
+              <span className="track-step-dot" aria-hidden="true">
+                {step.status === 'done' ? <Check size={15}/> : step.status === 'alert' ? <AlertTriangle size={14}/> : step.step}
+              </span>
+              <div className="track-step-body">
+                <div className="track-step-title">
+                  <strong>{step.title}</strong>
+                  <time>{formatDateTime(step.at)}</time>
+                </div>
+                <p>{step.detail}</p>
+              </div>
+            </li>)}
+          </ol>
         </section>
 
-        {loading && <section className="pub-section" role="status"><p>Consultando estado verificado de <strong>{queryCode.toUpperCase()}</strong>…</p></section>}
-
-        {error && <section className="pub-section" role="alert">
-          <div className="pub-code-row"><AlertTriangle size={18} aria-hidden="true"/><strong>{error}</strong></div>
-          <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>Verifica el código (por ejemplo <code>SOL-001</code> o <code>DESP-001</code>) o selecciona una solicitud activa más abajo.</p>
-        </section>}
-
-        {tracking && <>
-          <section className="pub-section" aria-label="Resumen del caso rastreado">
-            <div className="pub-case-header">
-              <div style={{ display: 'grid', gap: '0.35rem' }}>
-                <div className="pub-code-row">
-                  <span className="pub-code-pill">{tracking.code}</span>
-                  {tracking.focusedDispatchCode && <span className="pub-code-pill">{tracking.focusedDispatchCode}</span>}
-                  <span className={statusClass(tracking.state)}>{tracking.stageLabel}</span>
-                </div>
-                <h2 style={{ margin: 0, fontSize: '1.35rem' }}>{tracking.communeName}{tracking.zone ? ` · ${tracking.zone}` : ''}</h2>
-                {tracking.emergencyName && <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>Emergencia: {tracking.emergencyName} · Actualizado {formatDateTime(tracking.updatedAt)}</p>}
-              </div>
-              <div className="pub-share-actions">
-                <button type="button" className="pub-mini-btn" onClick={() => void copyLink()}>
-                  {copied ? <Check size={15} aria-hidden="true"/> : <Copy size={15} aria-hidden="true"/>}
-                  {copied ? 'Enlace copiado' : 'Copiar enlace'}
-                </button>
-                <a className="pub-mini-btn" href={whatsappHref} target="_blank" rel="noopener noreferrer">
-                  <Share2 size={15} aria-hidden="true"/>WhatsApp
-                </a>
-              </div>
-            </div>
-
-            <ol className="track-steps" aria-label="Recorrido de la ayuda en 5 etapas">
-              {tracking.steps.map(step => <li key={step.key} className={`track-step is-${step.status}`}>
-                <span className="track-step-dot" aria-hidden="true">
-                  {step.status === 'done' ? <Check size={15}/> : step.status === 'alert' ? <AlertTriangle size={14}/> : step.step}
-                </span>
-                <div className="track-step-body">
-                  <div className="track-step-title">
-                    <strong>{step.title}</strong>
-                    <time>{formatDateTime(step.at)}</time>
-                  </div>
-                  <p>{step.detail}</p>
-                </div>
-              </li>)}
-            </ol>
-          </section>
-
-          <section className="pub-section" aria-label="Balance de productos">
-            <div className="pub-section-head">
-              <h2>Detalle de insumos ({tracking.unitsDelivered} de {tracking.unitsRequested} confirmados)</h2>
-              <Link className="tx-track-link" to={`/transacciones?q=${encodeURIComponent(tracking.code)}`}>
-                Ver transacciones de {tracking.code}<ArrowRight size={15} aria-hidden="true"/>
-              </Link>
-            </div>
-            <div className="track-items">
-              {tracking.items.map(item => <div key={item.productId} className="track-item-card">
+        <section className="pub-section" aria-label="Balance de productos">
+          <div className="pub-section-head">
+            <h2>Detalle de insumos ({tracking.unitsDelivered} de {tracking.unitsRequested} confirmados)</h2>
+            <Link className="tx-track-link" to={`/transacciones?q=${encodeURIComponent(tracking.code)}`}>
+              Ver movimientos<ArrowRight size={15} aria-hidden="true"/>
+            </Link>
+          </div>
+          <div className="track-items">
+            {tracking.items.map(item => {
+              const pct = item.requested > 0 ? Math.min(100, Math.round(((item.confirmed || item.committed) / item.requested) * 100)) : 0;
+              return <div key={item.productId} className="track-item-card">
                 <div className="track-item-head">
                   <strong>{item.name}</strong>
                   <span>{item.unit}</span>
                 </div>
+                <div className="pub-mini-bar"><span style={{ width: `${pct}%` }}/></div>
                 <div className="track-metrics">
                   <div className="track-metric"><b>{item.requested}</b><small>Solicitado</small></div>
                   <div className="track-metric"><b>{item.committed}</b><small>Aportado</small></div>
                   <div className="track-metric"><b>{item.withdrawn}</b><small>Enviado</small></div>
                   <div className="track-metric"><b>{item.confirmed}</b><small>Confirmado</small></div>
                 </div>
-                {item.differences > 0 && <p style={{ margin: 0, fontSize: '0.84rem', color: '#9a4a00', fontWeight: 600 }}>Diferencias registradas en recepción: {item.differences} {item.unit}.</p>}
-              </div>)}
-            </div>
-          </section>
+                {item.differences > 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: '#9a4a00', fontWeight: 600 }}>Diferencias registradas: {item.differences} {item.unit}.</p>}
+              </div>;
+            })}
+          </div>
+        </section>
 
-          {tracking.dispatches.length > 0 && <section className="pub-section" aria-label="Traslados vinculados">
-            <div className="pub-section-head">
-              <h2>Traslados y cadena de custodia</h2>
-            </div>
-            {tracking.dispatches.map(dispatch => <div key={dispatch.code} className="pub-dispatch-card">
-              <div className="pub-code-row">
-                <span className="pub-code-pill"><Truck size={14} aria-hidden="true" style={{ marginRight: '0.3rem' }}/>{dispatch.code}</span>
-                <span className={statusClass(dispatch.state)}>{dispatch.stateLabel}</span>
-                {dispatch.hasEvidence && <span className="pub-status-badge"><FileCheck2 size={13} aria-hidden="true"/>Con evidencia verificada</span>}
-              </div>
-              <p><strong>Origen:</strong> {dispatch.ngoName} ({dispatch.warehouseName}) · <strong>Brigada:</strong> {dispatch.brigadeName}</p>
-              <p><strong>Carga:</strong> {dispatch.lines.map(l => `${l.quantity} ${l.name}`).join(', ')}</p>
-              <p>Retiro: {formatDateTime(dispatch.withdrawnAt)} · Llegada: {formatDateTime(dispatch.arrivedAt)} · Confirmación: {formatDateTime(dispatch.confirmedAt)}</p>
-            </div>)}
-          </section>}
-        </>}
-
-        {summary && summary.recentCases.length > 0 && <section className="pub-section" aria-label="Solicitudes y entregas activas">
+        {tracking.dispatches.length > 0 && <section className="pub-section" aria-label="Traslados vinculados">
           <div className="pub-section-head">
-            <h2>{tracking ? 'Otras solicitudes activas' : 'Solicitudes y entregas activas'}</h2>
-            <Link className="tx-track-link" to="/transacciones">Ver todas las transacciones<ArrowRight size={15} aria-hidden="true"/></Link>
+            <h2>Traslados y cadena de custodia</h2>
           </div>
-          <div className="pub-cases-grid">
-            {summary.recentCases.map(item => <Link key={item.code} className="pub-case-card" to={`/rastrear/${encodeURIComponent(item.code)}`}>
-              <div className="pub-code-row">
-                <span className="pub-code-pill">{item.code}</span>
-                <span className={statusClass(item.state)}>{item.stageLabel}</span>
-              </div>
-              <strong>{item.communeName}{item.zone ? ` · ${item.zone}` : ''}</strong>
-              <p>{item.itemsSummary}</p>
-              <div className="pub-case-meta">
-                <span>Etapa {item.stage} de 5 · {item.unitsCommitted}/{item.unitsRequested} comprometidas</span>
-                <span className="tx-track-link">Seguir <ArrowRight size={13} aria-hidden="true"/></span>
-              </div>
-            </Link>)}
-          </div>
+          {tracking.dispatches.map(dispatch => <div key={dispatch.code} className="pub-dispatch-card">
+            <div className="pub-code-row">
+              <span className="pub-code-pill"><Truck size={13} aria-hidden="true"/>{dispatch.code}</span>
+              <span className={statusClass(dispatch.state)}>{dispatch.stateLabel}</span>
+              {dispatch.hasEvidence && <span className="pub-status-badge"><FileCheck2 size={13} aria-hidden="true"/>Con evidencia</span>}
+            </div>
+            <p><strong>Organización:</strong> {dispatch.ngoName} · <strong>Brigada:</strong> {dispatch.brigadeName}</p>
+            <p><strong>Carga:</strong> {dispatch.lines.map(l => `${l.quantity} ${l.name}`).join(', ')}</p>
+            <p>Retiro: {formatDateTime(dispatch.withdrawnAt)} · Llegada: {formatDateTime(dispatch.arrivedAt)} · Confirmación: {formatDateTime(dispatch.confirmedAt)}</p>
+          </div>)}
         </section>}
+      </>}
 
-        <aside className="pub-privacy-note" aria-label="Aviso de privacidad pública">
-          <ShieldCheck size={18} aria-hidden="true" style={{ flex: '0 0 auto', color: 'var(--primary-dark)' }}/>
-          <span>Por seguridad y privacidad de las familias, esta consulta pública muestra únicamente entidades, códigos, cantidades, fechas y estados verificados de la cadena de custodia.</span>
-        </aside>
-      </main>
-    </div>
+      {casesData && <section className="pub-section" aria-label="Directorio paginado de solicitudes">
+        <div className="pub-section-head">
+          <h2>{tracking ? 'Otras solicitudes verificadas' : 'Solicitudes y entregas activas'}</h2>
+          <Link className="tx-track-link" to="/transacciones">Ver registro completo<ArrowRight size={15} aria-hidden="true"/></Link>
+        </div>
+
+        <div className="tx-controls">
+          <div className="tx-filter-pills" role="group" aria-label="Filtrar solicitudes por estado">
+            {CASE_STAGES.map(st => <button
+              key={st.id}
+              type="button"
+              className={`tx-pill${stageFilter === st.id ? ' is-active' : ''}`}
+              onClick={() => updateDirectory({ stage: st.id, page: 1 })}
+            >
+              {st.label}
+              {casesData.facets.countsByStage[st.id] !== undefined && <span>({casesData.facets.countsByStage[st.id].toLocaleString('es-PE')})</span>}
+            </button>)}
+          </div>
+          <form className="tx-search-row" onSubmit={e => { e.preventDefault(); updateDirectory({ q: listSearch, page: 1 }); }}>
+            <input
+              type="search"
+              value={listSearch}
+              onChange={e => setListSearch(e.target.value)}
+              placeholder="Filtrar por sector, insumo o código ALV-…"
+              aria-label="Filtrar directorio de solicitudes"
+            />
+            <button type="submit" className="pub-mini-btn"><Search size={14} aria-hidden="true"/>Filtrar</button>
+          </form>
+        </div>
+
+        {casesData.items.length === 0 ? <p style={{ margin: 0, color: 'var(--muted)' }}>No hay solicitudes que coincidan con este filtro.</p>
+          : <div className="pub-cases-grid">
+              {casesData.items.map(item => <Link key={item.code} className="pub-case-card" to={`/rastrear/${encodeURIComponent(item.code)}`}>
+                <div className="pub-code-row">
+                  <span className="pub-code-pill">{item.code}</span>
+                  <span className={statusClass(item.state)}>{item.stageLabel}</span>
+                </div>
+                <strong>{item.communeName}{item.zone ? ` · ${item.zone}` : ''}</strong>
+                <p>{item.itemsSummary}</p>
+                <div className="pub-mini-bar"><span style={{ width: `${item.progressPercent}%` }}/></div>
+                <div className="pub-case-meta">
+                  <span>Etapa {item.stage}/5 · {item.unitsCommitted}/{item.unitsRequested} u. aportadas</span>
+                  <span className="tx-track-link">Seguir<ArrowRight size={13} aria-hidden="true"/></span>
+                </div>
+              </Link>)}
+            </div>}
+
+        <PublicPagination
+          pagination={casesData.pagination}
+          itemLabel="solicitudes"
+          pageSizes={[12, 24, 48]}
+          onPage={nextPage => updateDirectory({ page: nextPage })}
+          onPageSize={nextSize => updateDirectory({ pageSize: nextSize, page: 1 })}
+        />
+      </section>}
+
+      <aside className="pub-privacy-note" aria-label="Aviso de privacidad y seguridad pública">
+        <ShieldCheck size={18} aria-hidden="true" style={{ flex: '0 0 auto', color: 'var(--primary-dark)' }}/>
+        <span>Por seguridad de las familias y centros de acopio, esta consulta pública usa códigos verificables no secuenciales y no expone datos personales ni direcciones de almacenes privados.</span>
+      </aside>
+    </main>
   </div>;
 }

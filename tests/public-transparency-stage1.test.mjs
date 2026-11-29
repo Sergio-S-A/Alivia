@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { preparePublicDemo } from '../server/public-demo.mjs';
 import { products } from '../server/config.mjs';
+import { csvCell, publicTrackingCode } from '../server/public-ledger.mjs';
 
 async function unusedPort() {
   const socket = createServer();
@@ -26,6 +27,7 @@ async function startServer(dir, port) {
       NODE_ENV: 'production',
       RETO21_MODE: 'operation',
       RETO21_PUBLIC_DEMO: 'true',
+      TRUST_PROXY: 'true',
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_ORIGIN: base,
@@ -54,16 +56,30 @@ async function startServer(dir, port) {
   };
 }
 
-test('catálogo FEN Piura incluye insumos de emergencia y favicon es ligero (<2 KB)', () => {
+test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Injection y favicon <2 KB', () => {
   const ids = new Set(products.map(p => p.id));
   for (const expected of ['kit-alimentario', 'agua', 'carpa', 'frazada', 'higiene', 'linterna', 'repelente', 'plastico', 'botiquin']) {
     assert.ok(ids.has(expected), `Falta producto ${expected}`);
   }
   const faviconBytes = statSync(resolve('public/favicon.svg')).size;
   assert.ok(faviconBytes > 100 && faviconBytes < 2048, `favicon.svg pesa ${faviconBytes} bytes (debe ser < 2 KB)`);
+
+  const c1 = publicTrackingCode('request', 'uuid-1');
+  const c2 = publicTrackingCode('request', 'uuid-2');
+  const d1 = publicTrackingCode('dispatch', 'uuid-1');
+  assert.match(c1, /^ALV-[A-HJ-NP-Z2-9]{6}$/);
+  assert.match(d1, /^ENV-[A-HJ-NP-Z2-9]{6}$/);
+  assert.notEqual(c1, c2);
+  assert.equal(publicTrackingCode('request', 'uuid-1'), c1);
+
+  assert.equal(csvCell('=HYPERLINK("http://evil")'), `"'=HYPERLINK(""http://evil"")"`);
+  assert.equal(csvCell('+123'), "'+123");
+  assert.equal(csvCell('-cmd'), "'-cmd");
+  assert.equal(csvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(csvCell('Sector El Arenal'), 'Sector El Arenal');
 });
 
-test('HTTP Etapa 1: rastreador público, libro de transacciones, CSV, caché CDN y cero filtración PII', async t => {
+test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privados, anti-enumeración y CSV seguro', async t => {
   const dir = join(mkdtempSync(join(tmpdir(), 'alivia-stage1-public-')), 'data');
   preparePublicDemo(dir);
   const port = await unusedPort();
@@ -86,29 +102,62 @@ test('HTTP Etapa 1: rastreador público, libro de transacciones, CSV, caché CDN
   assert.ok(summary.totals.transactionsTotal >= 10);
   assert.equal(summary.recentCases.length, 3);
 
-  // Verificación estricta de privacidad (cero PII)
-  for (const forbidden of ['jose.ramos', 'pablo.rivas', 'diego.salazar', 'José Ramos', 'Pablo Rivas', '972410285', 'passwordHash']) {
-    assert.equal(summaryText.includes(forbidden), false, `No debe exponer dato sensible "${forbidden}"`);
+  // Verificación estricta de privacidad y seguridad física (cero PII, cero códigos secuenciales, cero nombres de almacenes privados)
+  for (const forbidden of [
+    'jose.ramos', 'pablo.rivas', 'diego.salazar', 'José Ramos', 'Pablo Rivas', '972410285', 'passwordHash',
+    'SOL-001', 'DESP-001', 'Almacén Central Castilla', 'Centro de Acopio Piura Norte',
+  ]) {
+    assert.equal(summaryText.includes(forbidden), false, `No debe exponer "${forbidden}" en API pública`);
   }
 
-  // 2. Rastreador por código de solicitud y por código de despacho (insensible a mayúsculas)
-  const reqCode = summary.recentCases.find(c => c.dispatchCodes.length > 0).code;
-  const dispatchCode = summary.recentCases.find(c => c.dispatchCodes.length > 0).dispatchCodes[0];
+  // 2. Paginación de casos (/api/public/cases)
+  const page1 = await (await fetch(`${server.base}/api/public/cases?page=1&pageSize=2`)).json();
+  const page2 = await (await fetch(`${server.base}/api/public/cases?page=2&pageSize=2`)).json();
+  assert.equal(page1.items.length, 2);
+  assert.equal(page2.items.length, 1);
+  assert.equal(page1.pagination.total, 3);
+  assert.equal(page1.pagination.totalPages, 2);
+  assert.equal(page1.pagination.from, 1);
+  assert.equal(page1.pagination.to, 2);
+  assert.equal(page2.pagination.from, 3);
+  assert.equal(page2.pagination.to, 3);
+  assert.equal(page1.items.some(i => i.code === page2.items[0].code), false);
 
-  const byReq = await (await fetch(`${server.base}/api/public/track/${reqCode.toLowerCase()}`)).json();
+  // 3. Rastreador por código no secuencial ALV-XXXXXX y ENV-XXXXXX; rechaza SOL-001 / DESP-001
+  const trackedCase = summary.recentCases.find(c => c.dispatchCodes.length > 0);
+  const reqCode = trackedCase.code;
+  const dispatchCode = trackedCase.dispatchCodes[0];
+  assert.match(reqCode, /^ALV-[A-HJ-NP-Z2-9]{6}$/);
+  assert.match(dispatchCode, /^ENV-[A-HJ-NP-Z2-9]{6}$/);
+
+  assert.equal((await fetch(`${server.base}/api/public/track/SOL-001`)).status, 404);
+  assert.equal((await fetch(`${server.base}/api/public/track/DESP-001`)).status, 404);
+
+  const byReqText = await (await fetch(`${server.base}/api/public/track/${reqCode.toLowerCase()}`)).text();
+  const byReq = JSON.parse(byReqText);
   assert.equal(byReq.code, reqCode);
   assert.equal(byReq.stage, 3);
+  assert.equal(byReq.progressPercent, 60);
   assert.equal(byReq.steps.length, 5);
   assert.equal(byReq.dispatches[0].code, dispatchCode);
+  assert.equal(byReqText.includes('Almacén Central Castilla'), false);
 
   const byDispatch = await (await fetch(`${server.base}/api/public/track/${dispatchCode}`)).json();
   assert.equal(byDispatch.matchedBy, 'dispatch');
   assert.equal(byDispatch.focusedDispatchCode, dispatchCode);
   assert.equal(byDispatch.code, reqCode);
 
-  assert.equal((await fetch(`${server.base}/api/public/track/SOL-999`)).status, 404);
+  // 4. Anti-enumeración: 30 misses 404 desde IP atacante devuelven 429 sin afectar a otra IP
+  for (let i = 0; i < 30; i++) {
+    const miss = await fetch(`${server.base}/api/public/track/ALV-ZZZZZZ`, { headers: { 'CF-Connecting-IP': '198.51.100.77' } });
+    assert.equal(miss.status, 404);
+  }
+  const throttled = await fetch(`${server.base}/api/public/track/${reqCode}`, { headers: { 'CF-Connecting-IP': '198.51.100.77' } });
+  assert.equal(throttled.status, 429);
+  const otherClient = await fetch(`${server.base}/api/public/track/${reqCode}`, { headers: { 'CF-Connecting-IP': '198.51.100.88' } });
+  assert.equal(otherClient.status, 200);
 
-  // 3. Avanzar ciclo real (retiro -> llegada -> recepción con evidencia) y comprobar actualización en vivo
+  // 5. Avanzar ciclo real (retiro -> llegada -> recepción con evidencia) y comprobar actualización en vivo
   const login = async (accessType, username) => {
     const res = await fetch(`${server.base}/api/login`, {
       method: 'POST',
@@ -156,20 +205,27 @@ test('HTTP Etapa 1: rastreador público, libro de transacciones, CSV, caché CDN
   const deliveredText = await (await fetch(`${server.base}/api/public/track/${reqCode}`)).text();
   const delivered = JSON.parse(deliveredText);
   assert.equal(delivered.stage, 5);
+  assert.equal(delivered.progressPercent, 100);
   assert.equal(delivered.state, 'ENTREGADA');
   assert.equal(delivered.unitsDelivered, 22);
   assert.equal(delivered.dispatches[0].hasEvidence, true);
-  assert.equal(deliveredText.includes('data:image/jpeg'), false, 'Nunca debe exponer base64 de evidencia en API pública');
+  assert.equal(deliveredText.includes('data:image/jpeg'), false);
   assert.equal(deliveredText.includes('José Ramos'), false);
 
-  // 4. Libro público de transacciones + filtros + exportación CSV
-  const txRes = await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`);
-  assert.equal(txRes.status, 200);
-  const txBody = await txRes.json();
-  assert.equal(txBody.items.length, 1);
-  assert.equal(txBody.items[0].category, 'entregas');
-  assert.equal(txBody.items[0].trackCode, reqCode);
-  assert.ok(txBody.facets.countsByCategory.all >= 12);
+  // 6. Libro público de transacciones + paginación + filtros + exportación CSV segura
+  const txPage1 = await (await fetch(`${server.base}/api/public/transactions?page=1&pageSize=5`)).json();
+  const txPage2 = await (await fetch(`${server.base}/api/public/transactions?page=2&pageSize=5`)).json();
+  assert.equal(txPage1.items.length, 5);
+  assert.equal(txPage2.items.length, 5);
+  assert.equal(txPage1.pagination.from, 1);
+  assert.equal(txPage1.pagination.to, 5);
+  assert.equal(txPage2.pagination.from, 6);
+  assert.equal(txPage1.items.some(a => txPage2.items.some(b => b.id === a.id)), false);
+
+  const txFiltered = await (await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`)).json();
+  assert.equal(txFiltered.items.length, 1);
+  assert.equal(txFiltered.items[0].category, 'entregas');
+  assert.equal(txFiltered.items[0].trackCode, reqCode);
 
   const csvRes = await fetch(`${server.base}/api/public/transactions?format=csv`);
   assert.equal(csvRes.status, 200);
@@ -179,6 +235,8 @@ test('HTTP Etapa 1: rastreador público, libro de transacciones, CSV, caché CDN
   const csvText = new TextDecoder('utf-8').decode(csvBytes);
   assert.ok(csvText.startsWith('Fecha y hora,Categoría'));
   assert.ok(csvText.includes(reqCode));
+  assert.equal(csvText.includes('SOL-001'), false);
+  assert.equal(csvText.includes('Almacén Central Castilla'), false);
   assert.equal(csvText.includes('jose.ramos'), false);
   assert.equal(csvText.includes('972410285'), false);
 });

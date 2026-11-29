@@ -18,7 +18,7 @@
 }
 
 .help-entry-content {
-  padding-block-start: clamp(2rem, 7vh, 4.25rem);
+  padding-block-start: clamp(1.35rem, 5vh, 3.25rem);
 }
 
 .help-entry-content h1 {
@@ -51,12 +51,14 @@
   padding: 1.6rem 1.35rem;
   border: 2px solid #9ec5ce;
   border-radius: 18px;
-  background: var(--canvas);
+  background: #ffffff;
   color: var(--primary-dark);
   font-size: clamp(1.42rem, 5.4vw, 1.7rem);
   line-height: 1.18;
   text-align: start;
   text-decoration: none;
+  box-shadow: 0 4px 14px rgba(10, 54, 66, 0.06);
+  transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
 
 .help-entry-action > span {
@@ -92,17 +94,22 @@
 }
 
 .help-entry-action:hover {
-  background: #e2f1f3;
+  background: #edf6f8;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(10, 54, 66, 0.09);
 }
 
 .help-entry-action.is-solid {
-  border-color: var(--primary-dark);
-  background: var(--primary-dark);
+  border-color: #085463;
+  background: linear-gradient(135deg, #0b697b 0%, #074c5a 100%);
   color: var(--surface);
+  box-shadow: 0 8px 20px rgba(7, 76, 90, 0.22);
 }
 
 .help-entry-action.is-solid:hover {
-  background: var(--deep);
+  background: linear-gradient(135deg, #095d6d 0%, #053e4a 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(7, 76, 90, 0.28);
 }
 
 .help-entry-signin,
