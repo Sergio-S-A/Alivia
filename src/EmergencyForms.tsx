@@ -7,6 +7,7 @@ import { emptyAdministrativeArea } from './administrative-cache';
 import { communityInScope, scopePayload } from './emergency-context';
 import { exerciseScope } from './exercise-input';
 import { simulationText } from './simulation-profile';
+import { sanitizeCoordinate } from './numeric-input';
 
 const LocationPicker = lazy(() => import('./LocationPicker'));
 export function EmergencyFields(p: PageProps & { initial?: Emergency; saved: (id: string) => void }) {
@@ -61,7 +62,7 @@ function LocalizedExerciseFields(p: PageProps & { initial?: Emergency; saved: (i
     {readyAreas.length > 0 && <><label>Sector o lugar de referencia<input required maxLength={500} value={draft.reference} onChange={event => setDraft({ ...draft, reference: event.target.value })} placeholder="Lugar donde comienza el escenario"/><FieldError error={error} field="location.reference"/></label>
       <p className="field-hint">Marca el punto en el mapa. Los puntos azules son comunidades registradas.</p>
       <Suspense fallback={<p role="status">Cargando mapa…</p>}><LocationPicker map={p.data.map} point={point} bounds={mapBounds} administrativeArea={readyAreas[0]} territories={readyAreas} sites={communities} onPick={position => setDraft({ ...draft, latitude: String(position[0]), longitude: String(position[1]) })}/></Suspense>
-      <details className="coordinate-details"><summary>Introducir coordenadas</summary><div className="form-grid"><label>Latitud<input type="number" min={-90} max={90} step="any" value={draft.latitude} onChange={e => setDraft({ ...draft, latitude: e.target.value })}/></label><label>Longitud<input type="number" min={-180} max={180} step="any" value={draft.longitude} onChange={e => setDraft({ ...draft, longitude: e.target.value })}/></label></div></details><FieldError error={error} field="location.position"/>
+      <details className="coordinate-details"><summary>Introducir coordenadas</summary><div className="form-grid"><label>Latitud<input type="text" inputMode="decimal" autoComplete="off" placeholder="Ej. -5.1945" value={draft.latitude} onChange={e => setDraft({ ...draft, latitude: sanitizeCoordinate(e.target.value) })}/></label><label>Longitud<input type="text" inputMode="decimal" autoComplete="off" placeholder="Ej. -80.6328" value={draft.longitude} onChange={e => setDraft({ ...draft, longitude: sanitizeCoordinate(e.target.value) })}/></label></div></details><FieldError error={error} field="location.position"/>
       <fieldset className="participant-options"><legend>Comunidades participantes</legend>{communities.length ? communities.map(c => <label className="checkbox-line" key={c.id}><input type="checkbox" checked={draft.communityIds.includes(c.id)} onChange={e => setDraft({ ...draft, communityIds: e.target.checked ? [...draft.communityIds, c.id] : draft.communityIds.filter(id => id !== c.id) })}/><span>{c.name}<small>{c.administrativeArea?.districtName}</small></span></label>) : <p className="field-hint">No hay comunidades registradas en estos distritos.</p>}<FieldError error={error} field="communityIds"/></fieldset>
     </>}
     <label>Situación<textarea required rows={2} maxLength={4000} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} placeholder="Qué ocurre y qué se necesita comprobar"/></label>

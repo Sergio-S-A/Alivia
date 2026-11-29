@@ -56,22 +56,17 @@
   line-height: 1;
 }
 
-.qty-stepper > button.qty-boost {
-  font-size: 12px;
-  padding: 0 7px;
-  min-width: 38px;
-}
-
 .qty-stepper > button:hover:not(:disabled) {
   background: #e9f5f7;
   border-color: var(--primary);
 }
 
 .qty-stepper > input {
-  width: 56px;
+  width: 64px;
   min-height: 40px;
   padding: 4px 6px;
   text-align: center;
   font-size: 15px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

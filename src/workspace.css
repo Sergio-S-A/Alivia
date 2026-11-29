@@ -405,9 +405,43 @@
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
   .app-shell:has(.mobile-bottom-nav) .ngo-operation-actions,
-  .app-shell:has(.mobile-bottom-nav) .request-entry-actions,
   .app-shell:has(.mobile-bottom-nav) form > .form-actions {
     bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Kimberly Elam axial alignment: centered single-column shell for focused form screens
+   so back link, header, step bar, form body, and footer actions share identical margins. */
+.focused-form-shell {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+
+.focused-form-shell .heading-row:not(:has(.heading-action)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.focused-form-shell > .ngo-stock-entry,
+.focused-form-shell > .ngo-stock-review {
+  background: var(--surface);
+  border: 1px solid #dbe6eb;
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+}
+
+.focused-form-shell > .ngo-stock-entry .form-actions,
+.focused-form-shell > .ngo-stock-review .form-actions {
+  margin: 8px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #e6eff1;
+}
+
+@media (max-width: 760px) {
+  .focused-form-shell > .ngo-stock-entry,
+  .focused-form-shell > .ngo-stock-review {
+    padding: 16px 14px;
+    border-radius: 12px;
   }
 }
 
