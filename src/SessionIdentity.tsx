@@ -12,7 +12,7 @@ export default function SessionIdentity({ data }: { data: Data }) {
     : user.role === 'BRI' ? data.brigades.find(b => b.id === user.entityId)?.name : undefined;
   const member = user.role === 'COM' && user.communityRole === 'COLLABORATOR' || user.role === 'ONG' && user.ngoRole === 'MEMBER' || user.role === 'BRI' && user.brigadeRole === 'MEMBER';
   const organizationDetails = useContext(OrganizationDetailsContext);
-  const canOpen = entity && organizationDetails && (user.role === 'ONG' && data.ngoAccessVersion || user.role === 'BRI' && data.responderAccessVersion);
+  const canOpen = entity && organizationDetails && (user.role === 'COM' && data.communityAccessVersion || user.role === 'ONG' && data.ngoAccessVersion || user.role === 'BRI' && data.responderAccessVersion);
   const identity = <>
     <div className="session-account">
       <span className="session-role-pill">{sessionRole(user)}{member ? ' · integrante' : ''}</span>

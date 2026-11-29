@@ -12,7 +12,7 @@ export const rolePrefix = { COM: 'comuna', ONG: 'ong', BRI: 'brigada', DC: 'defe
 export function workspaceLocation(raw, user) {
   if (raw && (raw.length > 1200 || !raw.startsWith('/') || raw.startsWith('//'))) fail('Pantalla inválida.', 422);
   const url = new URL(raw || `/${rolePrefix[user.role]}/dashboard`, 'http://workspace.local');
-  if (url.pathname === '/login' || url.pathname === '/') url.pathname = `/${rolePrefix[user.role]}/dashboard`;
+  if (url.pathname === '/login' || url.pathname === '/acceso-admin' || url.pathname === '/') url.pathname = `/${rolePrefix[user.role]}/dashboard`;
   if (url.pathname !== '/acceso-denegado' && !url.pathname.startsWith(`/${rolePrefix[user.role]}/`)) fail('Esta pantalla pertenece a otro rol.', 403);
   return url;
 }

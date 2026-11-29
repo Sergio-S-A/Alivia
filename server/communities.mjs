@@ -111,18 +111,23 @@ export function acceptInvitation(d, user, token) {
 
 export function registerIdentity(d, body, hashedPassword = null) {
   if (identityEnabled(d)) {
-    fieldsOnly(body, ['name', 'username', 'accessType', 'password', 'invitationToken']);
+    fieldsOnly(body, ['name', 'username', 'accessType', 'extraAccessTypes', 'password', 'invitationToken']);
     if (!text(body.name, 180) || typeof body.password !== 'string' || body.password.length < 12 || body.password.length > 128) fail('Indica tu nombre y una contraseña de 12 a 128 caracteres.', 422);
     if (!d.communityAccessVersion || d.bootstrap) fail('El registro todavía no está habilitado.', 409);
     const username = normalizeUsername(body.username);
     const invite = body.invitationToken ? findInvitation(d, body.invitationToken) : null;
     if (!publicAccessTypes.includes(body.accessType) && !(body.accessType === 'DC' && invite?.kind === 'SUPERVISOR')) fail('Este tipo de acceso requiere una invitación administrativa.', 403);
     if (invite && (invite.username !== username || invite.accessType !== body.accessType || invite.targetUserId)) fail('Usa el usuario reservado en la invitación. Si ya tienes cuenta, inicia sesión.', 403);
-    const user = { id: id(), name: body.name.trim(), role: 'PENDING', entityId: null, active: true, authVersion: 0, identityVersion: 1, identityType: body.accessType, accountState: 'ACTIVE', accountVersion: 1 };
+    const extras = !invite && Array.isArray(body.extraAccessTypes)
+      ? [...new Set(body.extraAccessTypes.filter(t => typeof t === 'string' && t !== body.accessType))]
+      : [];
+    if (extras.some(t => !publicAccessTypes.includes(t))) fail('Solo puedes seleccionar roles operativos válidos.', 422);
+    const user = { id: id(), name: body.name.trim(), role: 'PENDING', entityId: null, active: true, authVersion: 0, identityVersion: 1, identityType: body.accessType, primaryRole: body.accessType, accountState: 'ACTIVE', accountVersion: 1 };
     addLoginAlias(d, user, body.accessType, username, { invitationId: invite?.id });
+    for (const extraType of extras) addLoginAlias(d, user, extraType, username);
     d.users.push(user);
     const credential = { userId: user.id, active: true, ...(hashedPassword ?? passwordRecord(body.password)) };
-    audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, { accessType: body.accessType });
+    audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, { accessType: body.accessType, ...(extras.length ? { extraAccessTypes: extras } : {}) });
     if (invite) acceptInvitation(d, user, body.invitationToken);
     return { credential, result: { user: publicIdentity(d, responderActor(d, ngoActor(d, communityActor(d, user)))) } };
   }

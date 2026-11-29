@@ -12,6 +12,9 @@ import { staticAsset } from '../server/static-assets.mjs';
 const { communityRequestStages } = await import(
   clientModuleUrl(new URL('../src/request-progress.ts', import.meta.url))
 );
+const { roleActivationLinks, workspaceContexts } = await import(
+  clientModuleUrl(new URL('../src/workspace-contexts.ts', import.meta.url))
+);
 
 test('communityRequestStages refleja exactamente las 5 etapas del ciclo de ayuda en Comunidad', () => {
   const f = emergencyFixture();
@@ -119,7 +122,7 @@ test('metadatos Open Graph y vista previa para enlaces compartidos están comple
   assert.notEqual(prodAsset.etag, localAsset.etag);
 });
 
-test('AccessTypeField oculta Defensa Civil del login genérico y RequestOverview renderiza la barra de 5 pasos', async () => {
+test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos reflejan el flujo pulido', async () => {
   const { createServer } = await import('vite');
   const f = emergencyFixture();
   const previousLocation = globalThis.location;
@@ -136,7 +139,11 @@ test('AccessTypeField oculta Defensa Civil del login genérico y RequestOverview
     globalThis.location = new URL('http://localhost/comuna/solicitudes');
     const { AccessTypeField } = await vite.ssrLoadModule('/src/IdentityFields.tsx');
     const { default: RequestOverview } = await vite.ssrLoadModule('/src/RequestOverview.tsx');
-    const { Header, WorkspaceRefreshContext } = await vite.ssrLoadModule('/src/ui.tsx');
+    const { default: ShareTrackingBar } = await vite.ssrLoadModule('/src/ShareTrackingBar.tsx');
+    const { default: Login } = await vite.ssrLoadModule('/src/landing/Login.tsx');
+    const { default: ProfilePage } = await vite.ssrLoadModule('/src/ProfilePage.tsx');
+    const { CommunityProfile } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
+    const { ConfirmDialog, Header, WorkspaceRefreshContext } = await vite.ssrLoadModule('/src/ui.tsx');
 
     const headerHtml = renderToStaticMarkup(
       createElement(
@@ -153,7 +160,41 @@ test('AccessTypeField oculta Defensa Civil del login genérico y RequestOverview
     assert.match(selectorHtml, /Comunidad/);
     assert.match(selectorHtml, /ONG/);
     assert.match(selectorHtml, /Brigada/);
-    assert.doesNotMatch(selectorHtml, /Defensa Civil|value="DC"/);
+    assert.doesNotMatch(selectorHtml, /Defensa Civil|value="DC"|Superadmin|value="ADMIN"/);
+
+    const dialogHtml = renderToStaticMarkup(
+      createElement(ConfirmDialog, {
+        title: 'Permisos de Ana',
+        label: 'Guardar permisos',
+        showCancel: false,
+        busy: false,
+        onConfirm: () => {},
+        onClose: () => {},
+      }, 'Contenido'),
+    );
+    assert.match(dialogHtml, /aria-label="Cerrar"/);
+    assert.match(dialogHtml, /Guardar permisos/);
+    assert.doesNotMatch(dialogHtml, /Volver a revisar/);
+
+    const trackingBarHtml = renderToStaticMarkup(
+      createElement(ShareTrackingBar, { code: 'SOL-010' }),
+    );
+    assert.match(trackingBarHtml, /href="\/rastrear\/ALV-[A-Z0-9]+" target="_blank" rel="noopener noreferrer"[^>]*>.*Ver avance/);
+
+    const publicLoginHtml = renderToStaticMarkup(
+      createElement(Login, { onLogin: async () => {}, search: '', pathname: '/' }),
+    );
+    assert.match(publicLoginHtml, /Iniciar sesión/);
+    assert.match(publicLoginHtml, /Rastrear ayuda/);
+    assert.match(publicLoginHtml, /Transacciones/);
+    assert.doesNotMatch(publicLoginHtml, /Necesito ayuda|Quiero ayudar|Tipo de acceso/);
+
+    const adminLoginHtml = renderToStaticMarkup(
+      createElement(Login, { onLogin: async () => {}, search: '', pathname: '/acceso-admin' }),
+    );
+    assert.match(adminLoginHtml, /Administración/);
+    assert.ok(adminLoginHtml.indexOf('class="login-home"') < adminLoginHtml.indexOf('class="guided-login-brand"'));
+    assert.doesNotMatch(adminLoginHtml, /Solicitar acceso|Rastrear ayuda|Transacciones/);
 
     const requestId = f.request(f.create(), 3);
     const d = f.store.read();
@@ -169,9 +210,85 @@ test('AccessTypeField oculta Defensa Civil del login genérico y RequestOverview
     assert.match(overviewHtml, /Preparada/);
     assert.match(overviewHtml, /En camino/);
     assert.match(overviewHtml, /Recibida/);
+
+    const comHomeData = projectWorkspace(d, user, workspaceLocation('/comuna/dashboard', user), 'test');
+    const comHomeHtml = renderToStaticMarkup(
+      createElement(
+        WorkspaceRefreshContext.Provider,
+        { value: { refresh: () => {}, refreshing: false, checkedAt: new Date(), unavailable: false } },
+        createElement(CommunityProfile, { data: comHomeData, command: async () => ({ message: '' }), busy: false }),
+      ),
+    );
+    assert.match(comHomeHtml, /Solicitar ayuda/);
+    assert.doesNotMatch(comHomeHtml, /Editar perfil|Datos de la comunidad/);
+
+    const comProfileData = projectWorkspace(d, user, workspaceLocation('/comuna/perfil', user), 'test');
+    const comProfileHtml = renderToStaticMarkup(
+      createElement(
+        WorkspaceRefreshContext.Provider,
+        { value: { refresh: () => {}, refreshing: false, checkedAt: new Date(), unavailable: false } },
+        createElement(ProfilePage, { data: comProfileData, command: async () => ({ message: '' }), busy: false }),
+      ),
+    );
+    assert.match(comProfileHtml, /Datos de mi comunidad/);
+    assert.match(comProfileHtml, /Cuenta y roles/);
+
+    const dualData = {
+      ...comHomeData,
+      identityAccessVersion: 1,
+      ngoAccessVersion: 1,
+      responderAccessVersion: 1,
+      ngoMemberships: [{ id: 'nm-1', ngoId: 'ngo-1', ngoName: 'ONG Amanecer', role: 'RESPONSIBLE', active: true, permissions: [] }],
+    };
+    const contexts = workspaceContexts(dualData);
+    assert.equal(contexts.length, 2);
+    assert.equal(contexts[0].role, 'COM');
+    assert.equal(contexts[1].role, 'ONG');
+    const activations = roleActivationLinks(dualData);
+    assert.deepEqual(activations.map(a => a.to), ['/comuna/brigada-alta']);
   } finally {
     globalThis.location = previousLocation;
     await vite.close();
+    f.store.close();
+  }
+});
+
+test('login unificado entra por rol principal, soporta cambio de rol principal y mantiene aislado a Superadmin', async () => {
+  const { registerIdentity } = await import('../server/communities.mjs');
+  const { executeIdentity, resolvePrimaryAccessType } = await import('../server/identity-access.mjs');
+  const f = emergencyFixture();
+  try {
+    const enrolled = f.store.enroll(d => registerIdentity(d, {
+      name: 'Persona Dual',
+      username: 'dual.user',
+      accessType: 'COM',
+      extraAccessTypes: ['ONG'],
+      password: 'PasswordSeguro2026!',
+    }));
+    const userId = enrolled.user.id;
+    assert.equal(enrolled.user.primaryRole, 'COM');
+
+    // Without accessType, lookup finds dual.user as a single candidate and resolves to COM
+    const candidates = f.store.lookupLoginCandidates({ username: 'dual.user', operationalMode: true });
+    assert.equal(candidates.length, 1);
+    assert.equal(candidates[0].id, userId);
+
+    // Superadmin must NEVER be returned by public unified lookup
+    const adminCandidates = f.store.lookupLoginCandidates({ username: 'admin_prueba', operationalMode: true });
+    assert.equal(adminCandidates.length, 0);
+
+    let selected = f.store.selectPrimaryLoginContext(userId);
+    assert.equal(selected.identity.accessType, 'COM');
+
+    // Change primary role to ONG and verify unified login resolves to ONG
+    f.store.update(d => {
+      const actor = d.users.find(u => u.id === userId);
+      executeIdentity(d, actor, 'SET_PRIMARY_ROLE', { accessType: 'ONG' });
+      assert.equal(resolvePrimaryAccessType(d, actor), 'ONG');
+    });
+    selected = f.store.selectPrimaryLoginContext(userId);
+    assert.equal(selected.identity.accessType, 'ONG');
+  } finally {
     f.store.close();
   }
 });

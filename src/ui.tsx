@@ -81,13 +81,18 @@ function useDialog(resultFocus: 'global' | 'local' = 'global') {
   }, []);
   return ref;
 }
+function clickedDialogBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget || (event.clientX === 0 && event.clientY === 0)) return false;
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+}
 export function DetailDialog({ label, children, onClose, busy = false, className = '', resultFocus = 'global' }: { label: string; children: ReactNode; onClose: () => void; busy?: boolean; className?: string; resultFocus?: 'global' | 'local' }) {
   const ref = useDialog(resultFocus);
-  return <dialog ref={ref} className={`detail-dialog ${className}`} aria-label={label} onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}>{children}</dialog>;
+  return <dialog ref={ref} className={`detail-dialog ${className}`} aria-label={label} onClick={event => { if (!busy && clickedDialogBackdrop(event)) onClose(); }} onCancel={event => { if (busy) event.preventDefault(); else onClose(); }}>{children}</dialog>;
 }
-export function ConfirmDialog({ title, children, label = 'Confirmar', cancelLabel = 'Volver a revisar', busy, onConfirm, onClose, danger = false, confirmDisabled = false, resultFocus = 'global' }: { title: string; children: ReactNode; label?: string; cancelLabel?: string; busy: boolean; onConfirm: () => void; onClose: () => void; danger?: boolean; confirmDisabled?: boolean; resultFocus?: 'global' | 'local' }) {
+export function ConfirmDialog({ title, children, label = 'Confirmar', cancelLabel = 'Volver a revisar', showCancel = true, busy, onConfirm, onClose, danger = false, confirmDisabled = false, resultFocus = 'global' }: { title: string; children: ReactNode; label?: string; cancelLabel?: string; showCancel?: boolean; busy: boolean; onConfirm: () => void; onClose: () => void; danger?: boolean; confirmDisabled?: boolean; resultFocus?: 'global' | 'local' }) {
   const ref = useDialog(resultFocus);
-  return <dialog ref={ref} className="confirm-dialog" onCancel={e => { if (busy) e.preventDefault(); else onClose(); }} aria-labelledby="confirm-title"><h2 id="confirm-title">{title}</h2><div className="dialog-content">{children}</div><div className="form-actions"><button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{cancelLabel}</button><button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} onClick={onConfirm} disabled={busy || confirmDisabled}>{busy ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} {busy ? 'Guardando…' : label}</button></div></dialog>;
+  return <dialog ref={ref} className="confirm-dialog" onClick={event => { if (!busy && clickedDialogBackdrop(event)) onClose(); }} onCancel={e => { if (busy) e.preventDefault(); else onClose(); }} aria-labelledby="confirm-title"><div className="confirm-dialog-header"><h2 id="confirm-title">{title}</h2><button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose} disabled={busy}><X size={18}/></button></div><div className="dialog-content">{children}</div><div className="form-actions">{showCancel && <button type="button" className="btn secondary" onClick={onClose} disabled={busy}>{cancelLabel}</button>}<button type="button" className={`btn ${danger ? 'danger' : 'primary'}`} onClick={onConfirm} disabled={busy || confirmDisabled}>{busy ? <Loader2 className="spin" size={16}/> : <CheckCircle2 size={16}/>} {busy ? 'Guardando…' : label}</button></div></dialog>;
 }
 export function Flow({ dispatch, receipt }: { dispatch?: Dispatch; receipt?: Receipt }) {
   const stage = receipt && receipt.final !== false ? 4 : dispatch?.arrivedAt ? 3 : dispatch?.withdrawnAt ? 2 : dispatch ? 1 : 0;

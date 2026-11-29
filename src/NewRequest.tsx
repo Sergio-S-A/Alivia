@@ -10,8 +10,8 @@ import { CommunityDialog, revealInvalidControl } from './CommunityFeedback';
 import { Alert, ConfirmDialog, ErrorBox, FieldError, Header, LineItems, navigate } from './ui';
 import { prepareRequestReview, requestDestination, requestReviewChanged, type RequestDraft, type RequestReview } from './request-draft';
 import { QuickChips } from './QuickChips';
+import { composeSituationValue, OTHER_SITUATION_OPTION, parseSituationValue, situationPresets } from './situation-selection';
 
-const situationPresets = ['Lluvias / inundación', 'Sismo', 'Incendio', 'Sin agua o luz', 'Vía bloqueada', 'Familias albergadas'] as const;
 const extraNeedPresets = ['Medicinas', 'Colchones', 'Pañales', 'Lonas', 'Linternas'] as const;
 
 const PointMap = lazy(() => import('./LocationPicker'));
@@ -55,12 +55,43 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editingQty, setEditingQty] = useState<Record<string, string>>({});
   const [manualSaved, setManualSaved] = useState(false);
-  const form = useRef<HTMLFormElement>(null), duplicateField = useRef<HTMLTextAreaElement>(null), sending = useRef(false);
+  const initialSituation = parseSituationValue(draft.situation);
+  const [otherSituationOpen, setOtherSituationOpen] = useState(initialSituation.hasOther);
+  const [otherSituationText, setOtherSituationText] = useState(initialSituation.otherText);
+  const form = useRef<HTMLFormElement>(null), duplicateField = useRef<HTMLTextAreaElement>(null), otherSituationInput = useRef<HTMLInputElement>(null), sending = useRef(false);
   const destination = requestDestination(data, draft.centerId);
   const event = data.emergencies.find(e => e.id === draft.emergencyId);
   const duplicateError = reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
   const staleReview = Boolean(review && requestReviewChanged(data, review));
   const selectedCount = draft.lines.filter(l => l.quantity > 0).length;
+  const parsedSituation = parseSituationValue(draft.situation);
+
+  function toggleSituationPreset(option: string) {
+    setManualSaved(false);
+    const exists = parsedSituation.selectedPresets.includes(option);
+    const nextPresets = exists
+      ? parsedSituation.selectedPresets.filter(item => item !== option)
+      : [...parsedSituation.selectedPresets, option];
+    setDraft(previous => ({ ...previous, situation: composeSituationValue(nextPresets, otherSituationOpen, otherSituationText) }));
+  }
+
+  function toggleOtherSituation() {
+    setManualSaved(false);
+    const nextOpen = !otherSituationOpen;
+    setOtherSituationOpen(nextOpen);
+    if (!nextOpen) {
+      setOtherSituationText('');
+      setDraft(previous => ({ ...previous, situation: composeSituationValue(parsedSituation.selectedPresets, false, '') }));
+    } else {
+      requestAnimationFrame(() => otherSituationInput.current?.focus({ preventScroll: true }));
+    }
+  }
+
+  function updateOtherSituationText(nextText: string) {
+    setManualSaved(false);
+    setOtherSituationText(nextText);
+    setDraft(previous => ({ ...previous, situation: composeSituationValue(parsedSituation.selectedPresets, true, nextText) }));
+  }
 
   useEffect(() => {
     if (!duplicateError) return;
@@ -134,7 +165,7 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
     requestAnimationFrame(() => {
       const field = form.current?.elements.namedItem(firstField) as HTMLElement | null;
       const target = field?.focus ? field : document.getElementById(
-        firstField === 'centerId' ? 'request-destination' : firstField === 'emergencyId' ? 'request-event' : 'request-products',
+        firstField === 'centerId' ? 'request-destination' : firstField === 'emergencyId' ? 'request-event' : firstField === 'situation' ? 'request-situation-group' : 'request-products',
       );
       target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: 'nearest' });
     });
@@ -218,10 +249,43 @@ function RequestForm({ data, command, busy, draftKey, routeEvent }: PageProps & 
           </details>
         </fieldset>}
         {step === 2 && <div className="request-essentials">
-          <div className="request-situation-block">
-            <label htmlFor="request-situation">¿Qué está pasando?</label>
-            <QuickChips label="Situación rápida" options={situationPresets} value={draft.situation} multi onSelect={situation => { setManualSaved(false); setDraft({ ...draft, situation }); }}/>
-            <input id="request-situation" name="situation" required maxLength={4000} placeholder="Toca arriba o escribe en una línea…" value={draft.situation} onChange={event => { setManualSaved(false); setDraft({ ...draft, situation: event.target.value }); }} aria-describedby="error-situation"/>
+          <div className="request-situation-block" id="request-situation-group" tabIndex={-1}>
+            <span className="request-situation-label" id="request-situation-heading">¿Qué está pasando?</span>
+            <div className="quick-chips" role="group" aria-labelledby="request-situation-heading">
+              {situationPresets.map(option => {
+                const active = parsedSituation.selectedPresets.includes(option);
+                return <button
+                  key={option}
+                  type="button"
+                  className={`quick-chip${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  disabled={busy}
+                  onClick={() => toggleSituationPreset(option)}
+                >{option}</button>;
+              })}
+              <button
+                type="button"
+                className={`quick-chip${otherSituationOpen ? ' active' : ''}`}
+                aria-pressed={otherSituationOpen}
+                aria-expanded={otherSituationOpen}
+                disabled={busy}
+                onClick={toggleOtherSituation}
+              >{OTHER_SITUATION_OPTION}</button>
+            </div>
+            {otherSituationOpen && <label htmlFor="request-situation" className="request-situation-other">
+              <span>Describe brevemente otra situación</span>
+              <input
+                ref={otherSituationInput}
+                id="request-situation"
+                name="situation"
+                required={parsedSituation.selectedPresets.length === 0}
+                maxLength={4000}
+                placeholder="Ej. Techo colapsado o acceso cortado"
+                value={otherSituationText}
+                onChange={event => updateOtherSituationText(event.target.value)}
+                aria-describedby="error-situation"
+              />
+            </label>}
             <FieldError error={error} field="situation"/>
           </div>
           <div className="request-summary-line">

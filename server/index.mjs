@@ -292,7 +292,8 @@ const server = createServer(async (req, res) => {
             if (url.pathname === '/api/public-status' && (req.method === 'GET' || req.method === 'HEAD')) {
                 const state = store.publicStatusSettings();
                 const publicDemo = process.env.RETO21_PUBLIC_DEMO === 'true' && state.publicDemoVersion === 1 && state.trainingWorkspace === true;
-                return json(res, 200, { trainingWorkspace: state.trainingWorkspace === true, setupPending: Boolean(state.bootstrap), registrationEnabled: Boolean(state.communityAccessVersion && !state.bootstrap), usernameAccess: identityEnabled(state), ...(publicDemo ? { publicDemo: true, demoUsernames: publicDemoUsernames } : {}), ...(state.bootstrap?.username ? { setupUsername: state.bootstrap.username } : {}) }, req.method === 'HEAD');
+                const { ADMIN: _hiddenAdmin, DC: _hiddenDc, ...publicDemoAccounts } = publicDemoUsernames;
+                return json(res, 200, { trainingWorkspace: state.trainingWorkspace === true, setupPending: Boolean(state.bootstrap), registrationEnabled: Boolean(state.communityAccessVersion && !state.bootstrap), usernameAccess: identityEnabled(state), ...(publicDemo ? { publicDemo: true, demoUsernames: publicDemoAccounts } : {}), ...(state.bootstrap?.username ? { setupUsername: state.bootstrap.username } : {}) }, req.method === 'HEAD');
             }
             if (url.pathname === '/api/public/summary' && (req.method === 'GET' || req.method === 'HEAD')) {
                 const revision = store.revision();
@@ -398,15 +399,30 @@ const server = createServer(async (req, res) => {
                 const input = await body(req), time = Date.now();
                 enforceAttemptLimit(res, peerKey, time, peerLimit, peerMessage);
                 const usernameMode = identityEnabled(store.publicStatusSettings()), username = normalizeUsername(input.username);
-                if (typeof input.password !== 'string' || input.password.length > 128 || (usernameMode ? !validUsername(username) || !accessTypes.includes(input.accessType) : typeof input.email !== 'string' || input.email.length > 254))
-                    throw new DomainError(usernameMode ? 'Indica tipo de acceso, usuario y contraseña válidos.' : 'Correo y contraseña deben tener formato válido.', 422);
+                const explicitAccessType = input.accessType !== undefined && input.accessType !== null && input.accessType !== '';
+                if (typeof input.password !== 'string' || input.password.length > 128 || (usernameMode ? !validUsername(username) || (explicitAccessType && !accessTypes.includes(input.accessType)) : typeof input.email !== 'string' || input.email.length > 254))
+                    throw new DomainError(usernameMode ? 'Indica usuario y contraseña válidos.' : 'Correo y contraseña deben tener formato válido.', 422);
                 const email = String(input.email ?? "")
                         .trim()
                         .toLowerCase(),
-                    key = usernameMode ? `${ip}:${input.accessType}:${username}` : `${ip}:${email}`;
+                    key = usernameMode ? `${ip}:${explicitAccessType ? input.accessType : 'unified'}:${username}` : `${ip}:${email}`;
                 enforceAttemptLimit(res, key, time, 8, 'Demasiados intentos. Vuelve a intentar en 15 minutos.');
-                let user = store.lookupLoginUser({ usernameMode, accessType: input.accessType, username, email, operationalMode });
-                if (!(await validPasswordAsync(user, input.password))) {
+                let user = null;
+                if (usernameMode && !explicitAccessType) {
+                    const candidates = store.lookupLoginCandidates({ username, operationalMode });
+                    const matched = [];
+                    for (const candidate of candidates) {
+                        if (await validPasswordAsync(candidate, input.password)) matched.push(candidate);
+                    }
+                    if (matched.length > 1) {
+                        throw new DomainError('Este usuario corresponde a más de una cuenta. Contacta al administrador.', 409);
+                    }
+                    user = matched[0] ?? null;
+                } else {
+                    const found = store.lookupLoginUser({ usernameMode, accessType: input.accessType, username, email, operationalMode });
+                    if (await validPasswordAsync(found, input.password)) user = found;
+                }
+                if (!user) {
                     attempts.record(key, time, accountWindow);
                     attempts.record(peerKey, time, peerWindow);
                     throw new DomainError(
@@ -417,7 +433,9 @@ const server = createServer(async (req, res) => {
                 attempts.clear(key);
                 let identity = publicUser(user);
                 if (usernameMode) {
-                    const selected = store.selectUserLoginContext(user.id, input.accessType);
+                    const selected = explicitAccessType
+                        ? store.selectUserLoginContext(user.id, input.accessType)
+                        : store.selectPrimaryLoginContext(user.id);
                     if (!selected) throw new DomainError('Usuario o contraseña incorrectos, o cuenta inactiva.', 401);
                     user = selected.user;
                     identity = selected.identity;

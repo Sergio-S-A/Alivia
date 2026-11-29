@@ -88,12 +88,43 @@ export function attachInvitedAccess(d, user, invite) {
 }
 
 export const sameInvitationRecipient = (a, b) => a.username ? a.username === b.username && a.accessType === b.accessType : a.email === b.email;
-export const identityCommands = new Set(['ADD_LOGIN_ACCESS', 'SET_ACCOUNT_STATE']);
+export const identityCommands = new Set(['ADD_LOGIN_ACCESS', 'SET_PRIMARY_ROLE', 'SET_ACCOUNT_STATE']);
+
+export function resolvePrimaryAccessType(d, user) {
+  const aliases = (d.loginAliases ?? []).filter(a => a.userId === user.id && a.accessType !== 'ADMIN');
+  if (!aliases.length) return null;
+  const hasAlias = type => Boolean(type && aliases.some(a => a.accessType === type));
+  const hasActiveRole = type => {
+    if (!hasAlias(type)) return false;
+    if (type === 'COM') return Boolean(d.memberships?.some(m => m.userId === user.id && m.active));
+    if (type === 'ONG') return Boolean(d.ngoMemberships?.some(m => m.userId === user.id && m.active));
+    if (type === 'BRI') return Boolean(d.responderAccessVersion && d.brigadeMemberships?.some(m => m.userId === user.id && m.active && d.brigades?.some(b => b.id === m.brigadeId && b.active !== false)));
+    if (type === 'DC') return Boolean(d.responderAccessVersion && d.supervisionAccesses?.some(a => a.userId === user.id && a.active));
+    return false;
+  };
+  if (hasActiveRole(user.primaryRole)) return user.primaryRole;
+  if (hasActiveRole(user.identityType)) return user.identityType;
+  if (hasActiveRole(user.role)) return user.role;
+  const firstActive = ['COM', 'ONG', 'BRI', 'DC'].find(hasActiveRole);
+  if (firstActive) return firstActive;
+  if (hasAlias(user.primaryRole)) return user.primaryRole;
+  if (hasAlias(user.identityType)) return user.identityType;
+  return aliases[0].accessType;
+}
 
 export function executeIdentity(d, actor, type, body) {
   if (!identityEnabled(d)) fail('Las cuentas por usuario no están habilitadas en esta instalación.', 409);
-  const keys = type === 'ADD_LOGIN_ACCESS' ? ['accessType', 'username'] : ['id', 'version', 'state', 'reason'];
+  const keys = type === 'ADD_LOGIN_ACCESS' ? ['accessType', 'username'] : type === 'SET_PRIMARY_ROLE' ? ['accessType'] : ['id', 'version', 'state', 'reason'];
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !keys.includes(k))) fail('El formulario contiene campos no permitidos.', 422);
+  if (type === 'SET_PRIMARY_ROLE') {
+    if (!publicAccessTypes.includes(body.accessType) && !(body.accessType === 'DC' && d.responderAccessVersion)) fail('Selecciona un rol principal válido.', 422);
+    if (!owns(d, actor.id, body.accessType)) fail('Tu cuenta no tiene habilitado ese rol.', 403);
+    const person = d.users.find(u => u.id === actor.id);
+    if (!person) fail('Cuenta no disponible.', 404);
+    person.primaryRole = body.accessType;
+    audit(d, actor, 'ROL_PRINCIPAL_ACTUALIZADO', person.id, { accessType: body.accessType });
+    return { message: 'Rol principal actualizado. Al iniciar sesión entrarás primero a este espacio.' };
+  }
   if (type === 'ADD_LOGIN_ACCESS') {
     if (!publicAccessTypes.includes(body.accessType) || !personalRoles.includes(actor.role)) fail('Este tipo de acceso requiere autorización administrativa.', 403);
     const person = d.users.find(u => u.id === actor.id);

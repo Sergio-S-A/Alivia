@@ -137,7 +137,7 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
       <label>Tomar foto con cámara (se optimiza automáticamente)<input type="file" accept="image/*" capture="environment" onChange={e => void upload(e.target.files?.[0])}/></label>
       <label>O adjuntar archivo / PDF (máx. 1 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => void upload(e.target.files?.[0])}/></label>
       {evidence && <p className="field-hint" role="status">Evidencia lista: <strong>{evidence.name}</strong> <button type="button" className="btn secondary" onClick={() => setEvidence(undefined)}>Quitar</button></p>}</details>
-      <button id="operation-primary" className="btn primary" disabled={p.busy || stale}>Confirmar recepción</button>
+      <div className="receipt-submit-actions"><button id="operation-primary" className="btn primary" disabled={p.busy || stale}>Confirmar recepción</button></div>
     </Panel>
   </form>{review && <ConfirmDialog title={draft.final ? 'Finalizar recepción' : 'Guardar conteo parcial'} label="Confirmar" busy={p.busy} onClose={() => { setReview(false); if (reviewError) setError(reviewError); }} onConfirm={save} resultFocus="local" confirmDisabled={stale}>
     <ErrorBox error={reviewError}/>{draft.lines.map(l => <p key={l.productId}><strong>{productName(p.data, l.productId)}</strong>{!draft.final && l.conforming === '' && !l.damaged && !l.wrong

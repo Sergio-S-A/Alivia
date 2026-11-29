@@ -10,8 +10,11 @@ import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
 const { sanitizeNonNegativeInteger, sanitizeCoordinate } = await import(
   clientModuleUrl(new URL('../src/numeric-input.ts', import.meta.url))
 );
-const { sessionMatchesGuidedAccess } = await import(
+const { ADMIN_LOGIN_PATH, guidedAccess, isLoginRoute, sessionMatchesGuidedAccess } = await import(
   clientModuleUrl(new URL('../src/landing/guided-access.ts', import.meta.url))
+);
+const { composeSituationValue, parseSituationValue } = await import(
+  clientModuleUrl(new URL('../src/situation-selection.ts', import.meta.url))
 );
 
 test('sanitizeNonNegativeInteger bloquea negativos, letras, decimales y símbolos silenciosamente', () => {
@@ -50,6 +53,31 @@ test('sessionMatchesGuidedAccess solo auto-reanuda cuando el acceso guiado coinc
   assert.equal(sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=aporte'), false);
   assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, ''), true);
   assert.equal(sessionMatchesGuidedAccess(null, '?acceso=comunidad'), false);
+  assert.equal(isLoginRoute('/'), true);
+  assert.equal(isLoginRoute('/login'), true);
+  assert.equal(isLoginRoute(ADMIN_LOGIN_PATH), true);
+  assert.equal(isLoginRoute('/rastrear'), false);
+  assert.equal(guidedAccess('', ADMIN_LOGIN_PATH)?.accessType, 'ADMIN');
+  assert.equal(sessionMatchesGuidedAccess({ role: 'ADMIN' }, '', ADMIN_LOGIN_PATH), true);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'COM' }, '', ADMIN_LOGIN_PATH), false);
+  assert.equal(sessionMatchesGuidedAccess({ role: 'ADMIN' }, '?acceso=comunidad', '/login'), false);
+});
+
+test('situation-selection mantiene presets intactos y solo agrega texto libre cuando Otros está activo', () => {
+  assert.deepEqual(parseSituationValue(''), { selectedPresets: [], hasOther: false, otherText: '' });
+  assert.deepEqual(parseSituationValue('Lluvias / inundación · Sin agua o luz'), {
+    selectedPresets: ['Lluvias / inundación', 'Sin agua o luz'],
+    hasOther: false,
+    otherText: '',
+  });
+  assert.deepEqual(parseSituationValue('Lluvias / inundación · Puente caído en acceso norte'), {
+    selectedPresets: ['Lluvias / inundación'],
+    hasOther: true,
+    otherText: 'Puente caído en acceso norte',
+  });
+  assert.equal(composeSituationValue(['Lluvias / inundación'], false, 'Texto residual que no debe entrar'), 'Lluvias / inundación');
+  assert.equal(composeSituationValue(['Lluvias / inundación'], true, '  Puente caído  '), 'Lluvias / inundación · Puente caído');
+  assert.equal(composeSituationValue([], true, '  '), '');
 });
 
 test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin Actualizar y con pie integrado de borrador', async () => {

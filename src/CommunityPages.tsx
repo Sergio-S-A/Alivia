@@ -29,7 +29,7 @@ export function InviteForm(p: PageProps & { kind: 'COMMUNITY' | 'MEMBER' | 'REPR
     try { const result = await p.command(p.kind === 'COMMUNITY' ? 'INVITE_COMMUNITY' : p.kind === 'REPRESENTATIVE' ? 'INVITE_REPRESENTATIVE' : 'INVITE_MEMBER', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.kind === 'MEMBER' ? { permissions } : p.kind === 'REPRESENTATIVE' ? { communeId: p.communeId, reason } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); setEmail(''); requestAnimationFrame(() => { linkRef.current?.focus(); linkRef.current?.scrollIntoView({ block: 'nearest' }); }); }
     catch (e) { setError(e); }
   }}>{p.data.identityAccessVersion ? <UsernameField label={p.kind === 'MEMBER' ? 'Usuario del integrante' : 'Usuario de acceso Comunidad'} value={email} change={setEmail} error={error}/> : <label>{p.kind === 'MEMBER' ? 'Correo personal del integrante' : 'Correo de la persona invitada'}<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)}/></label>}{p.kind === 'REPRESENTATIVE' && <label>Motivo del relevo<textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000}/></label>}{p.kind === 'MEMBER' && <PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/>}<button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}</button></form>}
-    {link && <div className="invitation-result" role="status"><strong>Invitación lista para compartir</strong><p>Copia y comparte el enlace. Vence en 72 horas.</p><label>Enlace de invitación<input ref={linkRef} readOnly value={link} onFocus={e => e.target.select()}/></label><button type="button" className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { linkRef.current?.focus(); linkRef.current?.select(); } }}>{copied ? <Check size={17}/> : <Copy size={17}/>} {copied ? 'Copiado' : 'Copiar enlace'}</button><button type="button" className="btn text" onClick={() => { setLink(''); setCopied(false); }}>Crear otra invitación</button></div>}
+    {link && <div className="invitation-result" role="status"><strong>Invitación lista para compartir</strong><p>Copia y comparte el enlace. Vence en 72 horas.</p><label>Enlace de invitación<input ref={linkRef} readOnly value={link} onFocus={e => e.target.select()}/></label><div className="invitation-actions"><button type="button" className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { linkRef.current?.focus(); linkRef.current?.select(); } }}>{copied ? <Check size={17}/> : <Copy size={17}/>} {copied ? 'Copiado' : 'Copiar enlace'}</button><button type="button" className="btn text" onClick={() => { setLink(''); setCopied(false); }}>Crear otra invitación</button></div></div>}
   </div>;
 }
 export function InvitationsList(p: PageProps & { includeClosed?: boolean }) {
@@ -89,25 +89,7 @@ function CommunityAdmissionPage(p: PageProps) {
 export function CommunityProfile(p: PageProps) {
   const workspace = useContext(WorkspaceRefreshContext);
   const commune = p.data.communes.find(c => c.id === p.data.user.entityId);
-  const [editing, setEditing] = useState<Commune | null>(null), [message, setMessage] = useState('');
-  const editButton = useRef<HTMLButtonElement>(null), editorRegion = useRef<HTMLElement>(null);
-  const profileDetails = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (!editing) return;
-    const frame = requestAnimationFrame(() => { const field = editorRegion.current?.querySelector<HTMLElement>('input,select,textarea'); field?.focus({ preventScroll: true }); field?.scrollIntoView({ block: 'nearest' }); });
-    return () => cancelAnimationFrame(frame);
-  }, [editing]);
-  function cancelEdit() {
-    setEditing(null);
-    requestAnimationFrame(() => {
-      if (profileDetails.current) profileDetails.current.open = true;
-      editButton.current?.focus({ preventScroll: true });
-    });
-  }
-
   if (!commune) return <Empty title="Comunidad no disponible"/>;
-  const area = commune.administrativeArea;
-  const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
   const pendingReceipts = p.data.workspace.summary.pendingReceipts;
   const totalRequests = p.data.workspace.summary.requests;
   const nextReceipt = p.data.dispatches.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !p.data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
@@ -118,9 +100,9 @@ export function CommunityProfile(p: PageProps) {
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
   return <div className="community-home-shell">
     <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
-      <Header title="Mi comunidad"/>
+      <Header title="Inicio"/>
     </WorkspaceRefreshContext.Provider>
-    {!editing && <nav className="community-home-notices" aria-label="Tareas de la comunidad">
+    <nav className="community-home-notices" aria-label="Tareas de la comunidad">
       {create && <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
         <Plus size={20} aria-hidden="true"/><span><strong>Solicitar ayuda</strong></span><ChevronRight size={18} aria-hidden="true"/>
       </Link>}
@@ -131,8 +113,8 @@ export function CommunityProfile(p: PageProps) {
         <ClipboardList size={20} aria-hidden="true"/><span><strong>Solicitudes</strong>{totalRequests > 0 && <small>{totalRequests} registradas</small>}</span><ChevronRight size={18} aria-hidden="true"/>
       </Link>}
       {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
-    </nav>}
-    {!editing && activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
+    </nav>
+    {activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
       <div className="community-home-requests-heading">
         <h2 id="community-home-requests-title">Solicitudes en curso</h2>
         <Link to="/comuna/solicitudes">Ver todas ({totalRequests})</Link>
@@ -144,16 +126,37 @@ export function CommunityProfile(p: PageProps) {
       <summary>Emergencia: {emergencyContextLabel(p.data)}</summary>
       {workspace.emergencyFilter}
     </details>}
-    {editing ? <section ref={editorRegion} className="community-edit" aria-label="Editar comunidad"><CommunityForm initial={editing} draftKey={`${p.data.user.id}:community-profile:${editing.id}:${editing.version}`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} submit={async body => { if (editing.id !== p.data.user.entityId) throw new Error('La comunidad de trabajo cambió. Vuelve a abrir la edición; tu borrador se conserva.'); const result = await p.command('UPDATE_COMMUNITY', body, { feedback: 'local' }); setEditing(null); setMessage(result.message); return result; }}/></section>
-      : <details className="details community-profile-details" ref={profileDetails}>
-        <summary>Datos de la comunidad</summary>
-        {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
-        <dl className="community-data"><div><dt>Localidad o sector</dt><dd>{commune.locality || commune.zone || 'Sin registrar'}</dd></div><div><dt>Población estimada</dt><dd>{commune.population ?? 'Sin estimar'}</dd></div></dl>
-        <DeclaredPoint place={commune} map={p.data.map}/>
-        {canEdit && <button ref={editButton} className="btn text community-edit-link" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
-      </details>}
-    <CommunityResult message={message}/>
   </div>;
+}
+
+export function CommunityProfileCard(p: PageProps) {
+  const commune = p.data.communes.find(c => c.id === p.data.user.entityId);
+  const [editing, setEditing] = useState<Commune | null>(null), [message, setMessage] = useState('');
+  const editButton = useRef<HTMLButtonElement>(null);
+  const cancelEdit = () => { setEditing(null); requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true })); };
+  if (!commune) return <Empty title="Comunidad no disponible"/>;
+  const area = commune.administrativeArea;
+  const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
+  if (editing && canEdit) {
+    return <CommunityForm initial={editing} draftKey={`${p.data.user.id}:community-profile:${editing.id}:${editing.version}`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} submit={async body => {
+      if (editing.id !== p.data.user.entityId) throw new Error('La comunidad de trabajo cambió. Vuelve a abrir la edición; tu borrador se conserva.');
+      const result = await p.command('UPDATE_COMMUNITY', body, { feedback: 'local' });
+      setEditing(null);
+      setMessage(result.message);
+      return result;
+    }}/>;
+  }
+  return <section className="organization-profile">
+    {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
+    <Meta items={[
+      ['Nombre de la comunidad', commune.name],
+      ['Localidad o sector', commune.locality || commune.zone || 'Sin registrar'],
+      ['Población estimada', commune.population ?? 'Sin estimar'],
+    ]}/>
+    <DeclaredPoint place={commune} map={p.data.map}/>
+    <CommunityResult message={message}/>
+    {canEdit && <button ref={editButton} type="button" className="btn secondary" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
+  </section>;
 }
 
 export function CommunitySelector(p: PageProps) {
@@ -226,7 +229,7 @@ export function TeamPage(p: PageProps) {
       <CommunityResult message={result?.id === member.id ? result.message : undefined}/>
     </article>)}</section>
     {dialog && <CommunityDialog title={dialog === 'invite' ? 'Invitar integrante' : 'Invitaciones pendientes'} busy={p.busy} close={() => setDialog(null)}>{dialog === 'invite' ? <InviteForm {...p} command={localCommand} kind="MEMBER"/> : <InvitationsList {...p} command={localCommand}/>}</CommunityDialog>}
-    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} resultFocus="local" busy={p.busy} label="Guardar permisos" onClose={() => setEditor(null)} onConfirm={async () => { setError(null); try { const saved = await localCommand('UPDATE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/></ConfirmDialog>}
+    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} busy={p.busy} label="Guardar permisos" onClose={() => setEditor(null)} onConfirm={async () => { setError(null); try { const saved = await localCommand('UPDATE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/></ConfirmDialog>}
     {remove && <ConfirmDialog title="Retirar acceso" resultFocus="local" busy={p.busy} danger label="Retirar acceso" onClose={() => setRemove(null)} onConfirm={async () => { setError(null); try { const index = team.findIndex(m => m.id === remove.id); const saved = await localCommand('UPDATE_MEMBER', { id: remove.id, version: remove.version, active: false, permissions: [] }); setResult({ id: remove.id, message: saved.message, removed: { ...remove, active: false }, index }); setRemove(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p><strong>{remove.person?.name}</strong> dejará de operar en esta comunidad. Sus registros anteriores se conservarán.</p></ConfirmDialog>}
   </>;
 }

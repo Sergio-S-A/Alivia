@@ -12,7 +12,7 @@ import { configuredUsers, readAccounts } from './auth.mjs';
 import { initializeNgoAccess } from './ngo-access.mjs';
 import { initializeResponderAccess, responderTables } from './responder-access.mjs';
 import { initializeEmergencyAccess, coordinationTables } from './emergency-access.mjs';
-import { publicIdentity, selectLoginContext } from './identity-access.mjs';
+import { publicIdentity, resolvePrimaryAccessType, selectLoginContext } from './identity-access.mjs';
 
 const schemaVersion = 7;
 const communityTables = ['memberships', 'admissions', 'invitations', 'centers'];
@@ -392,6 +392,57 @@ class StateStore {
             }
             const userRow = this.#query('SELECT data FROM users WHERE lower(email) = ?').get(email);
             return userRow ? JSON.parse(userRow.data) : null;
+        });
+    }
+
+    lookupLoginCandidates({ username, operationalMode }) {
+        return this.#transaction('DEFERRED', () => {
+            const rows = this.#query("SELECT data FROM loginAliases WHERE username = ? AND access_type != 'ADMIN' ORDER BY ordinal").all(username);
+            const seen = new Set();
+            const candidates = [];
+            for (const row of rows) {
+                const userId = JSON.parse(row.data).userId;
+                if (seen.has(userId)) continue;
+                seen.add(userId);
+                const user = this.user(userId);
+                if (!user) continue;
+                if (!operationalMode) {
+                    candidates.push(user);
+                    continue;
+                }
+                const cred = this.credential(userId);
+                if (!cred) continue;
+                candidates.push({ ...user, email: cred.email, salt: cred.salt, passwordHash: cred.passwordHash, active: Boolean(user.active && cred.active) });
+            }
+            return candidates;
+        });
+    }
+
+    selectPrimaryLoginContext(userId) {
+        return this.#transaction('IMMEDIATE', () => {
+            const settingsRows = this.#query("SELECT key, value FROM settings WHERE key IN ('identityAccessVersion', 'responderAccessVersion')").all();
+            const scope = Object.fromEntries(settingsRows.map(row => [row.key, JSON.parse(row.value)]));
+            const userRow = this.#query('SELECT data FROM users WHERE id = ?').get(userId);
+            if (!userRow) return null;
+            const user = JSON.parse(userRow.data);
+            scope.loginAliases = this.#query('SELECT data FROM loginAliases WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            scope.memberships = this.#query('SELECT data FROM memberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            scope.ngoMemberships = this.#query('SELECT data FROM ngoMemberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            if (scope.responderAccessVersion) {
+                scope.brigadeMemberships = this.#query('SELECT data FROM brigadeMemberships WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+                scope.brigades = this.#query('SELECT data FROM brigades ORDER BY ordinal').all().map(row => JSON.parse(row.data));
+                scope.supervisionAccesses = this.#query('SELECT data FROM supervisionAccesses WHERE user_id = ? ORDER BY ordinal').all(userId).map(row => JSON.parse(row.data));
+            }
+            const accessType = resolvePrimaryAccessType(scope, user);
+            if (!accessType) return null;
+            selectLoginContext(scope, user, accessType);
+            const nextData = JSON.stringify(user);
+            if (nextData !== userRow.data) {
+                this.#query('UPDATE users SET data = ? WHERE id = ?').run(nextData, userId);
+                this.#cachedRaw = null;
+                this.#cachedDataVersion = null;
+            }
+            return { user, identity: publicIdentity(scope, user) };
         });
     }
 
