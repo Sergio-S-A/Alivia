@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { matching } from './matching.mjs';
 import { writeBackupManifest } from './recovery.mjs';
 
-export function startMaintenance(store, { backupDirectory, backupMinutes = 60, intervalMs = 60000 } = {}) {
+export function startMaintenance(store, { backupDirectory, backupMinutes = 60, intervalMs = 60000, onMaintenance } = {}) {
   if (!Number.isFinite(backupMinutes) || backupMinutes < 1 || backupMinutes > 10080) throw new Error('Intervalo de respaldo inválido.');
   let backingUp = false, lastBackup = 0, running = null;
   const status = { lastRun: null, lastBackup: null, failure: null };
@@ -10,6 +10,8 @@ export function startMaintenance(store, { backupDirectory, backupMinutes = 60, i
     try {
       store.integrity();
       store.update(d => matching(d));
+      store.pruneExpiredCommands?.();
+      onMaintenance?.();
       status.lastRun = new Date().toISOString();
       if (backupDirectory && !backingUp && Date.now() - lastBackup >= backupMinutes * 60000) {
         backingUp = true;

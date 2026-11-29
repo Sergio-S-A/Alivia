@@ -1,7 +1,16 @@
 import { readFileSync, existsSync } from "node:fs";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+
+function scryptAsync(password, salt, keylen) {
+    return new Promise((resolveHash, rejectHash) => {
+        scrypt(password, salt, keylen, (error, derivedKey) => {
+            if (error) rejectHash(error);
+            else resolveHash(derivedKey);
+        });
+    });
+}
 
 export const defaultCleanDirectory = fileURLToPath(new URL('../.local/operation', import.meta.url));
 export const useCleanDefault = !process.env.RETO21_DATA_DIR && !['demo', 'development'].includes(process.env.RETO21_MODE) && existsSync(`${defaultCleanDirectory}/state.sqlite`);
@@ -29,6 +38,19 @@ export function passwordRecord(password) {
     return {
         salt,
         passwordHash: scryptSync(password, salt, 64).toString("hex"),
+    };
+}
+export async function passwordRecordAsync(password) {
+    if (
+        typeof password !== "string" ||
+        password.length < 12 ||
+        password.length > 128
+    )
+        throw new Error("Usa una contraseña de 12 a 128 caracteres.");
+    const salt = randomBytes(16).toString("hex");
+    return {
+        salt,
+        passwordHash: (await scryptAsync(password, salt, 64)).toString("hex"),
     };
 }
 export function readAccounts(path, users) {
@@ -72,6 +94,14 @@ export function configuredUsers(accounts, users) {
 export function validPassword(user, password) {
     if (typeof password !== "string" || password.length > 128) return false;
     const candidate = scryptSync(password, user?.salt || "missing-account", 64);
+    return Boolean(
+        user?.active && typeof user.passwordHash === 'string' && /^[a-f0-9]{128}$/.test(user.passwordHash) &&
+        timingSafeEqual(candidate, Buffer.from(user.passwordHash, "hex")),
+    );
+}
+export async function validPasswordAsync(user, password) {
+    if (typeof password !== "string" || password.length > 128) return false;
+    const candidate = await scryptAsync(password, user?.salt || "missing-account", 64);
     return Boolean(
         user?.active && typeof user.passwordHash === 'string' && /^[a-f0-9]{128}$/.test(user.passwordHash) &&
         timingSafeEqual(candidate, Buffer.from(user.passwordHash, "hex")),

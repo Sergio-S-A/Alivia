@@ -109,7 +109,7 @@ export function acceptInvitation(d, user, token) {
   return { message: invite.kind === 'COMMUNITY' ? 'Invitación aceptada. Completa el registro de tu comunidad.' : 'Acceso a la comunidad activado.' };
 }
 
-export function registerIdentity(d, body) {
+export function registerIdentity(d, body, hashedPassword = null) {
   if (identityEnabled(d)) {
     fieldsOnly(body, ['name', 'username', 'accessType', 'password', 'invitationToken']);
     if (!text(body.name, 180) || typeof body.password !== 'string' || body.password.length < 12 || body.password.length > 128) fail('Indica tu nombre y una contraseña de 12 a 128 caracteres.', 422);
@@ -121,7 +121,7 @@ export function registerIdentity(d, body) {
     const user = { id: id(), name: body.name.trim(), role: 'PENDING', entityId: null, active: true, authVersion: 0, identityVersion: 1, identityType: body.accessType, accountState: 'ACTIVE', accountVersion: 1 };
     addLoginAlias(d, user, body.accessType, username, { invitationId: invite?.id });
     d.users.push(user);
-    const credential = { userId: user.id, active: true, ...passwordRecord(body.password) };
+    const credential = { userId: user.id, active: true, ...(hashedPassword ?? passwordRecord(body.password)) };
     audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, { accessType: body.accessType });
     if (invite) acceptInvitation(d, user, body.invitationToken);
     return { credential, result: { user: publicIdentity(d, responderActor(d, ngoActor(d, communityActor(d, user)))) } };
@@ -134,13 +134,13 @@ export function registerIdentity(d, body) {
   if (d.users.some(u => normalizedEmail(u.email) === email)) fail('Ese correo ya tiene una cuenta. Inicia sesión para continuar.', 409);
   if (body.invitationToken) { const invite = findInvitation(d, body.invitationToken); if (invite.email !== email) fail('Usa el correo al que se dirigió la invitación.', 403); }
   const user = { id: id(), name: body.name.trim(), email, role: 'PENDING', entityId: null, active: true, authVersion: 0 };
-  const credential = { userId: user.id, email, active: true, ...passwordRecord(body.password) };
+  const credential = { userId: user.id, email, active: true, ...(hashedPassword ?? passwordRecord(body.password)) };
   d.users.push(user); audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, {});
   if (body.invitationToken) acceptInvitation(d, user, body.invitationToken);
   return { credential, result: { user: publicUser(ngoActor(d, communityActor(d, user))) } };
 }
 
-export function activateAdministrator(d, body) {
+export function activateAdministrator(d, body, hashedPassword = null) {
   fieldsOnly(body, ['token', 'name', 'password']);
   if (!d.bootstrap || !sameToken(body.token, d.bootstrap.tokenHash) || Date.parse(d.bootstrap.expiresAt) <= Date.now()) fail('La configuración inicial no está disponible o el código venció.', 410);
   if (!text(body.name, 180) || typeof body.password !== 'string' || body.password.length < 12 || body.password.length > 128) fail('Indica tu nombre y una contraseña de 12 a 128 caracteres.', 422);
@@ -149,7 +149,7 @@ export function activateAdministrator(d, body) {
   if (!user) fail('Reserva de superadmin inválida.', 409);
   Object.assign(user, { name: body.name.trim(), active: true, authVersion: (user.authVersion ?? 0) + 1 });
   if (identityEnabled(d)) user.accountState = 'ACTIVE';
-  const credential = { userId: user.id, email: user.email, active: true, ...passwordRecord(body.password) };
+  const credential = { userId: user.id, email: user.email, active: true, ...(hashedPassword ?? passwordRecord(body.password)) };
   delete d.bootstrap; audit(d, user, 'SUPERADMIN_ACTIVADO', user.id, {});
   return { credential, result: { user: publicIdentity(d, user) } };
 }
