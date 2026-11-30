@@ -1,6 +1,6 @@
 import { fail } from './domain-core.mjs';
 
-export const communityPermissions = ['requests', 'centers', 'members'];
+export const communityPermissions = ['requests', 'receipts', 'centers', 'members'];
 export const isOpenRequest = (d, request) => request.emergencyId == null || d.emergencies.some(e => e.id === request.emergencyId && e.state === 'ACTIVA');
 
 export function communityActor(d, user) {
@@ -22,5 +22,6 @@ export function requireCommunityPermission(d, user, permission) {
 
 export function guardCommunityCommand(d, user, type) {
   if (['CREATE_REQUEST', 'AMEND_REQUEST'].includes(type)) requireCommunityPermission(d, user, 'requests');
-  if (['RECEIVE', 'AUTHORIZE_REPLACEMENT'].includes(type)) requireCommunityPermission(d, user, 'representative');
+  if (type === 'RECEIVE') requireCommunityPermission(d, user, 'receipts');
+  if (type === 'AUTHORIZE_REPLACEMENT') requireCommunityPermission(d, user, 'representative');
 }

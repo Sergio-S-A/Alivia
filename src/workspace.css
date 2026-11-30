@@ -1,8 +1,8 @@
 /* Shared navigation, operation tracking and result states. */
 .app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 .main-content{flex:1;min-height:0}
-.workspace-stage{width:min(100%,1060px);margin-inline:auto;min-width:0}
-.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:64px;align-items:center;margin-left:252px;padding:8px 32px;border-bottom:1px solid var(--border);background:var(--surface);gap:12px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
+.workspace-stage{width:100%;max-width:none;margin-inline:0;min-width:0}
+.mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:66px;align-items:center;margin-left:268px;padding:10px 36px;border-bottom:1px solid var(--border);background:var(--surface);gap:14px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
 .operation-result{display:flex;align-items:flex-start;gap:12px;border:1px solid #a9d5c7;background:#edf8f3;border-radius:10px;padding:16px;margin-bottom:20px;color:#205b49;scroll-margin-top:80px}
 .operation-result>div{flex:1;min-width:0}.operation-result p{margin:3px 0 5px}.operation-result small{color:#376c5b}.operation-result .icon-btn{border:0;flex-shrink:0}
 .page-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:160px;color:var(--muted)}
@@ -51,8 +51,8 @@
 
 @media(max-width:480px){.contribution-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.contribution-nav>a{min-width:0;justify-content:center;text-align:center;padding:10px 8px}}
 
-.session-identity{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.session-person{min-width:0;flex:1}.session-account{display:flex;align-items:baseline;gap:8px;font-size:13px}.session-account strong{white-space:nowrap}.session-account>span{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0;line-height:1.5}.session-entity>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity>svg{flex-shrink:0}.session-organization{appearance:none;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;cursor:pointer}.session-organization:hover .session-entity{color:var(--primary-dark);text-decoration:underline}.session-organization:focus-visible{outline:2px solid var(--primary);outline-offset:4px}.session-environment{flex-shrink:0;font-size:11px;font-weight:600;padding:4px 8px;border:1px solid #d9b96d;border-radius:5px;background:#fff8e6;color:#5a4317}
-@media(min-width:1500px){.mobile-bar{margin-left:268px;padding-inline:36px}}
+.session-identity{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.session-person{min-width:0;flex:1}.session-account{display:flex;align-items:baseline;gap:10px;font-size:15px}.session-account strong{white-space:nowrap}.session-account>span{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted);min-width:0;line-height:1.5}.session-entity>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity>svg{flex-shrink:0}.session-organization{appearance:none;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;cursor:pointer}.session-organization:hover .session-entity{color:var(--primary-dark);text-decoration:underline}.session-organization:focus-visible{outline:2px solid var(--primary);outline-offset:4px}.session-environment{flex-shrink:0;font-size:12px;font-weight:600;padding:4px 10px;border:1px solid #d9b96d;border-radius:6px;background:#fff8e6;color:#5a4317}
+@media(min-width:1500px){.mobile-bar{margin-left:276px;padding-inline:44px}}
 @media(min-width:761px) and (max-width:1180px){.mobile-bar{margin-left:225px;padding-inline:24px}}
 @media(max-width:760px){.mobile-bar{margin-left:0;height:auto;min-height:72px;padding:8px 12px;gap:8px}.mobile-bar>.alivia-logo{display:block;width:70px;height:34px}.mobile-bar>.mobile-menu{display:inline-flex;width:44px;min-width:44px;padding:8px;justify-content:center}.session-account{display:block;font-size:12px;line-height:1.4}.session-account>span{display:block;font-size:11px}.session-entity{font-size:11px}.session-identity{gap:5px}.session-environment{font-size:10px;padding:3px 5px}}
 
@@ -226,18 +226,18 @@
 /* Clear "Where am I?" identity in the top bar: bold entity + subtle role pill. */
 .session-role-pill {
   display: inline-block;
-  padding: 1px 7px;
+  padding: 2px 9px;
   border-radius: 999px;
   background: #e6f4f6;
   color: var(--primary-dark);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.45;
   white-space: nowrap;
 }
 .session-entity-name {
   color: var(--deep);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -261,7 +261,7 @@
 }
 .continuity-notice,
 .main-content > .error-feedback {
-  left: calc(252px + 24px);
+  left: calc(268px + 24px);
   right: 24px;
   width: auto;
   max-width: 560px;
@@ -452,15 +452,15 @@
   }
 }
 
-/* Fixed left axis aligned with main-content so headings never shift horizontally between routes. */
+/* Fixed left axis aligned with main-content and full available width on desktop. */
 .focused-form-shell {
   width: 100%;
-  max-width: 960px;
+  max-width: none;
   margin-inline: 0;
 }
 
 .focused-form-shell.request-form-shell {
-  max-width: 1180px;
+  max-width: none;
 }
 
 .list-pagination {

@@ -4,7 +4,7 @@ export type AccessType = Exclude<Role, 'PENDING'>;
 export interface LoginAccess { accessType: AccessType; username: string }
 export type Point = [number, number];
 export interface MapContext { position: Point; name: string }
-export type CommunityPermission = 'requests' | 'centers' | 'members';
+export type CommunityPermission = 'requests' | 'receipts' | 'centers' | 'members';
 export type BrigadePermission = 'transfers' | 'members';
 export interface Brigade { id: string; name: string; zone?: string; contact?: string; administrativeArea?: AdministrativeArea; active?: boolean; version?: number; responsibleId?: string }
 export interface BrigadeMembership { id: string; userId: string; brigadeId: string; role: 'RESPONSIBLE' | 'MEMBER'; permissions: BrigadePermission[]; active: boolean; version: number; brigadeName?: string; person?: User }

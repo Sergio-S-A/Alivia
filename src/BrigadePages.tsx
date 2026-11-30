@@ -10,6 +10,7 @@ import { AddPersonalAccess } from './IdentityPages';
 import { AccountStatus } from './IdentityFields';
 import { BrigadeFields, BrigadePermissionFields, ResponderEditor, ResponderInvitations, ResponderInviteForm } from './ResponderForms';
 import { brigadePermissionLabels, canBrigade, responsibleBrigade } from './responder-permissions';
+import { brigadeRolePresets, describeMemberRole } from './team-roles';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
 
 export function BrigadeAdmissionPage(p: PageProps) {
@@ -50,10 +51,15 @@ export function BrigadeTeam(p: PageProps) {
   const [invite, setInvite] = useState(false), [editor, setEditor] = useState<BrigadeMembership | null>(null), [removed, setRemoved] = useState<BrigadeMembership | null>(null), [permissions, setPermissions] = useState<BrigadePermission[]>([]), [error, setError] = useState<unknown>();
   if (!p.data.responderAccessVersion || !canBrigade(p.data, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo"/></>;
   return <><Header title="Equipo" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar integrante</button>}/><ErrorBox error={error}/>
-    <Panel title="Integrantes">{p.data.brigadeTeam?.filter(m => m.active).map(member => <article className="compact-record" key={member.id}><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span>{member.role === 'RESPONSIBLE' ? 'Responsable de brigada' : member.permissions.length ? member.permissions.map(k => brigadePermissionLabels[k]).join(' · ') : 'Solo consulta'}</span></div>{member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.brigadePermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" onClick={() => { setEditor(member); setPermissions(member.permissions); }}>Permisos</button><button className="btn secondary" onClick={() => setRemoved(member)}>Retirar acceso</button></div>}</article>)}</Panel>
+    <Panel title="Integrantes">{p.data.brigadeTeam?.filter(m => m.active).map(member => {
+      const roleInfo = member.role === 'RESPONSIBLE'
+        ? { title: 'Responsable de brigada', summary: 'Acceso completo a traslados y equipo.' }
+        : describeMemberRole(member.permissions, brigadeRolePresets, brigadePermissionLabels);
+      return <article className="compact-record" key={member.id}><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span className="member-role-line"><b>{roleInfo.title}</b> · {roleInfo.summary}</span></div>{member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.brigadePermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" onClick={() => { setEditor(member); setPermissions(member.permissions); }}>Rol y permisos</button><button className="btn secondary" onClick={() => setRemoved(member)}>Retirar acceso</button></div>}</article>;
+    })}</Panel>
     <Panel title="Invitaciones pendientes"><ResponderInvitations {...p}/></Panel>
     {invite && <ResponderEditor title="Invitar integrante de brigada" busy={p.busy} close={() => setInvite(false)}><ResponderInviteForm {...p} kind="BRIGADE_MEMBER"/></ResponderEditor>}
-    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} label="Guardar permisos" showCancel={false} busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setEditor(null); } catch (error) { setError(error); setEditor(null); } }}><BrigadePermissionFields value={permissions} change={setPermissions} allowed={p.data.user.brigadePermissions ?? []}/></ConfirmDialog>}
+    {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} label="Guardar cambios" showCancel={false} busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setEditor(null); } catch (error) { setError(error); setEditor(null); } }}><BrigadePermissionFields value={permissions} change={setPermissions} allowed={p.data.user.brigadePermissions ?? []}/></ConfirmDialog>}
     {removed && <ConfirmDialog title="Retirar acceso a la brigada" label="Retirar acceso" danger busy={p.busy} onClose={() => setRemoved(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: removed.id, version: removed.version, active: false, permissions: [] }); setRemoved(null); } catch (error) { setError(error); setRemoved(null); } }}><p>{removed.person?.name} dejará de operar en esta brigada. Sus registros anteriores se conservan.</p></ConfirmDialog>}
   </>;
 }

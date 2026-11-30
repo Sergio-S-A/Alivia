@@ -62,88 +62,90 @@ export default function ProfilePage(p: PageProps) {
     <div className="profile-page-shell">
       <Header title="Perfil" description={entity.name}/>
 
-      <Panel title={panelTitle}>
-        <div className="profile-panel-body">
-          <Suspense fallback={<p role="status">Cargando datos…</p>}>
-            {user.role === 'COM' ? <CommunityProfileCard {...p}/> : user.role === 'ONG' ? <NgoProfile {...p} embedded/> : <BrigadeProfile {...p} embedded/>}
-          </Suspense>
-        </div>
-      </Panel>
+      <div className="profile-grid">
+        <Panel title={panelTitle}>
+          <div className="profile-panel-body">
+            <Suspense fallback={<p role="status">Cargando datos…</p>}>
+              {user.role === 'COM' ? <CommunityProfileCard {...p}/> : user.role === 'ONG' ? <NgoProfile {...p} embedded/> : <BrigadeProfile {...p} embedded/>}
+            </Suspense>
+          </div>
+        </Panel>
 
-      <Panel title="Cuenta y roles">
-        <div className="profile-panel-body profile-account-section">
-          <Meta items={[
-            ['Persona', user.name],
-            ...(user.username ? [['Usuario', `@${user.username}`] as [string, string]] : []),
-            ['Espacio actual', `${accessLabels[user.role as AccessType] ?? user.role} · ${entity.name}`],
-          ]}/>
+        <Panel title="Cuenta y roles">
+          <div className="profile-panel-body profile-account-section">
+            <Meta items={[
+              ['Persona', user.name],
+              ...(user.username ? [['Usuario', `@${user.username}`] as [string, string]] : []),
+              ['Espacio actual', `${accessLabels[user.role as AccessType] ?? user.role} · ${entity.name}`],
+            ]}/>
 
-          <ErrorBox error={error}/>
-          <CommunityResult message={message}/>
+            <ErrorBox error={error}/>
+            <CommunityResult message={message}/>
 
-          {uniqueOwnedRoles.length > 1 && (
-            <div className="profile-primary-role">
-              <label>
-                Rol principal al iniciar sesión
-                <select
-                  value={activePrimary}
-                  disabled={p.busy}
-                  onChange={event => setSelectedPrimary(event.target.value as AccessType)}
-                >
-                  {uniqueOwnedRoles.map(role => (
-                    <option key={role} value={role}>{accessLabels[role]}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={p.busy || !activePrimary || activePrimary === currentPrimary}
-                onClick={() => activePrimary && void savePrimaryRole(activePrimary)}
-              >
-                <CheckCircle2 size={15} aria-hidden="true"/>Guardar rol principal
-              </button>
-              <small className="field-hint">Al iniciar sesión con tu usuario y contraseña entrarás directamente a este rol.</small>
-            </div>
-          )}
-
-          {otherContexts.length > 0 && (
-            <div className="profile-roles-block">
-              <h3>Cambiar de espacio ahora</h3>
-              <div className="organization-role-list">
-                {otherContexts.map(ctx => (
-                  <button
-                    key={ctx.value}
-                    type="button"
-                    className="btn secondary"
+            {uniqueOwnedRoles.length > 1 && (
+              <div className="profile-primary-role">
+                <label>
+                  Rol principal al iniciar sesión
+                  <select
+                    value={activePrimary}
                     disabled={p.busy}
-                    onClick={() => {
-                      setError(null);
-                      void p.command(ctx.type, ctx.payload).catch(setError);
-                    }}
+                    onChange={event => setSelectedPrimary(event.target.value as AccessType)}
                   >
-                    <ArrowLeftRight size={15} aria-hidden="true"/>Ir a {ctx.name}
-                  </button>
-                ))}
+                    {uniqueOwnedRoles.map(role => (
+                      <option key={role} value={role}>{accessLabels[role]}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={p.busy || !activePrimary || activePrimary === currentPrimary}
+                  onClick={() => activePrimary && void savePrimaryRole(activePrimary)}
+                >
+                  <CheckCircle2 size={15} aria-hidden="true"/>Guardar rol principal
+                </button>
+                <small className="field-hint">Al iniciar sesión con tu usuario y contraseña entrarás directamente a este rol.</small>
               </div>
-            </div>
-          )}
+            )}
 
-          {activationLinks.length > 0 && (
-            <div className="profile-roles-block">
-              <h3>Operar también con otro rol</h3>
-              <p className="field-hint">Usa tu misma cuenta para activar otro rol y alternar desde el panel izquierdo sin cerrar sesión.</p>
-              <div className="organization-role-links">
-                {activationLinks.map(item => (
-                  <Link key={item.to} to={item.to} className="btn secondary">
-                    <Plus size={15} aria-hidden="true"/>{item.label}
-                  </Link>
-                ))}
+            {otherContexts.length > 0 && (
+              <div className="profile-roles-block">
+                <h3>Cambiar de espacio ahora</h3>
+                <div className="organization-role-list">
+                  {otherContexts.map(ctx => (
+                    <button
+                      key={ctx.value}
+                      type="button"
+                      className="btn secondary"
+                      disabled={p.busy}
+                      onClick={() => {
+                        setError(null);
+                        void p.command(ctx.type, ctx.payload).catch(setError);
+                      }}
+                    >
+                      <ArrowLeftRight size={15} aria-hidden="true"/>Ir a {ctx.name}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      </Panel>
+            )}
+
+            {activationLinks.length > 0 && (
+              <div className="profile-roles-block">
+                <h3>Operar también con otro rol</h3>
+                <p className="field-hint">Usa tu misma cuenta para activar otro rol y alternar desde el panel izquierdo sin cerrar sesión.</p>
+                <div className="organization-role-links">
+                  {activationLinks.map(item => (
+                    <Link key={item.to} to={item.to} className="btn secondary">
+                      <Plus size={15} aria-hidden="true"/>{item.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Panel>
+      </div>
     </div>
   );
 }

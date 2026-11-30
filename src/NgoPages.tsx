@@ -11,6 +11,7 @@ import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError,
 import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './CommunityForms';
 import { useDraft } from './useDraft';
 import { canNgo, ngoPermissionLabels } from './ngo-permissions';
+import { describeMemberRole, ngoRolePresets, RolePresetSelector } from './team-roles';
 import { AccountStatus, UsernameField } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog as NgoDialog, CommunityResult as NgoResult } from './CommunityFeedback';
@@ -55,7 +56,7 @@ export function NgoProfile(p: PageProps & { embedded?: boolean }) {
   </>;
 }
 function NgoPermissionFields({ value, change, allowed }: { value: NgoPermission[]; change: (value: NgoPermission[]) => void; allowed: NgoPermission[] }) {
-  return <fieldset className="permission-fields"><legend>Permisos</legend><p className="field-hint">Consultar la ONG siempre está incluido.</p>{allowed.map(permission => <label className="check" key={permission}><input type="checkbox" checked={value.includes(permission)} onChange={event => change(event.target.checked ? [...value, permission] : value.filter(p => p !== permission))}/>{ngoPermissionLabels[permission]}</label>)}</fieldset>;
+  return <RolePresetSelector value={value} onChange={change} allowed={allowed} presets={ngoRolePresets} labels={ngoPermissionLabels}/>;
 }
 export function NgoInviteForm(p: PageProps & { member?: boolean }) {
   const [email, setEmail] = useState(''), [permissions, setPermissions] = useState<NgoPermission[]>([]), [error, setError] = useState<unknown>(), [link, setLink] = useState(''), [copied, setCopied] = useState(false);
@@ -87,11 +88,18 @@ export function NgoTeam(p: PageProps) {
   const command = localNgoCommand(p);
   return <><Header title="Equipo" action={<button className="btn primary" disabled={p.busy} onClick={() => setDialog('invite')}><Plus size={17}/>Invitar integrante</button>}/>
     {pending.length > 0 && <button className="btn secondary pending-invitations" onClick={() => setDialog('pending')}>Invitaciones pendientes · {pending.length}</button>}
-    <section className="community-team-list" aria-label="Integrantes de la ONG">{rows.map(member => <article className="community-member" key={member.id}><div className="community-member-summary"><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span>{!member.active ? 'Acceso retirado' : member.role === 'RESPONSIBLE' ? 'Responsable de ONG' : member.permissions.length ? member.permissions.map(key => ({ inventory: 'Inventario', contributions: 'Aportes', deliveries: 'Entregas', members: 'Equipo' })[key]).join(' · ') : 'Solo consulta'}</span></div>
-      {member.active && member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.ngoPermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" disabled={p.busy} onClick={() => { setEditor(structuredClone(member)); setPermissions([...member.permissions]); setError(undefined); }}>Permisos</button><button className="btn danger" disabled={p.busy} onClick={() => { setRemoved(structuredClone(member)); setError(undefined); }}>Retirar acceso</button></div>}
-    </div><NgoResult message={result?.id === member.id ? result.message : undefined}/></article>)}</section>
+    <section className="community-team-list" aria-label="Integrantes de la ONG">{rows.map(member => {
+      const roleInfo = !member.active
+        ? { title: 'Acceso retirado', summary: '' }
+        : member.role === 'RESPONSIBLE'
+          ? { title: 'Responsable de ONG', summary: 'Acceso completo a inventario, aportes, despachos y equipo.' }
+          : describeMemberRole(member.permissions, ngoRolePresets, ngoPermissionLabels);
+      return <article className="community-member" key={member.id}><div className="community-member-summary"><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span className="member-role-line"><b>{roleInfo.title}</b>{roleInfo.summary && <> · {roleInfo.summary}</>}</span></div>
+      {member.active && member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.ngoPermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" disabled={p.busy} onClick={() => { setEditor(structuredClone(member)); setPermissions([...member.permissions]); setError(undefined); }}>Rol y permisos</button><button className="btn danger" disabled={p.busy} onClick={() => { setRemoved(structuredClone(member)); setError(undefined); }}>Retirar acceso</button></div>}
+    </div><NgoResult message={result?.id === member.id ? result.message : undefined}/></article>;
+    })}</section>
     {dialog && <NgoDialog title={dialog === 'invite' ? 'Invitar integrante' : 'Invitaciones pendientes'} busy={p.busy} close={() => setDialog(undefined)}>{dialog === 'invite' ? <NgoInviteForm {...p} command={command} member/> : <NgoInvitations {...p} command={command}/>}</NgoDialog>}
-    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} label="Guardar permisos" busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { setError(undefined); try { const saved = await command('UPDATE_NGO_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><NgoPermissionFields value={permissions} change={setPermissions} allowed={p.data.user.ngoPermissions ?? []}/></ConfirmDialog>}
+    {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} label="Guardar cambios" busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { setError(undefined); try { const saved = await command('UPDATE_NGO_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><NgoPermissionFields value={permissions} change={setPermissions} allowed={p.data.user.ngoPermissions ?? []}/></ConfirmDialog>}
     {removed && <ConfirmDialog title="Retirar acceso a la ONG" resultFocus="local" label="Retirar acceso" busy={p.busy} danger onClose={() => setRemoved(null)} onConfirm={async () => { setError(undefined); try { const saved = await command('UPDATE_NGO_MEMBER', { id: removed.id, version: removed.version, active: false, permissions: [] }); setResult({ id: removed.id, message: saved.message, removed: { ...removed, active: false }, index: members.findIndex(m => m.id === removed.id) }); setRemoved(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p>{removed.person?.name} dejará de operar en esta ONG. Sus registros anteriores se conservan.</p></ConfirmDialog>}
   </>;
 }

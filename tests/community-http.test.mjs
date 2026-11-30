@@ -35,10 +35,10 @@ test('HTTP: primer uso, alta, sesión vigente, delegación, revocación e idempo
   assert.equal(dashboard.status, 200); assert.equal(dashboard.body.user.communityRole, 'REPRESENTATIVE');
   assert.equal(dashboard.body.communes.length, 1); assert.equal(dashboard.body.communes[0].population, null);
   assert.equal(dashboard.body.emergencies.length, 0); assert.equal(dashboard.body.demoMode, false);
-  assert.deepEqual(dashboard.body.centerFunctions, ['Acopio', 'Recepción', 'Distribución']);
+  assert.deepEqual(dashboard.body.centerFunctions, ['Recepción', 'Distribución']);
   const centerPayload = { name: 'Centro HTTP', function: 'Función libre', position: [-5, -80], reference: 'Referencia de prueba', locationConfirmed: true };
   const invalidCenter = await action(rep.cookie, 'SAVE_CENTER', centerPayload); assert.equal(invalidCenter.status, 422); assert.ok(invalidCenter.body.fields.function);
-  assert.equal((await action(rep.cookie, 'SAVE_CENTER', { ...centerPayload, function: 'Acopio' })).status, 200);
+  assert.equal((await action(rep.cookie, 'SAVE_CENTER', { ...centerPayload, function: 'Recepción' })).status, 200);
   const invitation = await action(rep.cookie, 'INVITE_MEMBER', { email: 'collab@example.test', permissions: ['requests'] });
   const member = await call('/register', { name: 'Colaborador', email: 'collab@example.test', password, invitationToken: invitation.body.invitationToken }); assert.equal(member.status, 201);
   const payload = { emergencyId: null, population: 2, situation: 'Prueba', justification: 'Necesidad de prueba', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'agua', quantity: 1 }] }, key = randomUUID();

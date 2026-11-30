@@ -1,6 +1,6 @@
 /* Shared Alivía design tokens. Component styles live in styles.css and maps.css. */
-:root{--surface:#fff;--green:#237458;--amber:#91621a;--red:#a33b46;font-family:'Inter',system-ui,sans-serif;color:var(--text);background:var(--canvas);font-synthesis:none;font-size:14px;line-height:1.55;font-weight:400}
-:root{--ui-body:clamp(14px,.3vw + 11px,16px);--ui-label:clamp(13px,.22vw + 10.5px,15px);--ui-caption:clamp(12px,.2vw + 10px,14px)}
+:root{--surface:#fff;--green:#237458;--amber:#91621a;--red:#a33b46;font-family:'Inter',system-ui,sans-serif;color:var(--text);background:var(--canvas);font-synthesis:none;font-size:15.5px;line-height:1.55;font-weight:400}
+:root{--ui-body:clamp(15.5px,.22vw + 13px,17px);--ui-label:clamp(14.5px,.18vw + 12.2px,16px);--ui-caption:clamp(13px,.14vw + 11.2px,14.5px)}
 :root {
   --primary: #087f9c;
   --primary-dark: #0a5266;

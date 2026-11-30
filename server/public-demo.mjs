@@ -43,7 +43,7 @@ export function preparePublicDemo(directory) {
     const primary = community('jose.ramos', 'José Ramos', 'Sector El Arenal', [-5.201467209999976, -80.62278888999998], 'Local comunal Sector El Arenal, Castilla, Piura.', 140);
     const second = community('maria.torres', 'María Torres', 'Barrio Santa Rosa', [-5.1912, -80.6195], 'Plaza principal Barrio Santa Rosa, Castilla, Piura.', 95);
     const third = community('elena.vega', 'Elena Vega', 'A.H. Campo Verde', [-5.2088, -80.6174], 'Losa deportiva A.H. Campo Verde, Castilla, Piura.', 110);
-    person('lucia.rojas', 'COM', 'Lucía Rojas', run(primary.owner, 'INVITE_MEMBER', { username: 'lucia.rojas', permissions: ['requests'] }).invitationToken);
+    person('lucia.rojas', 'COM', 'Lucía Rojas', run(primary.owner, 'INVITE_MEMBER', { username: 'lucia.rojas', permissions: ['receipts'] }).invitationToken);
     const futureExpiry = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
     const ngo = (username, name, title, warehouseName, position, reference, contact, stockItems) => {
       const owner = person(username, 'ONG', name);

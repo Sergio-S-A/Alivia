@@ -46,27 +46,45 @@ export function RequestsPage({ data }: PageProps) {
   const total = data.workspace.pagination.requests?.total ?? rows.length;
   const canRequest = data.communityAccessVersion ? data.user.permissions?.includes('requests')
     : data.emergencies.find(event => event.id === data.activeEmergencyId)?.state === 'ACTIVA';
-  return <section className="community-requests">
-    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
-      <Header title="Solicitudes"/>
-    </WorkspaceRefreshContext.Provider>
-    {canRequest && <Link to="/comuna/solicitudes/nueva" className="btn primary"><Plus size={17} aria-hidden="true"/>Nueva solicitud</Link>}
-    <details className="community-list-filters">
-      <summary>Filtrar solicitudes{status && <Badge state={status}/>}</summary>
-      <div className="community-request-filter">
-        {workspace?.emergencyFilter}
-        <label>Estado
-          <select value={status} onChange={event => setStatus(event.target.value)}>
-            <option value="">Todos los estados</option><option value="PRESENTADA">Presentada</option>
-            <option value="EN_ATENCION">En atención</option><option value="PARCIAL">Atención parcial</option>
-            <option value="ATENDIDA">Atendida</option>
-          </select>
-        </label>
+  return (
+    <section className="community-requests">
+      <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
+        <Header
+          title="Solicitudes"
+          action={
+            canRequest && (
+              <Link to="/comuna/solicitudes/nueva" className="btn primary">
+                <Plus size={17} aria-hidden="true" />
+                Nueva solicitud
+              </Link>
+            )
+          }
+        />
+      </WorkspaceRefreshContext.Provider>
+      <div className="requests-toolbar" role="region" aria-label="Filtros de solicitudes">
+        <div className="requests-toolbar-filters">
+          {workspace?.emergencyFilter}
+          <label className="requests-status-filter">
+            Estado
+            <select value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">Todos los estados</option>
+              <option value="PRESENTADA">Presentada</option>
+              <option value="EN_ATENCION">En atención</option>
+              <option value="PARCIAL">Atención parcial</option>
+              <option value="ATENDIDA">Atendida</option>
+            </select>
+          </label>
+        </div>
+        {status && <Badge state={status} />}
       </div>
-    </details>
-    {rows.length < total && <p className="community-request-count">{rows.length} de {total} solicitudes</p>}
-    <RequestList data={data} rows={rows}/>
-  </section>;
+      {rows.length < total && (
+        <p className="community-request-count">
+          {rows.length} de {total} solicitudes
+        </p>
+      )}
+      <RequestList data={data} rows={rows} />
+    </section>
+  );
 }
 export function RequestDetail({ data, command, busy, id, embedded = false, concise = false }: PageProps & { id: string; embedded?: boolean; concise?: boolean }) {
   const r = data.requests.find(x => x.id === id); if (!r) return <Missing/>;

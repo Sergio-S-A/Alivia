@@ -126,6 +126,7 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
   const { createServer } = await import('vite');
   const f = emergencyFixture();
   const previousLocation = globalThis.location;
+  const previousWindow = globalThis.window;
   const vite = await createServer({
     configFile: false,
     root: fileURLToPath(new URL('..', import.meta.url)),
@@ -137,12 +138,21 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
   });
   try {
     globalThis.location = new URL('http://localhost/comuna/solicitudes');
+    globalThis.window = { location: globalThis.location };
     const { AccessTypeField } = await vite.ssrLoadModule('/src/IdentityFields.tsx');
     const { default: RequestOverview } = await vite.ssrLoadModule('/src/RequestOverview.tsx');
     const { default: ShareTrackingBar } = await vite.ssrLoadModule('/src/ShareTrackingBar.tsx');
     const { default: Login } = await vite.ssrLoadModule('/src/landing/Login.tsx');
     const { default: ProfilePage } = await vite.ssrLoadModule('/src/ProfilePage.tsx');
     const { CommunityProfile } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
+    const { RequestsPage } = await vite.ssrLoadModule('/src/ComunaPages.tsx');
+    const { ReceiptDetail } = await vite.ssrLoadModule('/src/ReceptionForm.tsx');
+    const {
+      communityPermissionLabels,
+      communityRolePresets,
+      describeMemberRole,
+      matchRolePreset,
+    } = await vite.ssrLoadModule('/src/team-roles.tsx');
     const { ConfirmDialog, Header, WorkspaceRefreshContext } = await vite.ssrLoadModule('/src/ui.tsx');
 
     const headerHtml = renderToStaticMarkup(
@@ -250,7 +260,18 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
       ),
     );
     assert.match(comHomeHtml, /Solicitar ayuda/);
-    assert.doesNotMatch(comHomeHtml, /Editar perfil|Datos de la comunidad/);
+    assert.match(comHomeHtml, /class="community-home-grid"/);
+    assert.doesNotMatch(comHomeHtml, /Editar perfil|Datos de la comunidad|community-context-filter/);
+
+    const requestsPageHtml = renderToStaticMarkup(
+      createElement(
+        WorkspaceRefreshContext.Provider,
+        { value: { refresh: () => {}, refreshing: false, checkedAt: new Date(), unavailable: false } },
+        createElement(RequestsPage, { data: comHomeData, command: async () => ({ message: '' }), busy: false }),
+      ),
+    );
+    assert.match(requestsPageHtml, /class="requests-toolbar"/);
+    assert.doesNotMatch(requestsPageHtml, /community-list-filters/);
 
     const comProfileData = projectWorkspace(d, user, workspaceLocation('/comuna/perfil', user), 'test');
     const comProfileHtml = renderToStaticMarkup(
@@ -262,6 +283,51 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     );
     assert.match(comProfileHtml, /Datos de mi comunidad/);
     assert.match(comProfileHtml, /Cuenta y roles/);
+    assert.match(comProfileHtml, /class="profile-grid"/);
+
+    // Role preset matching & human descriptions
+    assert.equal(matchRolePreset(['receipts'], communityRolePresets)?.name, 'Recepcionista');
+    assert.equal(matchRolePreset(['requests', 'centers', 'members'], communityRolePresets)?.name, 'Gestor');
+    assert.equal(
+      describeMemberRole(['receipts'], communityRolePresets, communityPermissionLabels).title,
+      'Recepcionista',
+    );
+    assert.equal(
+      describeMemberRole(['requests', 'receipts'], communityRolePresets, communityPermissionLabels).title,
+      'Rol personalizado',
+    );
+
+    // ReceptionForm allows collaborator with 'receipts' and shows photo upload directly (no <details>)
+    const arrivedDispatch = {
+      id: 'disp-test-1',
+      code: 'TR-001',
+      requestId,
+      communeId: user.entityId,
+      ngoId: 'ngo-1',
+      brigadeId: 'bri-1',
+      state: 'LLEGADA_REGISTRADA',
+      createdAt: new Date().toISOString(),
+      arrivedAt: new Date().toISOString(),
+      lines: [{ productId: 'frazada', quantity: 3 }],
+      destination: { name: 'Punto Central' },
+    };
+    const receptionistHtml = renderToStaticMarkup(
+      createElement(ReceiptDetail, {
+        id: arrivedDispatch.id,
+        data: {
+          ...data,
+          communityAccessVersion: 1,
+          user: { ...data.user, communityRole: 'COLLABORATOR', permissions: ['receipts'] },
+          dispatches: [arrivedDispatch],
+          receipts: [],
+        },
+        command: async () => ({ message: '' }),
+        busy: false,
+      }),
+    );
+    assert.match(receptionistHtml, /class="receipt-evidence-section"/);
+    assert.match(receptionistHtml, /Foto de evidencia y observación/);
+    assert.doesNotMatch(receptionistHtml, /receipt-attachments/);
 
     const dualData = {
       ...comHomeData,
@@ -278,6 +344,8 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     assert.deepEqual(activations.map(a => a.to), ['/comuna/brigada-alta']);
   } finally {
     globalThis.location = previousLocation;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
     await vite.close();
     f.store.close();
   }

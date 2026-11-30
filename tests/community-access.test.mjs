@@ -118,7 +118,7 @@ test('el catálogo de funciones se publica y rechaza valores libres sin modifica
   const f = fixture();
   try {
     const catalog = view(f.store.queryScope(f.store.user(f.representativeId)), f.store.user(f.representativeId)).centerFunctions;
-    assert.deepEqual(catalog, ['Acopio', 'Recepción', 'Distribución']);
+    assert.deepEqual(catalog, ['Recepción', 'Distribución']);
     for (const purpose of catalog) f.run(f.representativeId, 'SAVE_CENTER', { name: `Centro de ${purpose}`, function: purpose, position: profile.position, reference: 'Referencia de prueba', locationConfirmed: true });
     const before = f.store.read();
     for (const purpose of ['Parque', 'XD', 'Recepcion', '', null, ['Acopio']]) {
@@ -268,4 +268,113 @@ test('retirar accesos conserva registros, desactiva credenciales y no puede ejec
   const f = fixture();
   try { assert.throws(() => f.store.retireAccess('operador-prueba', 'No aplicable'), /accesos legados/); assert.equal(f.store.user(f.adminId).active, true); }
   finally { f.store.close(); }
+});
+
+test('colaborador recepcionista con permiso receipts puede confirmar entregas con evidencia y otros roles sin receipts reciben 403', () => {
+  const f = fixture();
+  try {
+    const seed = createSeed();
+    f.store.update(d => {
+      d.ngos = seed.ngos;
+      d.warehouses = seed.warehouses;
+      d.brigades = seed.brigades;
+      d.users.push(...seed.users.filter(u => ['ONG', 'BRI'].includes(u.role)));
+      initializeNgoAccess(d);
+      initializeResponderAccess(d);
+      d.lots = seed.lots.map(l => ({ ...l, reserved: 0 }));
+      const warehouseId = d.warehouses[0].id;
+      d.graph = {
+        nodes: [
+          { id: warehouseId, position: d.warehouses[0].position },
+          { id: f.communeId, position: d.communes[0].position },
+        ],
+        endpoints: {},
+        edges: [{ id: 'test-road-receipts', from: warehouseId, to: f.communeId, distance: 1 }],
+        source: 'Grafo sintético de prueba',
+      };
+    });
+
+    const inviteGestor = f.run(f.representativeId, 'INVITE_MEMBER', {
+      email: 'gestor-sin-recepcion@example.test',
+      permissions: ['requests', 'centers'],
+    });
+    const gestorId = f.store.enroll(d =>
+      registerIdentity(d, {
+        name: 'Gestor Solicitudes',
+        email: 'gestor-sin-recepcion@example.test',
+        password,
+        invitationToken: inviteGestor.invitationToken,
+      }),
+    ).user.id;
+
+    const inviteRecepcionista = f.run(f.representativeId, 'INVITE_MEMBER', {
+      email: 'recepcionista@example.test',
+      permissions: ['receipts'],
+    });
+    const recepcionistaId = f.store.enroll(d =>
+      registerIdentity(d, {
+        name: 'Pepito Recepcionista',
+        email: 'recepcionista@example.test',
+        password,
+        invitationToken: inviteRecepcionista.invitationToken,
+      }),
+    ).user.id;
+
+    const requestId = f.run(gestorId, 'CREATE_REQUEST', {
+      emergencyId: null,
+      population: 3,
+      situation: 'Prueba de recepción por rol',
+      justification: 'Validación de rol recepcionista',
+      destinationConfirmed: true,
+      destinationVersion: 1,
+      lines: [{ productId: 'frazada', quantity: 2 }],
+    }).id;
+
+    const d = f.store.read();
+    const proposal = d.proposals.find(
+      p => p.requestId === requestId && p.warehouseId === d.warehouses[0].id && p.state === 'PENDIENTE',
+    );
+    const ngo = d.users.find(u => u.entityId === proposal.ngoId);
+    const brigade = d.users.find(u => u.role === 'BRI');
+    const assignmentId = f.run(ngo.id, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
+    f.run(ngo.id, 'PREPARE_DELIVERY', { id: assignmentId, confirmed: true, version: 0 });
+    const dispatchId = f.run(brigade.id, 'CLAIM_DELIVERY', {
+      id: assignmentId,
+      version: 1,
+      capacityConfirmed: true,
+    }).id;
+    f.run(brigade.id, 'VERIFY_ROUTE', {
+      id: dispatchId,
+      available: true,
+      source: 'Verificación de prueba',
+      location: 'Origen de prueba',
+    });
+    f.run(brigade.id, 'WITHDRAW', { id: dispatchId, complete: true });
+    f.run(brigade.id, 'ARRIVE', { id: dispatchId });
+
+    // Collaborator without 'receipts' gets 403
+    assert.throws(
+      () =>
+        f.run(gestorId, 'RECEIVE', {
+          id: dispatchId,
+          lines: [{ productId: 'frazada', conforming: 2, damaged: 0, wrong: 0, missing: 0 }],
+        }),
+      error => error.status === 403,
+    );
+
+    // Collaborator with 'receipts' (Recepcionista) succeeds and records evidence
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    f.run(recepcionistaId, 'RECEIVE', {
+      id: dispatchId,
+      lines: [{ productId: 'frazada', conforming: 2, damaged: 0, wrong: 0, missing: 0 }],
+      observation: 'Entrega verificada por recepcionista.',
+      evidence: { name: 'evidencia-entrega.png', data: tinyPng },
+    });
+    const receipt = f.store.read().receipts.find(r => r.dispatchId === dispatchId);
+    assert.ok(receipt);
+    assert.equal(receipt.confirmedBy, 'Pepito Recepcionista');
+    assert.equal(receipt.evidence?.name, 'evidencia-entrega.png');
+  } finally {
+    f.store.close();
+  }
 });

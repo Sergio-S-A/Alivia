@@ -268,7 +268,7 @@ export function executeCommunity(d, user, type, body) {
   if (type === 'SAVE_CENTER') {
     requireCommunityPermission(d, user, 'centers'); fieldsOnly(body, ['id', 'version', 'name', 'function', 'position', 'reference', 'locationConfirmed']);
     if (!text(body.name, 180)) fail('Indica el nombre del centro.', 422, { name: 'El nombre es obligatorio.' });
-    if (!centerFunctions.includes(body.function)) fail('Selecciona una función del catálogo.', 422, { function: 'Elige Acopio, Recepción o Distribución.' });
+    if (!centerFunctions.includes(body.function)) fail('Selecciona una función del catálogo.', 422, { function: 'Elige Recepción o Distribución.' });
     const geography = point(body), values = { name: body.name.trim(), function: body.function.trim(), position: geography.position, geography, updatedAt: now(), updatedBy: user.id };
     let center = body.id ? d.centers.find(c => c.id === body.id && c.communeId === user.entityId) : null;
     if (body.id && !center) fail('Centro no disponible.', 404);

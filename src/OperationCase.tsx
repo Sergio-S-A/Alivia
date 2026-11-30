@@ -153,7 +153,10 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         !data.receipts.some(r => r.dispatchId === x.id && r.final !== false),
     );
     const canConfirmInline = Boolean(
-      arrivedPending && (!data.communityAccessVersion || data.user.communityRole === 'REPRESENTATIVE'),
+      arrivedPending &&
+        (!data.communityAccessVersion ||
+          data.user.communityRole === 'REPRESENTATIVE' ||
+          data.user.permissions?.includes('receipts')),
     );
     const emergency = data.emergencies.find(e => e.id === request.emergencyId);
 

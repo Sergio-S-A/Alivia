@@ -9,12 +9,13 @@ import { useDraft } from './useDraft';
 import TerritorySelector from './TerritorySelector';
 import { administrativePayload, emptyAdministrativeArea } from './administrative-cache';
 import { brigadePermissionLabels } from './responder-permissions';
+import { brigadeRolePresets, RolePresetSelector } from './team-roles';
 
 export function ResponderEditor({ title, busy, close, children }: { title: string; busy: boolean; close: () => void; children: ReactNode }) {
   return <DetailDialog className="form-dialog" label={title} busy={busy} onClose={close}><div className="dialog-title"><h2>{title}</h2><button type="button" className="icon-btn" aria-label="Cerrar editor" disabled={busy} onClick={close}><X size={20}/></button></div>{children}</DetailDialog>;
 }
 export function BrigadePermissionFields({ value, change, allowed }: { value: BrigadePermission[]; change: (next: BrigadePermission[]) => void; allowed: BrigadePermission[] }) {
-  return <fieldset className="permission-fields"><legend>Permisos</legend><p className="field-hint">Consultar los traslados de la brigada siempre está incluido.</p>{allowed.map(permission => <label className="check" key={permission}><input type="checkbox" checked={value.includes(permission)} onChange={event => change(event.target.checked ? [...value, permission] : value.filter(p => p !== permission))}/>{brigadePermissionLabels[permission]}</label>)}</fieldset>;
+  return <RolePresetSelector value={value} onChange={change} allowed={allowed} presets={brigadeRolePresets} labels={brigadePermissionLabels}/>;
 }
 export function BrigadeFields({ initial, draftKey, busy, label, save, cancel }: { initial?: Partial<Brigade>; draftKey: string; busy: boolean; label: string; save: (body: unknown) => Promise<unknown>; cancel?: () => void }) {
   const [draft, setDraft, clear, warning, draftState] = useDraft(draftKey, { name: initial?.name ?? '', zone: initial?.zone ?? '', contact: initial?.contact ?? '', territory: Boolean(initial?.administrativeArea), administrativeArea: initial?.administrativeArea ?? emptyAdministrativeArea });
