@@ -103,15 +103,20 @@ export default function TerritorySelector({
             required
             value={value.departmentCode}
             disabled={!departments.length}
-            onChange={event =>
+            onChange={event => {
+              const department = departments.find(row => row.code === event.target.value);
               change({
                 countryCode: 'PE',
                 catalogVersion: metadata?.version ?? value.catalogVersion,
                 departmentCode: event.target.value,
+                departmentName: department?.name,
                 provinceCode: '',
+                provinceName: undefined,
                 districtCode: '',
-              })
-            }
+                districtName: undefined,
+                bounds: department?.bounds,
+              });
+            }}
           >
             <option value="">Elegir</option>
             {departments.map(row => (
@@ -128,14 +133,19 @@ export default function TerritorySelector({
               required
               value={value.provinceCode}
               disabled={!value.departmentCode || !provinces.length}
-              onChange={event =>
+              onChange={event => {
+                const department = departments.find(row => row.code === value.departmentCode);
+                const province = provinces.find(row => row.code === event.target.value);
                 change({
                   ...value,
+                  departmentName: value.departmentName ?? department?.name,
                   provinceCode: event.target.value,
+                  provinceName: province?.name,
                   districtCode: '',
-                  bounds: undefined,
-                })
-              }
+                  districtName: undefined,
+                  bounds: province?.bounds ?? department?.bounds,
+                });
+              }}
             >
               <option value="">Elegir</option>
               {provinces
@@ -156,12 +166,16 @@ export default function TerritorySelector({
               value={value.districtCode}
               disabled={!value.provinceCode || !districts.length}
               onChange={event => {
+                const department = departments.find(row => row.code === value.departmentCode);
+                const province = provinces.find(row => row.code === value.provinceCode);
                 const district = districts.find(row => row.code === event.target.value);
                 change({
                   ...value,
+                  departmentName: value.departmentName ?? department?.name,
+                  provinceName: value.provinceName ?? province?.name,
                   districtCode: event.target.value,
                   districtName: district?.name,
-                  bounds: district?.bounds,
+                  bounds: district?.bounds ?? province?.bounds ?? department?.bounds,
                 });
               }}
             >

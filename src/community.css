@@ -43,20 +43,25 @@
 .extra-roles-collapsible>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--primary-dark);min-height:32px;display:flex;align-items:center}
 .extra-roles-collapsible .extra-roles-list{margin-top:8px}
 
-/* Streamlined 2-column community admission form */
-.community-form-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:22px;align-items:start}
-.community-form-fields,.community-form-map-col{min-width:0;display:grid;gap:14px}
+/* Streamlined 2-column community admission form; map sits right below territory on mobile */
+.community-form-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-areas:'name map' 'territory map' 'details map';gap:14px 22px;align-items:start}
+.cf-name{grid-area:name;min-width:0}
+.cf-territory{grid-area:territory;min-width:0}
+.cf-map{grid-area:map;min-width:0;position:sticky;top:82px}
+.cf-details{grid-area:details;min-width:0;display:grid;gap:12px}
 .territory-select-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .community-optional-inline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.place-map-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
-.place-map-bar .field-hint{margin:0;flex:1;min-width:180px}
-.place-locate-btn{min-height:38px;padding:6px 12px;font-size:13.5px}
-.place-confirm-status{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:9px;border:1px solid #e4d4a7;background:#fffaf0;color:#78591e;font-size:13.5px;font-weight:500}
+.place-map-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.place-map-bar .field-hint{margin:0;flex:1;min-width:150px}
+.place-locate-btn{min-height:36px;padding:5px 11px;font-size:13px}
+.place-confirm-status{display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:9px;border:1px solid #e4d4a7;background:#fffaf0;color:#78591e;font-size:13px;font-weight:500}
 .place-confirm-status.is-ready{border-color:#b7ded0;background:#eef9f4;color:#1d644a;font-weight:600}
 @media(max-width:960px){
-  .community-form-split{grid-template-columns:minmax(0,1fr)}
-  .territory-select-grid{grid-template-columns:minmax(0,1fr)}
-  .community-optional-inline{grid-template-columns:minmax(0,1fr)}
+  .community-form-split{grid-template-columns:minmax(0,1fr);grid-template-areas:'name' 'territory' 'map' 'details';gap:10px}
+  .cf-map{position:static}
+  .territory-select-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .territory-select-grid>label:nth-child(3){grid-column:1/-1}
+  .community-optional-inline{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 }
 .community-optional{border:1px solid #e2ecef;border-radius:10px;padding:10px 14px;background:#f9fcfd}
 .community-optional>summary{font-weight:600;color:var(--primary-dark)}
@@ -471,14 +476,92 @@
   color: var(--green);
 }
 
+.compact-record.compact-record-expandable {
+  display: grid;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 12px;
+}
+.compact-record.compact-record-expandable > .compact-record-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.compact-record.compact-record-expandable > .compact-record-row > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.invitation-row-qr {
+  width: 100%;
+  min-width: 0;
+}
+.invitation-result.is-compact {
+  margin-top: 2px;
+  padding: 14px 16px;
+  gap: 12px;
+  max-width: 680px;
+}
+.invitation-result.is-compact .invitation-qr-svg {
+  width: 156px;
+  height: 156px;
+}
+
 @media (max-width: 1020px) {
   .profile-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 @media (max-width: 760px) {
-  .profile-panel-body { padding: 16px; }
+  .profile-panel-body { padding: 12px 14px; }
   .profile-primary-role > label { max-width: none; }
   .profile-primary-role > .btn { width: 100%; justify-content: center; }
-  .role-preset-grid { grid-template-columns: minmax(0, 1fr); }
-  .receipt-evidence-section { margin: 14px 16px 4px; padding: 14px; }
+  .role-preset-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .role-preset-card { padding: 10px 12px; }
+  .receipt-evidence-section { margin: 10px 12px 4px; padding: 12px; gap: 10px; }
   .receipt-evidence-inputs { grid-template-columns: minmax(0, 1fr); }
+
+  /* Mobile density pass: cut excess vertical/horizontal padding so live updates stay in view */
+  .access-page { padding: 10px 10px 18px; align-items: start; }
+  .access-box { padding: 16px 15px 18px; border-radius: 14px; }
+  .access-box-header { margin-bottom: 10px; padding-bottom: 10px; }
+  .access-box h1 { font-size: 21px; }
+  .access-subtitle, .access-box > p { margin: 4px 0 12px; font-size: 13.5px; line-height: 1.4; }
+  .access-box form { gap: 11px; }
+  .access-box input, .access-box select { min-height: 42px; font-size: 15px; }
+  .access-box .access-submit { min-height: 44px; font-size: 15px; }
+  .onboarding-steps { margin-bottom: 8px; gap: 6px; }
+  .onboarding-steps-inline { margin-bottom: 8px; }
+  .onboarding-steps li { padding: 6px 9px; gap: 7px; font-size: 12.5px; border-radius: 8px; }
+  .onboarding-steps li > span { width: 21px; height: 21px; font-size: 11.5px; }
+  .invite-context-banner { padding: 9px 11px; margin-bottom: 10px; gap: 9px; border-radius: 10px; }
+  .invite-context-banner strong { font-size: 14px; }
+  .invite-context-banner small { font-size: 12px; }
+
+  .community-form, .invite-form { padding: 12px; gap: 10px; }
+  .community-form input, .community-form select { min-height: 40px; padding: 7px 10px; font-size: 14.5px; }
+  .community-form .place-fields, .community-form .territory-fields { padding: 8px 0 0; gap: 8px; }
+  .territory-fields legend, .place-fields legend { font-size: 13px; }
+  .place-map-bar { gap: 6px; margin-bottom: 6px; }
+  .place-map-bar .field-hint { font-size: 12px; line-height: 1.35; min-width: 120px; }
+  .place-locate-btn { min-height: 34px; padding: 4px 9px; font-size: 12.5px; }
+  .community-form-streamlined .location-picker { height: 215px; }
+  .location-picker { height: 240px; }
+  .place-confirm-status { padding: 7px 10px; font-size: 12.5px; }
+  .community-optional-inline { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+  .compact-record, .admission-card { padding: 12px; gap: 8px; }
+  .compact-record.compact-record-expandable > .compact-record-row { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .compact-record.compact-record-expandable > .compact-record-row .record-actions { width: 100%; justify-content: flex-start; gap: 6px; }
+  .compact-record.compact-record-expandable > .compact-record-row .record-actions > .btn { flex: 1 1 auto; min-height: 38px; padding: 6px 10px; font-size: 13px; justify-content: center; }
+  .community-member { padding: 11px 12px; }
+  .community-dialog > .dialog-title { padding: 10px 12px; }
+  .community-dialog-body { padding: 12px; }
+  .invitation-result { padding: 12px; gap: 10px; }
+  .invitation-result.is-compact { padding: 10px; gap: 8px; }
+  .invitation-qr-box { padding: 9px; gap: 8px; }
+  .invitation-qr-svg, .invitation-result.is-compact .invitation-qr-svg { width: 168px; height: 168px; }
+  .registration-tabs { margin-bottom: 10px; }
+  .registration-tabs button { padding: 9px 8px; min-height: 40px; }
 }

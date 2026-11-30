@@ -582,3 +582,40 @@
   font-size: 12px;
   border-radius: 9px;
 }
+
+@media (max-width: 760px) {
+  .main-content {
+    padding: 10px 12px 76px;
+  }
+  .page-heading {
+    margin-bottom: 10px;
+  }
+  .page-heading h1 {
+    font-size: 20px;
+    line-height: 1.2;
+  }
+  .page-heading p {
+    font-size: 13px;
+    line-height: 1.4;
+    margin-top: 3px;
+  }
+  .panel {
+    margin-bottom: 12px;
+    border-radius: 10px;
+  }
+  .panel-heading {
+    padding: 11px 13px;
+    gap: 8px;
+  }
+  .panel > p, .panel-text, .panel > .alert {
+    margin: 10px 13px;
+  }
+  .meta-grid, .form-grid {
+    padding: 12px 13px;
+    gap: 12px;
+  }
+  .list-pagination {
+    padding: 8px 12px 6px;
+    gap: 6px 10px;
+  }
+}

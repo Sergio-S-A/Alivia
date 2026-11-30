@@ -25,7 +25,7 @@ export function BrigadeAdmissionPage(p: PageProps) {
       </ol>
     )}
     <Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Solo 3 datos rápidos para activar tu brigada.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel>
       {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
       <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
     </Panel>}

@@ -88,7 +88,7 @@ export function acceptResponderInvitation(d, person, invite) {
     member ??= addMember(d, person, brigade.id, 'MEMBER', invite.permissions, invite.createdBy);
     if (invite.kind === 'BRIGADE_RESPONSIBLE') transferResponsible(d, brigade, member, d.users.find(u => u.id === invite.createdBy), invite.reason);
   }
-  invite.acceptedAt = now(); invite.acceptedBy = person.id;
+  invite.acceptedAt = now(); invite.acceptedBy = person.id; delete invite.shareToken;
   audit(d, person, 'INVITACION_RESPUESTA_ACEPTADA', invite.id, { kind: invite.kind, brigadeId: invite.brigadeId ?? null });
   return { message: invite.kind === 'BRIGADE' ? 'Invitación aceptada. Completa el registro de tu brigada.' : invite.kind === 'SUPERVISOR' ? 'Acceso a Defensa Civil activado.' : 'Acceso a la brigada activado.' };
 }
@@ -144,9 +144,9 @@ export function executeResponder(d, user, type, body) {
     if (succession && (!text(body.reason, 2000) || existing?.role === 'RESPONSIBLE')) fail('Indica otra persona y el motivo del relevo.', 422);
     if (type === 'INVITE_SUPERVISOR' && d.supervisionAccesses.some(a => a.userId === target && a.active)) fail('La persona ya tiene acceso a Defensa Civil.', 409);
     const kind = type === 'INVITE_SUPERVISOR' ? 'SUPERVISOR' : succession ? 'BRIGADE_RESPONSIBLE' : memberInvite ? 'BRIGADE_MEMBER' : 'BRIGADE';
-    for (const old of d.responderInvitations.filter(i => sameInvitationRecipient(i, recipient) && i.kind === kind && i.brigadeId === brigadeId && !i.acceptedAt && !i.revokedAt)) old.revokedAt = now();
+    for (const old of d.responderInvitations.filter(i => sameInvitationRecipient(i, recipient) && i.kind === kind && i.brigadeId === brigadeId && !i.acceptedAt && !i.revokedAt)) { old.revokedAt = now(); delete old.shareToken; }
     const token = randomBytes(32).toString('hex');
-    const invite = { id: id(), kind, ...recipient, brigadeId, permissions: granted, tokenHash: digest(token), createdAt: now(), createdBy: user.id, expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(),
+    const invite = { id: id(), kind, ...recipient, brigadeId, permissions: granted, tokenHash: digest(token), shareToken: token, createdAt: now(), createdBy: user.id, expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(),
       ...(succession ? { reason: body.reason.trim(), previousResponsibleId: d.brigadeMemberships.find(m => m.brigadeId === brigadeId && m.active && m.role === 'RESPONSIBLE').userId, previousResponsibleVersion: d.brigadeMemberships.find(m => m.brigadeId === brigadeId && m.active && m.role === 'RESPONSIBLE').version } : {}) };
     d.responderInvitations.push(invite); audit(d, user, 'INVITACION_RESPUESTA_CREADA', invite.id, { kind, brigadeId, permissions: granted });
     return { id: invite.id, invitationToken: token, message: 'Enlace de invitación generado.' };
@@ -156,7 +156,7 @@ export function executeResponder(d, user, type, body) {
     if (!invite) fail('Invitación no disponible.', 404);
     if (invite.kind === 'BRIGADE_MEMBER') { requireBrigadePermission(d, user, 'members'); if (invite.brigadeId !== user.entityId) fail('Invitación no disponible.', 404); } else requireRole(user, 'ADMIN');
     if (invite.acceptedAt || invite.revokedAt) fail('La invitación ya no está pendiente.', 409);
-    invite.revokedAt = now(); audit(d, user, 'INVITACION_RESPUESTA_CANCELADA', invite.id, {}); return { message: 'Invitación cancelada.' };
+    invite.revokedAt = now(); delete invite.shareToken; audit(d, user, 'INVITACION_RESPUESTA_CANCELADA', invite.id, {}); return { message: 'Invitación cancelada.' };
   }
   if (type === 'SWITCH_BRIGADE' || type === 'SWITCH_SUPERVISION') {
     only(body, type === 'SWITCH_BRIGADE' ? ['brigadeId'] : []);
@@ -230,7 +230,14 @@ export function responderView(d, user) {
     brigadeMemberships: d.brigadeMemberships.filter(m => m.userId === user.id && m.active && d.brigades.some(b => b.id === m.brigadeId && b.active !== false)).map(m => ({ ...m, brigadeName: d.brigades.find(b => b.id === m.brigadeId)?.name })),
     brigadeTeam: manage ? d.brigadeMemberships.filter(m => admin || m.brigadeId === user.entityId).map(m => ({ ...m, person: publicIdentity(d, d.users.find(u => u.id === m.userId), 'BRI') })) : [],
     brigadeAdmissions: d.brigadeAdmissions.filter(a => admin || a.applicantId === user.id).map(a => ({ ...a, applicant: publicIdentity(d, d.users.find(u => u.id === a.applicantId), 'BRI') })),
-    responderInvitations: manage ? d.responderInvitations.filter(i => admin ? i.kind !== 'BRIGADE_MEMBER' : i.brigadeId === user.entityId && i.kind === 'BRIGADE_MEMBER').map(({ tokenHash, ...i }) => i) : [],
+    responderInvitations: manage
+      ? d.responderInvitations
+          .filter(i => admin ? i.kind !== 'BRIGADE_MEMBER' : i.brigadeId === user.entityId && i.kind === 'BRIGADE_MEMBER')
+          .map(({ tokenHash, shareToken, ...i }) => ({
+            ...i,
+            ...(!i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now() && shareToken ? { shareToken } : {}),
+          }))
+      : [],
     supervisionAccesses: d.supervisionAccesses.filter(a => admin || a.userId === user.id).map(a => ({ ...a, ...(admin ? { person: publicIdentity(d, d.users.find(u => u.id === a.userId), 'DC') } : {}) })),
     eligibleBrigadeIds: ['ADMIN', 'ONG', 'BRI'].includes(user.role) ? d.brigades.filter(b => eligibleBrigade(d, b.id)).map(b => b.id) : [] };
 }

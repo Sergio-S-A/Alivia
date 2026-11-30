@@ -136,14 +136,14 @@ export function PlaceFields({
       {showMap && (
         <div className="place-map" ref={mapRegion}>
           <div className="place-map-bar">
-            <p className="field-hint">Toca el mapa en el punto exacto donde recibirán la ayuda.</p>
+            <p className="field-hint">Toca el mapa para marcar el punto exacto.</p>
             <button
               type="button"
               className="btn secondary place-locate-btn"
               disabled={locating}
               onClick={useCurrentLocation}
             >
-              <LocateFixed size={16} aria-hidden="true" />
+              <LocateFixed size={15} aria-hidden="true" />
               {locating ? 'Ubicando…' : 'Usar mi ubicación'}
             </button>
           </div>
@@ -179,11 +179,11 @@ export function PlaceFields({
       <div className={`place-confirm-status${point && value.locationConfirmed ? ' is-ready' : ''}`}>
         {point && value.locationConfirmed ? (
           <>
-            <CheckCircle2 size={17} aria-hidden="true" />
+            <CheckCircle2 size={16} aria-hidden="true" />
             <span>Ubicación marcada en el mapa</span>
           </>
         ) : (
-          <span>Falta marcar el punto en el mapa (toca el mapa o pulsa «Usar mi ubicación»).</span>
+          <span>Falta marcar el punto en el mapa.</span>
         )}
       </div>
       <FieldError error={error} field="position" />
@@ -321,7 +321,7 @@ export function CommunityForm({
     >
       <ErrorBox error={error} />
       {warning && <p role="status">{warning}</p>}
-      {draftState.dirty && hasUserChanges && (
+      {(initial ? draftState.dirty : draftState.restored) && hasUserChanges && (
         <div className="draft-state" role="status">
           <span>{draftState.restored ? 'Borrador recuperado · sin guardar' : 'Cambios sin guardar'}</span>
           <button type="button" className="btn text" onClick={draftState.discard}>
@@ -331,7 +331,7 @@ export function CommunityForm({
       )}
 
       <div className="community-form-split">
-        <div className="community-form-fields">
+        <div className="cf-name">
           <label>
             Nombre de la comunidad
             <input
@@ -345,7 +345,9 @@ export function CommunityForm({
             />
             <FieldError error={error} field="name" />
           </label>
+        </div>
 
+        <div className="cf-territory">
           {territoryRequired ? (
             <TerritorySelector
               value={draft.administrativeArea}
@@ -369,7 +371,21 @@ export function CommunityForm({
               <FieldError error={error} field="zone" />
             </label>
           )}
+        </div>
 
+        <div className="cf-map">
+          <PlaceFields
+            alwaysVisible
+            hideReference
+            value={draft}
+            onChange={place => setDraft({ ...draft, ...place })}
+            map={map}
+            error={error}
+            administrativeArea={territoryRequired ? draft.administrativeArea : undefined}
+          />
+        </div>
+
+        <div className="cf-details">
           <label>
             Dirección o referencia cercana
             <input
@@ -409,18 +425,6 @@ export function CommunityForm({
               <FieldError error={error} field="population" />
             </label>
           </div>
-        </div>
-
-        <div className="community-form-map-col">
-          <PlaceFields
-            alwaysVisible
-            hideReference
-            value={draft}
-            onChange={place => setDraft({ ...draft, ...place })}
-            map={map}
-            error={error}
-            administrativeArea={territoryRequired ? draft.administrativeArea : undefined}
-          />
         </div>
       </div>
 

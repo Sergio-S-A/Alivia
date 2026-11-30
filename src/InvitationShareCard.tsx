@@ -27,12 +27,19 @@ export function buildInvitationQrMatrix(value: string, margin = 2): { size: numb
 export function InvitationShareCard({
   link,
   onCreateAnother,
+  heading = 'Invitación lista para compartir',
+  description = 'Escanea el código QR con la cámara del celular o comparte el enlace. Vence en 72 horas.',
+  compact = false,
 }: {
   link: string;
   onCreateAnother?: () => void;
+  heading?: string;
+  description?: string;
+  compact?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const linkRef = useRef<HTMLInputElement>(null);
 
   const qr = useMemo(() => buildInvitationQrMatrix(link, 2), [link]);
@@ -40,8 +47,7 @@ export function InvitationShareCard({
   useEffect(() => {
     setCopied(false);
     requestAnimationFrame(() => {
-      linkRef.current?.focus();
-      linkRef.current?.scrollIntoView({ block: 'nearest' });
+      cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
   }, [link]);
 
@@ -77,10 +83,14 @@ export function InvitationShareCard({
   }
 
   return (
-    <div className="invitation-result" role="status">
+    <div
+      ref={cardRef}
+      className={`invitation-result${compact ? ' is-compact' : ''}`}
+      role="status"
+    >
       <div className="invitation-result-heading">
-        <strong>Invitación lista para compartir</strong>
-        <p>Escanea el código QR con la cámara del celular o comparte el enlace. Vence en 72 horas.</p>
+        <strong>{heading}</strong>
+        <p>{description}</p>
       </div>
 
       <div className="invitation-share-body">

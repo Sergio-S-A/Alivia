@@ -104,7 +104,7 @@ export function acceptInvitation(d, user, token) {
     if (!commune || d.memberships.some(m => m.communeId === commune.id && m.userId === user.id && m.active)) fail('Ya existe una vinculación activa o la comunidad no está disponible.', 409);
     addMembership(d, user, commune, 'COLLABORATOR', invite.permissions, { id: invite.createdBy });
   }
-  invite.acceptedAt = now(); invite.acceptedBy = user.id;
+  invite.acceptedAt = now(); invite.acceptedBy = user.id; delete invite.shareToken;
   audit(d, user, 'INVITACION_ACEPTADA', invite.id, { communeId: invite.communeId ?? null, kind: invite.kind });
   return { message: invite.kind === 'COMMUNITY' ? 'Invitación aceptada. Completa el registro de tu comunidad.' : 'Acceso a la comunidad activado.' };
 }
@@ -212,8 +212,8 @@ export function executeCommunity(d, user, type, body) {
     const token = randomBytes(32).toString('hex');
     const invite = { id: id(), kind: type === 'INVITE_COMMUNITY' ? 'COMMUNITY' : type === 'INVITE_REPRESENTATIVE' ? 'REPRESENTATIVE' : 'MEMBER', ...recipient, permissions: granted, communeId: commune?.id ?? (type === 'INVITE_MEMBER' ? user.entityId : null),
       ...(commune ? { previousRepresentativeId: commune.representativeId, reason: body.reason.trim() } : {}),
-      tokenHash: tokenDigest(token), createdAt: now(), expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(), createdBy: user.id };
-    for (const previous of d.invitations.filter(i => sameInvitationRecipient(i, invite) && i.kind === invite.kind && i.communeId === invite.communeId && !i.acceptedAt && !i.revokedAt)) previous.revokedAt = now();
+      tokenHash: tokenDigest(token), shareToken: token, createdAt: now(), expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(), createdBy: user.id };
+    for (const previous of d.invitations.filter(i => sameInvitationRecipient(i, invite) && i.kind === invite.kind && i.communeId === invite.communeId && !i.acceptedAt && !i.revokedAt)) { previous.revokedAt = now(); delete previous.shareToken; }
     d.invitations.push(invite); audit(d, user, 'INVITACION_CREADA', invite.id, { kind: invite.kind, communeId: invite.communeId, ...recipient, permissions: granted });
     return { id: invite.id, invitationToken: token, message: 'Enlace de invitación generado.' };
   }
@@ -223,7 +223,7 @@ export function executeCommunity(d, user, type, body) {
     if (!invite) fail('Invitación no disponible.', 404);
     if (invite.kind !== 'MEMBER') requireRole(user, 'ADMIN'); else { requireCommunityPermission(d, user, 'members'); if (invite.communeId !== user.entityId) fail('Invitación no disponible.', 404); }
     if (invite.acceptedAt || invite.revokedAt) fail('Esta invitación ya no está pendiente.', 409);
-    invite.revokedAt = now(); audit(d, user, 'INVITACION_REVOCADA', invite.id, {}); return { message: 'Invitación cancelada.' };
+    invite.revokedAt = now(); delete invite.shareToken; audit(d, user, 'INVITACION_REVOCADA', invite.id, {}); return { message: 'Invitación cancelada.' };
   }
   if (type === 'SWITCH_COMMUNITY') {
     fieldsOnly(body, ['communeId']); const membership = d.memberships.find(m => m.userId === user.id && m.communeId === body.communeId && m.active);
@@ -296,7 +296,14 @@ export function communityView(d, user) {
   const canManage = user.role === 'ADMIN' || user.role === 'COM' && communityActor(d, user).permissions.includes('members');
   const team = canManage ? d.memberships.filter(m => user.role === 'ADMIN' || m.communeId === user.entityId).map(m => ({ ...m, person: publicIdentity(d, d.users.find(u => u.id === m.userId), 'COM') })) : [];
   const admissions = d.admissions.filter(a => user.role === 'ADMIN' || a.applicantId === user.id).map(a => ({ ...a, applicant: publicIdentity(d, d.users.find(u => u.id === a.applicantId), 'COM') }));
-  const invitations = canManage ? d.invitations.filter(i => user.role === 'ADMIN' ? i.kind !== 'MEMBER' : i.kind === 'MEMBER' && i.communeId === user.entityId).map(({ tokenHash, ...i }) => i) : [];
+  const invitations = canManage
+    ? d.invitations
+        .filter(i => user.role === 'ADMIN' ? i.kind !== 'MEMBER' : i.kind === 'MEMBER' && i.communeId === user.entityId)
+        .map(({ tokenHash, shareToken, ...i }) => ({
+          ...i,
+          ...(!i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now() && shareToken ? { shareToken } : {}),
+        }))
+    : [];
   return { centerFunctions, memberships: ownMemberships, team, admissions, invitations, centers: d.centers.filter(c => user.role === 'COM' && c.communeId === user.entityId) };
 }
 

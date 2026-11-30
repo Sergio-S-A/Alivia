@@ -5,7 +5,7 @@ import { useWorkspaceFilter } from './WorkspaceControls';
 import './community.css';
 import './ngo.css';
 import { lazy, Suspense, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, QrCode, X } from 'lucide-react';
 import type { NGO, NgoAdmission, NgoMembership, NgoPermission, PageProps, Warehouse } from './types';
 import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys } from './ui';
 import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './CommunityForms';
@@ -46,7 +46,7 @@ export function NgoAdmissionPage(p: PageProps) {
       </ol>
     )}
     <Header title="Registrar mi ONG" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Solo 3 datos rápidos para activar tu organización.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><p><strong>{pending.profile?.name}</strong></p><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}<NgoFields initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:ngo-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_NGO', body)}/></Panel>}
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><p><strong>{pending.profile?.name}</strong></p><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel>{last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}<NgoFields initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:ngo-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_NGO', body)}/></Panel>}
   </div>;
 }
 export function NgoProfile(p: PageProps & { embedded?: boolean }) {
@@ -79,12 +79,27 @@ export function NgoInviteForm(p: PageProps & { member?: boolean }) {
   </form>;
 }
 function NgoInvitations(p: PageProps & { history?: boolean }) {
-  const [error, setError] = useState<unknown>(), [message, setMessage] = useState('');
+  const [error, setError] = useState<unknown>(), [message, setMessage] = useState(''), [openQrId, setOpenQrId] = useState<string | null>(null), [page, setPage] = useState(1);
+  const pageSize = 10;
   const rows = p.data.ngoInvitations?.filter(i => p.history || !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()).slice().reverse() ?? [];
-  return <><ErrorBox error={error}/>{p.data.user.role === 'ONG' && <NgoResult message={message}/>} {!rows.length && <p className="empty-inline">No hay invitaciones{p.history ? '' : ' pendientes'}.</p>}{rows.map(invite => {
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return <><ErrorBox error={error}/>{p.data.user.role === 'ONG' && <NgoResult message={message}/>}{!rows.length && <p className="empty-inline">No hay invitaciones{p.history ? '' : ' pendientes'}.</p>}{visibleRows.map(invite => {
     const pending = !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now();
-    return <article className="compact-record" key={invite.id}><div><strong>{invite.username ?? invite.email}</strong><small>Vencimiento: {date(invite.expiresAt)}</small></div><div className="record-actions"><span className={`badge ${pending ? 'amber' : 'teal'}`}>{invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida'}</span>{pending && <button className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); try { const result = await p.command('REVOKE_NGO_INVITATION', { id: invite.id }); setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}</div></article>;
-  })}</>;
+    const qrOpen = pending && openQrId === invite.id && Boolean(invite.shareToken);
+    return <article className={`compact-record compact-record-expandable${qrOpen ? ' is-expanded' : ''}`} key={invite.id}>
+      <div className="compact-record-row">
+        <div><strong>{invite.username ?? invite.email}</strong><small>{pending ? 'Vence' : 'Vencimiento'}: {date(invite.expiresAt)}</small></div>
+        <div className="record-actions">
+          <span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'teal'}`}>{invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida'}</span>
+          {pending && invite.shareToken && <button type="button" className="btn secondary" aria-expanded={qrOpen} onClick={() => setOpenQrId(qrOpen ? null : invite.id)}><QrCode size={16} aria-hidden="true"/>{qrOpen ? 'Ocultar QR' : 'Ver QR'}</button>}
+          {pending && <button type="button" className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); try { const result = await p.command('REVOKE_NGO_INVITATION', { id: invite.id }); if (openQrId === invite.id) setOpenQrId(null); setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}
+        </div>
+      </div>
+      {qrOpen && invite.shareToken && <div className="invitation-row-qr"><InvitationShareCard compact heading="Código QR y enlace vigente" description={`Vence ${date(invite.expiresAt)} · Escanea el QR o copia el enlace.`} link={`${origin}/invitacion#${invite.shareToken}`}/></div>}
+    </article>;
+  })}<ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="invitaciones"/></>;
 }
 export function NgoTeam(p: PageProps) {
   const [dialog, setDialog] = useState<'invite' | 'pending'>();

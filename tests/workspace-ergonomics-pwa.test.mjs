@@ -493,3 +493,100 @@ test('directorio de usuarios de Superadmin filtra y pagina en el servidor (10 po
     f.store.close();
   }
 });
+
+test('pending invitations keep shareToken to reopen QR across community, NGO, and brigade and clear it on revoke, accept, or expiry', async () => {
+  const { createServer } = await import('vite');
+  const { registerIdentity } = await import('../server/communities.mjs');
+  const vite = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    resolve: {
+      alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }],
+    },
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: 'custom',
+  });
+  const f = emergencyFixture();
+  try {
+    const comInvite = f.run(f.admin, 'INVITE_COMMUNITY', { username: 'nueva.com.qr' });
+    const ngoInvite = f.run(f.admin, 'INVITE_NGO', { username: 'nueva.ong.qr' });
+    const briInvite = f.run(f.admin, 'INVITE_BRIGADE', { username: 'nueva.bri.qr' });
+    const memberInvite = f.run(f.representative, 'INVITE_MEMBER', {
+      username: 'integrante.qr',
+      permissions: ['receipts'],
+    });
+
+    const d1 = f.store.read();
+    const admin = d1.users.find(u => u.id === f.admin);
+    const rep = d1.users.find(u => u.id === f.representative);
+
+    const adminComView = projectWorkspace(d1, admin, workspaceLocation('/admin/comunidades?tab=invitations', admin), 'test');
+    const adminNgoView = projectWorkspace(d1, admin, workspaceLocation('/admin/ong?tab=invitations', admin), 'test');
+    const adminBriView = projectWorkspace(d1, admin, workspaceLocation('/admin/brigadas?tab=invitations', admin), 'test');
+    const teamView = projectWorkspace(d1, rep, workspaceLocation('/comuna/equipo', rep), 'test');
+
+    assert.equal(adminComView.invitations.find(i => i.id === comInvite.id)?.shareToken, comInvite.invitationToken);
+    assert.equal(adminNgoView.ngoInvitations.find(i => i.id === ngoInvite.id)?.shareToken, ngoInvite.invitationToken);
+    assert.equal(adminBriView.responderInvitations.find(i => i.id === briInvite.id)?.shareToken, briInvite.invitationToken);
+    assert.equal(teamView.invitations.find(i => i.id === memberInvite.id)?.shareToken, memberInvite.invitationToken);
+    assert.ok(!JSON.stringify(adminComView.invitations).includes('tokenHash'));
+    assert.ok(!JSON.stringify(adminNgoView.ngoInvitations).includes('tokenHash'));
+    assert.ok(!JSON.stringify(adminBriView.responderInvitations).includes('tokenHash'));
+
+    // SSR renders "Ver QR" button for pending invitations with shareToken
+    const { InvitationsList } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
+    const pendingHtml = renderToStaticMarkup(
+      createElement(InvitationsList, {
+        data: adminComView,
+        command: async () => ({ message: '' }),
+        busy: false,
+        includeClosed: true,
+      }),
+    );
+    assert.match(pendingHtml, /Ver QR/);
+
+    // Revoking clears shareToken from storage and view
+    f.run(f.admin, 'REVOKE_INVITATION', { id: comInvite.id });
+    f.run(f.admin, 'REVOKE_NGO_INVITATION', { id: ngoInvite.id });
+    f.run(f.admin, 'REVOKE_RESPONDER_INVITATION', { id: briInvite.id });
+
+    // Accepting clears shareToken from storage and view
+    f.store.enroll(d =>
+      registerIdentity(d, {
+        name: 'Integrante QR',
+        username: 'integrante.qr',
+        accessType: 'COM',
+        password: 'PasswordSeguro2026!',
+        invitationToken: memberInvite.invitationToken,
+      }),
+    );
+
+    // Expiring hides shareToken in view
+    const expInvite = f.run(f.admin, 'INVITE_COMMUNITY', { username: 'expirada.qr' });
+    f.store.update(d => {
+      d.invitations.find(i => i.id === expInvite.id).expiresAt = '2000-01-01T00:00:00.000Z';
+    });
+
+    const d2 = f.store.read();
+    assert.equal(d2.invitations.find(i => i.id === comInvite.id)?.shareToken, undefined);
+    assert.equal(d2.invitations.find(i => i.id === memberInvite.id)?.shareToken, undefined);
+    assert.equal(d2.ngoInvitations.find(i => i.id === ngoInvite.id)?.shareToken, undefined);
+    assert.equal(d2.responderInvitations.find(i => i.id === briInvite.id)?.shareToken, undefined);
+
+    const adminComAfter = projectWorkspace(d2, admin, workspaceLocation('/admin/comunidades?tab=invitations', admin), 'test');
+    assert.equal(adminComAfter.invitations.find(i => i.id === comInvite.id)?.shareToken, undefined);
+    assert.equal(adminComAfter.invitations.find(i => i.id === expInvite.id)?.shareToken, undefined);
+    const closedHtml = renderToStaticMarkup(
+      createElement(InvitationsList, {
+        data: adminComAfter,
+        command: async () => ({ message: '' }),
+        busy: false,
+        includeClosed: true,
+      }),
+    );
+    assert.doesNotMatch(closedHtml, /Ver QR/);
+  } finally {
+    f.store.close();
+    await vite.close();
+  }
+});

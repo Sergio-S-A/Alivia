@@ -1,6 +1,6 @@
 import './community.css';
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { Plus, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
+import { Plus, Check, X, PackageCheck, ClipboardList, ChevronRight, QrCode } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
 import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, WorkspaceRefreshContext } from './ui';
@@ -40,18 +40,45 @@ export function InviteForm(p: PageProps & { kind: 'COMMUNITY' | 'MEMBER' | 'REPR
   </div>;
 }
 export function InvitationsList(p: PageProps & { includeClosed?: boolean }) {
-  const [error, setError] = useState<unknown>(), [message, setMessage] = useState('');
+  const [error, setError] = useState<unknown>(), [message, setMessage] = useState(''), [openQrId, setOpenQrId] = useState<string | null>(null), [page, setPage] = useState(1);
+  const pageSize = 10;
   const rows = p.data.invitations?.filter(invite => p.includeClosed || !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now()).slice().reverse() ?? [];
-  return <><ErrorBox error={error}/>{p.data.user.role === 'COM' && <CommunityResult message={message}/>} {rows.map(invite => {
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return <><ErrorBox error={error}/>{p.data.user.role === 'COM' && <CommunityResult message={message}/>}{visibleRows.map(invite => {
     const pending = !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now();
     const label = invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida';
-    return <article className="compact-record" key={invite.id}><div><strong>{invite.username ?? invite.email}</strong>{invite.kind !== 'MEMBER' && <small>{invite.kind === 'COMMUNITY' ? 'Registro de comunidad' : 'Cambio de representante'}</small>}<small>{pending ? 'Vence' : 'Vencimiento'} {date(invite.expiresAt)}</small></div><div className="record-actions"><span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'teal'}`}>{label}</span>{pending && <button className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); setMessage(''); try { const result = await p.command('REVOKE_INVITATION', { id: invite.id }); if (p.data.user.role === 'COM') setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}</div></article>;
-  })}{!rows.length && !message && <p className="empty-inline">No hay invitaciones{p.includeClosed ? '' : ' pendientes'}.</p>}</>;
+    const qrOpen = pending && openQrId === invite.id && Boolean(invite.shareToken);
+    return <article className={`compact-record compact-record-expandable${qrOpen ? ' is-expanded' : ''}`} key={invite.id}>
+      <div className="compact-record-row">
+        <div><strong>{invite.username ?? invite.email}</strong>{invite.kind !== 'MEMBER' && <small>{invite.kind === 'COMMUNITY' ? 'Registro de comunidad' : 'Cambio de representante'}</small>}<small>{pending ? 'Vence' : 'Vencimiento'} {date(invite.expiresAt)}</small></div>
+        <div className="record-actions">
+          <span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'teal'}`}>{label}</span>
+          {pending && invite.shareToken && <button type="button" className="btn secondary" aria-expanded={qrOpen} onClick={() => setOpenQrId(qrOpen ? null : invite.id)}><QrCode size={16} aria-hidden="true"/>{qrOpen ? 'Ocultar QR' : 'Ver QR'}</button>}
+          {pending && <button type="button" className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); setMessage(''); try { const result = await p.command('REVOKE_INVITATION', { id: invite.id }); if (openQrId === invite.id) setOpenQrId(null); if (p.data.user.role === 'COM') setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}
+        </div>
+      </div>
+      {qrOpen && invite.shareToken && <div className="invitation-row-qr"><InvitationShareCard compact heading="Código QR y enlace vigente" description={`Vence ${date(invite.expiresAt)} · Escanea el QR o copia el enlace.`} link={`${origin}/invitacion#${invite.shareToken}`}/></div>}
+    </article>;
+  })}{!rows.length && !message && <p className="empty-inline">No hay invitaciones{p.includeClosed ? '' : ' pendientes'}.</p>}<ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="invitaciones"/></>;
 }
 
 export function InvitationAcceptance(p: PageProps) {
   const [token, setToken] = useState(() => sessionStorage.getItem('alivia:invitation') ?? ''), [preview, setPreview] = useState<InvitationPreview>(), [error, setError] = useState<unknown>();
-  useEffect(() => { if (token) post<typeof preview>('/invitations/preview', { token }).then(setPreview).catch(setError); }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    post<typeof preview>('/invitations/preview', { token })
+      .then(setPreview)
+      .catch(err => {
+        if (err && typeof err === 'object' && 'status' in err && err.status === 410) {
+          sessionStorage.removeItem('alivia:invitation');
+          setToken('');
+          return;
+        }
+        setError(err);
+      });
+  }, [token]);
   if (!token) return null;
   const mismatch = preview?.username ? Boolean(preview.targetUserId && preview.targetUserId !== p.data.user.id || p.data.loginAccesses?.some(a => a.accessType === preview.accessType && a.username !== preview.username)) : Boolean(preview && preview.email !== p.data.user.email);
   return <Panel title="Invitación recibida"><ErrorBox error={error}/><p>{preview ? `${preview.username ?? preview.email} · ${preview.ngoName ?? preview.communeName ?? preview.brigadeName ?? (preview.kind === 'SUPERVISOR' ? 'Defensa Civil' : preview.kind === 'BRIGADE' ? 'Registrar una brigada' : preview.kind === 'NGO' ? 'Registrar una ONG' : 'Registrar una comunidad')}` : 'Comprobando invitación…'}</p><div className="form-actions"><button className="btn secondary" onClick={() => { sessionStorage.removeItem('alivia:invitation'); setToken(''); }}>Cerrar</button><button className="btn primary" disabled={p.busy || !preview || mismatch} onClick={async () => { try { await p.command('ACCEPT_INVITATION', { token }); sessionStorage.removeItem('alivia:invitation'); setToken(''); const prefix = prefixes[p.data.user.role]; if (preview?.kind === 'COMMUNITY') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=community' : `${prefix}/${p.data.user.role === 'COM' ? 'alta' : 'comunidad-alta'}?registro=community`); if (preview?.kind === 'NGO') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=ngo' : `${prefix}/${p.data.user.role === 'ONG' ? 'alta' : 'ong-alta'}`); if (preview?.kind === 'BRIGADE') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=brigade' : `${prefix}/${p.data.user.role === 'BRI' ? 'alta' : 'brigada-alta'}`); } catch (e) { setError(e); } }}>Aceptar invitación</button></div>{preview && mismatch && <Alert tone="warning">Esta invitación corresponde a otra cuenta. Inicia sesión con la cuenta invitada.</Alert>}</Panel>;
@@ -96,8 +123,8 @@ function CommunityAdmissionPage(p: PageProps) {
         <li className="is-current"><span>2</span><strong>Datos de tu comunidad</strong></li>
       </ol>
     )}
-    <Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Indica el nombre, distrito y marca el punto en el mapa.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
+    <Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Elige ubicación y marca el punto en el mapa.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
   </div>;
 }
 export function CommunityProfile(p: PageProps) {

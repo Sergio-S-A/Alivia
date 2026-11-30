@@ -1,7 +1,7 @@
 import { sameOrganizationProfile } from '../shared/organization-profile.mjs';
 import './community.css';
 import { useState, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { QrCode, X } from 'lucide-react';
 import type { Brigade, BrigadePermission, PageProps, ResponderInvitation } from './types';
 import { DetailDialog, ErrorBox, FieldError, date } from './ui';
 import { UsernameField } from './IdentityFields';
@@ -11,6 +11,7 @@ import { administrativePayload, emptyAdministrativeArea } from './administrative
 import { brigadePermissionLabels } from './responder-permissions';
 import { brigadeRolePresets, RolePresetSelector } from './team-roles';
 import { InvitationShareCard } from './InvitationShareCard';
+import { ListPagination } from './ListPagination';
 
 export function ResponderEditor({ title, busy, close, children }: { title: string; busy: boolean; close: () => void; children: ReactNode }) {
   return <DetailDialog className="form-dialog" label={title} busy={busy} onClose={close}><div className="dialog-title"><h2>{title}</h2><button type="button" className="icon-btn" aria-label="Cerrar editor" disabled={busy} onClick={close}><X size={20}/></button></div>{children}</DetailDialog>;
@@ -51,10 +52,25 @@ export function ResponderInviteForm(p: PageProps & { kind: ResponderInvitation['
   </form> : <InvitationShareCard link={link} onCreateAnother={() => setLink('')}/>}</div>;
 }
 export function ResponderInvitations(p: PageProps & { supervisor?: boolean; history?: boolean }) {
-  const [error, setError] = useState<unknown>();
+  const [error, setError] = useState<unknown>(), [openQrId, setOpenQrId] = useState<string | null>(null), [page, setPage] = useState(1);
+  const pageSize = 10;
   const rows = p.data.responderInvitations?.filter(i => (i.kind === 'SUPERVISOR') === Boolean(p.supervisor) && (p.history || !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now())).slice().reverse() ?? [];
-  return <><ErrorBox error={error}/>{!rows.length && <p className="empty-inline">No hay invitaciones{p.history ? '' : ' pendientes'}.</p>}{rows.map(invite => {
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return <><ErrorBox error={error}/>{!rows.length && <p className="empty-inline">No hay invitaciones{p.history ? '' : ' pendientes'}.</p>}{visibleRows.map(invite => {
     const pending = !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now();
-    return <article className="compact-record" key={invite.id}><div><strong>{invite.username ?? invite.email}</strong>{invite.kind === 'BRIGADE_RESPONSIBLE' && <small>Cambio de responsable</small>}<small>Vencimiento: {date(invite.expiresAt)}</small></div><div className="record-actions"><span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'neutral'}`}>{invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida'}</span>{pending && <button className="btn secondary" disabled={p.busy} onClick={() => p.command('REVOKE_RESPONDER_INVITATION', { id: invite.id }).catch(setError)}>Cancelar invitación</button>}</div></article>;
-  })}</>;
+    const qrOpen = pending && openQrId === invite.id && Boolean(invite.shareToken);
+    return <article className={`compact-record compact-record-expandable${qrOpen ? ' is-expanded' : ''}`} key={invite.id}>
+      <div className="compact-record-row">
+        <div><strong>{invite.username ?? invite.email}</strong>{invite.kind === 'BRIGADE_RESPONSIBLE' && <small>Cambio de responsable</small>}<small>{pending ? 'Vence' : 'Vencimiento'}: {date(invite.expiresAt)}</small></div>
+        <div className="record-actions">
+          <span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'neutral'}`}>{invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida'}</span>
+          {pending && invite.shareToken && <button type="button" className="btn secondary" aria-expanded={qrOpen} onClick={() => setOpenQrId(qrOpen ? null : invite.id)}><QrCode size={16} aria-hidden="true"/>{qrOpen ? 'Ocultar QR' : 'Ver QR'}</button>}
+          {pending && <button type="button" className="btn secondary" disabled={p.busy} onClick={() => p.command('REVOKE_RESPONDER_INVITATION', { id: invite.id }).then(() => { if (openQrId === invite.id) setOpenQrId(null); }).catch(setError)}>Cancelar invitación</button>}
+        </div>
+      </div>
+      {qrOpen && invite.shareToken && <div className="invitation-row-qr"><InvitationShareCard compact heading="Código QR y enlace vigente" description={`Vence ${date(invite.expiresAt)} · Escanea el QR o copia el enlace.`} link={`${origin}/invitacion#${invite.shareToken}`}/></div>}
+    </article>;
+  })}<ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="invitaciones"/></>;
 }
