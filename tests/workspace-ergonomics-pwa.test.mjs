@@ -590,3 +590,80 @@ test('pending invitations keep shareToken to reopen QR across community, NGO, an
     await vite.close();
   }
 });
+
+test('prepareCleanProduction initializes an empty operational database with only the real Superadmin account and zero transactions', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { prepareCleanProduction, DEFAULT_PRODUCTION_ADMIN } = await import('../server/production-bootstrap.mjs');
+  const { openStore } = await import('../server/database.mjs');
+  const { validPassword, passwordRecord } = await import('../server/auth.mjs');
+
+  const root = mkdtempSync(join(tmpdir(), 'alivia-clean-prod-'));
+  const dir = join(root, 'prod');
+  try {
+    assert.deepEqual(prepareCleanProduction(dir), { created: true, users: 1 });
+    const store = openStore(dir, { allowCreate: false });
+    try {
+      const state = store.read();
+      assert.equal(state.trainingWorkspace, false);
+      assert.equal(state.simulatedOperations, false);
+      assert.equal(Boolean(state.bootstrap), false);
+      assert.equal(state.users.length, 1);
+      assert.equal(state.users[0].role, 'ADMIN');
+      assert.equal(state.users[0].active, true);
+      assert.equal(state.loginAliases.length, 1);
+      assert.equal(state.loginAliases[0].username, DEFAULT_PRODUCTION_ADMIN.username);
+      for (const key of [
+        'communes',
+        'ngos',
+        'warehouses',
+        'brigades',
+        'lots',
+        'emergencies',
+        'requests',
+        'proposals',
+        'assignments',
+        'dispatches',
+        'receipts',
+        'audit',
+        'reports',
+        'invitations',
+        'ngoInvitations',
+        'responderInvitations',
+      ]) {
+        assert.equal(state[key].length, 0, `${key} should be empty`);
+      }
+      const cred = store.credential(state.users[0].id);
+      assert.equal(validPassword({ ...state.users[0], ...cred }, '123'), false);
+      assert.equal(validPassword({ ...state.users[0], ...cred }, 'Demo2026!'), false);
+      assert.equal(store.integrity().ok, true);
+    } finally {
+      store.close();
+    }
+
+    // Re-running does not wipe existing database
+    assert.deepEqual(prepareCleanProduction(dir), { created: false, users: 1 });
+
+    // Custom credentials work too
+    const customDir = join(root, 'custom');
+    const customCred = passwordRecord('ClaveOperativaDePrueba2026!');
+    assert.deepEqual(
+      prepareCleanProduction(customDir, {
+        username: 'admin_custom',
+        salt: customCred.salt,
+        passwordHash: customCred.passwordHash,
+      }),
+      { created: true, users: 1 },
+    );
+    const customStore = openStore(customDir, { allowCreate: false });
+    try {
+      const u = customStore.read().users[0];
+      assert.equal(validPassword({ ...u, ...customStore.credential(u.id) }, 'ClaveOperativaDePrueba2026!'), true);
+    } finally {
+      customStore.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
