@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./*.mjs": "./src/*.mjs"
+    "./*.mjs": "./src/*.mjs",
+    "./api": "./src/api.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

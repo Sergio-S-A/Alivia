@@ -28,6 +28,20 @@ services:
     volumes:
       - postgres-dev-data:/var/lib/postgresql/data
 
+  s3-local:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    profiles: [almacenamiento-pruebas]
+    command: ['mini', '-dir=/data']
+    environment:
+      AWS_ACCESS_KEY_ID: alivia-local
+      AWS_SECRET_ACCESS_KEY: alivia-local-synthetic-storage
+      S3_BUCKET: alivia-evidence
+    ports:
+      - '127.0.0.1:${ALIVIA_S3_PORT:-58333}:8333'
+    volumes:
+      - s3-test-data:/data
+
 volumes:
   demo-data:
   postgres-dev-data:
+  s3-test-data:

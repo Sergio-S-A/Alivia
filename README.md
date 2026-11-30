@@ -28,7 +28,7 @@ npm test
 npm run check:docs
 ```
 
-La aplicación almacena las operaciones en SQLite. El entorno de desarrollo y CI comprueba conexiones y transacciones con PostgreSQL 16.
+La web de referencia usa SQLite. La [API sobre PostgreSQL](docs/API-POSTGRESQL.md) se puede ejecutar y evaluar de forma independiente.
 
 ```bash
 docker compose up --detach --wait postgres
@@ -37,7 +37,7 @@ ALIVIA_TEST_DATABASE_URL=postgresql://alivia:alivia_dev@127.0.0.1:5434/alivia_de
 
 El Dev Container prepara el servicio y su variable de conexión. Para trabajar con Vite, ejecuta `npm run dev` con la API activa en el puerto 4173.
 
-[Operación](docs/OPERACION.md) · [Contratos](docs/especificacion/COMANDOS.md) · [Cartografía](docs/GEOGRAFIA.md) · [Continuidad operativa](docs/CONTINUIDAD_OPERATIVA.md)
+[API PostgreSQL](docs/API-POSTGRESQL.md) · [Operación](docs/OPERACION.md) · [Contratos](docs/especificacion/COMANDOS.md) · [Cartografía](docs/GEOGRAFIA.md) · [Continuidad operativa](docs/CONTINUIDAD_OPERATIVA.md)
 
 Crea cada rama de trabajo desde `desarrollo` actualizado. Describe en cada commit los cambios verificables y los contratos incompatibles. La [documentación histórica](https://github.com/Sergio-S-A/Alivia/tree/12fad270ca5fa28282bbe254af5d688bbecc1a71/docs) está disponible en la revisión anterior.
 

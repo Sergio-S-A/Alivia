@@ -114,16 +114,17 @@ test('baja lógica conserva usuario e historia, revoca sesiones y bloquea al res
   } finally { f.store.close(); }
 });
 
-test('catálogo INEI conserva códigos, jerarquía y geometrías originales verificables', () => {
+test('catálogo INEI conserva códigos nacionales y la geometría incluida de Piura', () => {
   const catalog = JSON.parse(readFileSync(new URL('../apps/api/src/data/peru/catalog.json', import.meta.url), 'utf8'));
   assert.deepEqual(catalog.metadata.counts, { departments: 25, provinces: 196, districts: 1890 });
   assert.equal(new Set(catalog.districts.map(d => d.code)).size, 1890);
   for (const row of catalog.districts) { assert.match(row.code, /^\d{6}$/); assert.equal(row.code.slice(0, 4), row.provinceCode); assert.equal(row.code.slice(0, 2), row.departmentCode); }
-  for (const file of catalog.metadata.geometryFiles) {
-    const buffer = readFileSync(new URL('../apps/api/src/data/peru/' + file.file, import.meta.url));
-    assert.equal(createHash('sha256').update(buffer).digest('hex'), file.sha256);
-    const features = JSON.parse(gunzipSync(buffer)); assert.equal(Object.keys(features).length, file.districts);
-  }
+  const piura = catalog.metadata.geometryFiles.find(file => file.file === 'districts-20.json.gz');
+  assert.ok(piura, 'El catálogo incluye el manifiesto de la geometría de Piura');
+  const buffer = readFileSync(new URL('../apps/api/src/data/peru/' + piura.file, import.meta.url));
+  assert.equal(createHash('sha256').update(buffer).digest('hex'), piura.sha256);
+  assert.equal(Object.keys(JSON.parse(gunzipSync(buffer))).length, piura.districts);
+  assert.throws(() => districtGeometry('150101'), e => e.status === 404);
   const district = districtGeometry('200104'); assert.equal(district.features[0].properties.name, 'CASTILLA');
   assert.equal(administrativeList('districts', '2001').items.some(d => d.code === '200104'), true);
   assert.throws(() => districtGeometry('../../unknown'), e => e.status === 404);

@@ -1,3 +1,4 @@
+import { prepareEvidence } from '@alivia/contracts/evidence-browser.mjs';
 import { useState } from 'react';
 import type { Dispatch, Evidence, PageProps, Receipt } from './types';
 import { Header, Panel, Alert, ErrorBox, FieldError, ConfirmDialog, Table, Cell, Badge, LineTable, productName, unit, date } from './ui';
@@ -62,45 +63,21 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
   const change = (i: number, key: 'conforming' | 'damaged' | 'wrong' | 'missing' | 'reason', value: string | number) => {
     setDraft({ ...draft, lines: draft.lines.map((line, index) => index === i ? { ...line, [key]: value } : line) });
   };
-  async function compressImage(file: File): Promise<Evidence | null> {
-    if (!file.type.startsWith('image/')) return null;
-    const url = URL.createObjectURL(file);
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const element = new Image();
-        element.onload = () => resolve(element);
-        element.onerror = () => reject(new Error('No se pudo procesar la foto.'));
-        element.src = url;
-      });
-      const maxDim = 1280;
-      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL('image/jpeg', 0.76);
-      if (data.length * 0.75 > 1048576) return null;
-      const baseName = file.name.replace(/\.[^.]+$/, '') || 'evidencia-camara';
-      return { name: `${baseName}.jpg`, data };
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
   async function upload(file?: File) {
     if (!file) { setEvidence(undefined); return; }
-    const allowed = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
-    if (file.type.startsWith('image/') && (file.size > 1048576 || !allowed.includes(file.type))) {
-      try {
-        const compressed = await compressImage(file);
-        if (compressed) { setError(null); setEvidence(compressed); return; }
-      } catch { /* fall through to validation error */ }
-      setError(new Error('No pudimos reducir la foto a menos de 1 MB. Intenta tomarla de nuevo o subir un PDF ligero.'));
-      return;
+    try {
+      const prepared = await prepareEvidence(file, 1048576);
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+        reader.readAsDataURL(prepared);
+      });
+      setError(null);
+      setEvidence({ name: prepared.name, data });
+    } catch (error) {
+      setError(error);
     }
-    if (file.size > 1048576 || !allowed.includes(file.type)) { setError(new Error('Adjunta imagen o PDF de hasta 1 MB. La evidencia es opcional.')); return; }
-    const reader = new FileReader(); reader.onload = () => { setError(null); setEvidence({ name: file.name, data: String(reader.result) }); }; reader.readAsDataURL(file);
   }
   async function save() {
     try { await p.command('RECEIVE', { id: p.dispatch.id, lines: receiptPayloadLines(draft.lines), final: draft.final, version: originalReceipt?.version ?? 0, observation: draft.observation, ...(evidence ? { evidence } : {}) }, { draftKeys: draftState.storageKeys }); clearDraft(); setReview(false); }
