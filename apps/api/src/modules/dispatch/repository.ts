@@ -33,6 +33,7 @@ export interface DispatchRow {
   arrived_at: Date | null;
   verified_at: Date | null;
   verified_available: boolean | null;
+  accepted_by: string | null;
 }
 export interface DispatchLine {
   product_id: string;
@@ -84,6 +85,8 @@ async function brigadeDispatch(db: PoolClient, actor: Actor, id: string, version
   const brigadeId = need(actor, 'BRI', 'transfers');
   const context = await lockDispatch(db, id);
   if (context.row.brigade_id !== brigadeId) fail(404, 'Traslado no disponible para esta brigada.');
+  if (!context.row.accepted_by && !context.row.withdrawn_at)
+    fail(409, 'Tu brigada debe asumir la entrega antes de operarla.');
   checkVersion(context.row, version);
   return context;
 }
@@ -117,13 +120,17 @@ export async function claimDispatch(
   await ensureReservation(db, assignment);
   const result = await required<{ id: string; version: number }>(
     db,
-    `INSERT INTO logistics.dispatches(assignment_id,brigade_id,accepted_by)
-    VALUES ($1,$2,$3) RETURNING id,version`,
+    `INSERT INTO logistics.dispatches AS d(assignment_id,brigade_id,accepted_by)
+    VALUES ($1,$2,$3) ON CONFLICT (assignment_id) DO UPDATE SET
+      brigade_id=excluded.brigade_id,accepted_by=excluded.accepted_by,verified_at=NULL,
+      verified_available=NULL,verified_source=NULL,verified_location=NULL,version=d.version+1
+    WHERE d.accepted_by IS NULL AND d.withdrawn_at IS NULL RETURNING id,version`,
     [id, brigadeId, actor.id],
   );
   await db.query(
     `INSERT INTO logistics.dispatch_lines(dispatch_id,assignment_id,product_id)
-    SELECT $1,assignment_id,product_id FROM logistics.assignment_lines WHERE assignment_id=$2 AND quantity>released`,
+    SELECT $1,assignment_id,product_id FROM logistics.assignment_lines WHERE assignment_id=$2 AND quantity>released
+    ON CONFLICT (dispatch_id,product_id) DO NOTHING`,
     [result.id, id],
   );
   await db.query("UPDATE logistics.assignments SET state='ASUMIDA',version=version+1 WHERE id=$1", [
@@ -258,7 +265,7 @@ export async function resumeDispatch(
     fail(409, 'Comprueba de nuevo la vía antes de reanudar.');
   await db.query('UPDATE logistics.dispatches SET state=$2,version=version+1 WHERE id=$1', [
     id,
-    row.withdrawn_at ? 'EN_TRANSITO' : 'AUTORIZADO',
+    row.arrived_at ? 'LLEGADA_REGISTRADA' : row.withdrawn_at ? 'EN_TRANSITO' : 'AUTORIZADO',
   ]);
   return dispatchEvent(db, actor, row, assignment, 'TRASLADO_REANUDADO', input);
 }

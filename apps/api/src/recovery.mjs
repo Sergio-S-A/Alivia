@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readPersistedState } from './database.mjs';
 import { validateState } from './model.mjs';
 
-function backupChecksum(path) {
+export function backupChecksum(path) {
     const hash = createHash('sha256');
     const block = Buffer.allocUnsafe(1024 * 1024);
     const file = openSync(path, 'r');

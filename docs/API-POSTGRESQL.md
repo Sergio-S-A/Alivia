@@ -37,6 +37,8 @@ En local puedes iniciar `docker compose up --detach s3-local` y usar `http://127
 
 ## Verificación
 
+Para trasladar datos desde una instalación SQLite, consulta la [guía de migración y restauración](MIGRACION-SQLITE.md).
+
 `npm run test:postgres` requiere `ALIVIA_TEST_DATABASE_URL` de un PostgreSQL 16 local de pruebas con permiso de crear una base efímera. Agrega `ALIVIA_TEST_S3_ENDPOINT`, `ALIVIA_TEST_S3_BUCKET`, `ALIVIA_TEST_S3_ACCESS_KEY_ID` y `ALIVIA_TEST_S3_SECRET_ACCESS_KEY` para ejecutar la prueba del flujo de evidencias con el mismo almacén local. CI ejecuta PostgreSQL y S3, y exige cobertura de líneas del 85 % para los repositorios de dominio.
 
 Para comprobar Cloudflare R2, asigna esas cuatro variables de pruebas a un bucket privado de revisión. Da a su credencial acceso de lectura y escritura en ese bucket y permite desde `http://127.0.0.1:4191` las cargas `PUT` con `Content-Type`. Ejecuta `npm run test:r2`. La prueba exige el endpoint HTTPS oficial de R2. Comprueba CORS, carga, confirmación por huella SHA-256, descarga firmada y rechazo de una lectura sin firma. Escribe dos objetos pequeños con identificadores únicos en el bucket de revisión.

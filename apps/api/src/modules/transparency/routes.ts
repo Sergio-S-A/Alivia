@@ -16,7 +16,7 @@ export function transparencyRoutes(http: Http, pool: Pool) {
       path: '/public/cases',
       tags: publicTags,
       summary: 'Consultar casos con cantidades agregadas por distrito',
-      query: c.pagination.extend({ stage: z.enum(['open', 'transit', 'delivered']).optional() }),
+      query: c.pagination.extend({ stage: c.publicCaseStage.optional() }),
       response: c.pageOf(c.publicCase),
       public: true,
       limit: 90,

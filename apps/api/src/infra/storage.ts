@@ -26,6 +26,19 @@ const magic: Record<string, (file: Buffer) => boolean> = {
   'application/pdf': (file) => file.toString('ascii', 0, 5) === '%PDF-',
 };
 const staging = (key: string) => 'staged/' + key;
+export function matchesFile(file: Attachment, bytes: Buffer) {
+  return (
+    bytes.length === file.size_bytes &&
+    Boolean(magic[file.mime_type]?.(bytes)) &&
+    /^[0-9a-f]{64}$/.test(file.sha256) &&
+    timingSafeEqual(createHash('sha256').update(bytes).digest(), Buffer.from(file.sha256, 'hex'))
+  );
+}
+
+function status(error: unknown) {
+  return (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+}
+
 function disposition(name: string) {
   const safe = name.replace(/[^A-Za-z0-9._ -]/g, '_');
   return `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}`;
@@ -42,6 +55,42 @@ export function objectStorage(config: ObjectStoreConfig) {
     maxAttempts: 2,
   });
   const base = { Bucket: config.bucket };
+  async function readObject(file: Attachment, key: string) {
+    const stored = await client.send(new GetObjectCommand({ ...base, Key: key }), {
+      abortSignal: AbortSignal.timeout(5000),
+    });
+    if (!stored.Body) fail(409, 'La evidencia no está disponible.');
+    const chunks: Buffer[] = [];
+    let received = 0;
+    try {
+      for await (const chunk of stored.Body as AsyncIterable<Uint8Array>) {
+        received += chunk.byteLength;
+        if (received > file.size_bytes) fail(422, 'El tamaño de la evidencia no coincide.');
+        chunks.push(Buffer.from(chunk));
+      }
+    } finally {
+      if (received > file.size_bytes && 'destroy' in stored.Body) stored.Body.destroy();
+    }
+    const bytes = Buffer.concat(chunks);
+    if (stored.ContentType !== file.mime_type || !matchesFile(file, bytes))
+      fail(422, 'La evidencia no coincide con el formato, tamaño o huella declarados.');
+    return bytes;
+  }
+
+  function putPrivate(file: Attachment, bytes: Buffer, exclusive = false) {
+    return client.send(
+      new PutObjectCommand({
+        ...base,
+        Key: file.storage_key,
+        Body: bytes,
+        ContentLength: bytes.length,
+        ContentType: file.mime_type,
+        ContentDisposition: disposition(file.file_name),
+        ...(exclusive ? { IfNoneMatch: '*' } : {}),
+      }),
+      { abortSignal: AbortSignal.timeout(5000) },
+    );
+  }
   return {
     async upload(file: Attachment, validity: Date) {
       const expiresIn = Math.min(
@@ -62,50 +111,34 @@ export function objectStorage(config: ObjectStoreConfig) {
       return { url, headers: { 'Content-Type': file.mime_type }, expiresIn };
     },
     async confirm(file: Attachment) {
-      let stored;
+      let bytes;
       try {
-        stored = await client.send(
-          new GetObjectCommand({ ...base, Key: staging(file.storage_key) }),
-          { abortSignal: AbortSignal.timeout(5000) },
-        );
+        bytes = await readObject(file, staging(file.storage_key));
       } catch (error) {
-        if (
-          (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode === 404
-        )
-          fail(409, 'Sube la evidencia antes de registrarla.');
+        if (status(error) === 404) fail(409, 'Sube la evidencia antes de registrarla.');
+        if (error instanceof Error && 'statusCode' in error) throw error;
         fail(503, 'El almacenamiento de evidencias no está disponible.');
       }
-      if (!stored.Body) fail(409, 'Sube la evidencia antes de registrarla.');
-      const chunks: Buffer[] = [];
-      let received = 0;
-      for await (const chunk of stored.Body as AsyncIterable<Uint8Array>) {
-        received += chunk.byteLength;
-        if (received > file.size_bytes) fail(422, 'El tamaño de la evidencia no coincide.');
-        chunks.push(Buffer.from(chunk));
-      }
-      const bytes = Buffer.concat(chunks);
-      if (
-        received !== file.size_bytes ||
-        stored.ContentType !== file.mime_type ||
-        !magic[file.mime_type]?.(bytes) ||
-        !timingSafeEqual(
-          createHash('sha256').update(bytes).digest(),
-          Buffer.from(file.sha256, 'hex'),
-        )
-      )
-        fail(422, 'La evidencia no coincide con el formato, tamaño o huella declarados.');
       // La carga firmada solo apunta a staging. El objeto aceptado usa una clave privada.
-      await client.send(
-        new PutObjectCommand({
-          ...base,
-          Key: file.storage_key,
-          Body: bytes,
-          ContentLength: bytes.length,
-          ContentType: file.mime_type,
-          ContentDisposition: disposition(file.file_name),
-        }),
-        { abortSignal: AbortSignal.timeout(5000) },
-      );
+      await putPrivate(file, bytes);
+    },
+    async importPrivate(file: Attachment, bytes: Buffer) {
+      if (!matchesFile(file, bytes)) fail(422, 'La evidencia SQLite no supera la verificación.');
+      try {
+        await readObject(file, file.storage_key);
+        return;
+      } catch (error) {
+        if (status(error) !== 404) throw error;
+      }
+      try {
+        await putPrivate(file, bytes, true);
+      } catch (error) {
+        if (status(error) !== 412) throw error;
+      }
+      await readObject(file, file.storage_key);
+    },
+    async verifyPrivate(file: Attachment) {
+      await readObject(file, file.storage_key);
     },
     download(file: Attachment) {
       return getSignedUrl(client, new GetObjectCommand({ ...base, Key: file.storage_key }), {

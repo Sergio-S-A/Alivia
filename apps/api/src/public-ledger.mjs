@@ -16,7 +16,7 @@ const CATEGORY_LABELS = {
   incidencias: 'Incidencia / conciliación',
 };
 
-const AUDIT_PUBLIC_MAP = {
+export const AUDIT_PUBLIC_MAP = {
   INGRESO_INVENTARIO: { category: 'ingresos', label: 'Ingreso de stock verificado' },
   AJUSTE_INVENTARIO: { category: 'ingresos', label: 'Ajuste verificado de inventario' },
   DEVOLUCION_FISICA_INVENTARIO: { category: 'incidencias', label: 'Devolución reingresada a cuarentena' },

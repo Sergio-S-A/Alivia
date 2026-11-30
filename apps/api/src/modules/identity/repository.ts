@@ -140,6 +140,11 @@ async function createUser(
   db: PoolClient,
   user: { name: string; username: string; password: string; role?: Role },
 ) {
+  await lockUsername(db, user.username);
+  const alias = await db.query('SELECT 1 FROM identity.login_aliases WHERE username=$1', [
+    user.username,
+  ]);
+  if (alias.rowCount) fail(409, 'Ese usuario ya pertenece a una cuenta.');
   const salt = randomBytes(16).toString('hex');
   const passwordHash = ((await derive(user.password, salt, 64)) as Buffer).toString('hex');
   const row = await required<UserRow>(
@@ -173,7 +178,9 @@ export async function logIn(db: PoolClient, input: z.infer<typeof login>, previo
     rows: [row],
   } = await db.query<UserRow & { salt: string; password_hash: string; state: string }>(
     `SELECT u.id,u.name,u.username,u.admin,u.primary_role,u.state,c.salt,c.password_hash
-       FROM identity.users u JOIN identity.credentials c ON c.user_id=u.id WHERE u.username=$1 FOR SHARE OF u`,
+       FROM identity.users u JOIN identity.credentials c ON c.user_id=u.id
+       WHERE u.username=$1 OR u.id=(SELECT user_id FROM identity.login_aliases WHERE username=$1)
+       FOR SHARE OF u`,
     [input.username],
   );
   const candidate = (await derive(

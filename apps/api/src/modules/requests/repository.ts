@@ -17,6 +17,12 @@ export interface RequestRow {
   population: number | null;
   situation: string;
   justification: string;
+  legacy_case_state: 'CONCILIACION' | 'FINALIZADA' | null;
+}
+
+export function requireOpenDemand(request: RequestRow) {
+  if (request.legacy_case_state)
+    fail(409, 'La solicitud histórica ya no admite cambios de demanda.');
 }
 export interface Balance {
   productId: string;
@@ -71,7 +77,7 @@ export async function submitRequest(
   const { rows: duplicates } = await db.query(
     `SELECT 1 FROM logistics.requests r JOIN logistics.request_balances l ON l.request_id=r.id
     WHERE r.community_id=$1 AND r.created_at >= now()-interval '24 hours' AND l.product_id=ANY($2)
-    AND l.quantity>l.received LIMIT 1`,
+    AND r.legacy_case_state IS NULL AND l.quantity>l.received LIMIT 1`,
     [communityId, input.lines.map((line) => line.productId)],
   );
   if (duplicates.length && !input.duplicateReason)
@@ -120,6 +126,7 @@ export async function correctRequest(
   const communityId = need(actor, 'COM', 'requests');
   const row = await requestRecord(db, id, true);
   if (row.community_id !== communityId) fail(404, 'Solicitud no disponible.');
+  requireOpenDemand(row);
   if (row.version !== input.version) fail(409, 'La solicitud cambió. Actualiza su versión.');
   await validateProducts(db, input.lines);
   const next = new Map(input.lines.map((l) => [l.productId, l.quantity]));
@@ -175,7 +182,7 @@ export async function detailedRequest(db: Queryable, actor: Actor, id: string) {
     db,
     `SELECT id,version,community_id,public_code,destination_name,destination_latitude,
     destination_longitude,destination_reference,population,situation,justification FROM logistics.requests r WHERE id=$1 AND
-    ($2='ADMIN' OR $2='ONG' AND (EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0)
+    ($2='ADMIN' OR $2='ONG' AND (r.legacy_case_state IS NULL AND EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0)
          OR EXISTS (SELECT 1 FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$3))
       OR $2='COM' AND community_id=$3
       OR $2='BRI' AND EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id

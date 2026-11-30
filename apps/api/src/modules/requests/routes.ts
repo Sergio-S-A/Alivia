@@ -21,11 +21,11 @@ export function requestRoutes(http: Http, pool: Pool) {
       return readPage(pool, query, {
         sql: `SELECT id,version,community_id,public_code,destination_name,created_at,balance,priority_rank FROM (${requestProjection()}) r WHERE
           ($1='ADMIN' OR $1='COM' AND community_id=$2 OR
-           $1='ONG' AND (EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0) OR
+           $1='ONG' AND (legacy_case_state IS NULL AND EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0) OR
              EXISTS (SELECT 1 FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$2)) OR
            $1='BRI' AND EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
              WHERE a.request_id=r.id AND d.brigade_id=$2))
-          AND ($3='all' OR EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0))`,
+          AND ($3='all' OR legacy_case_state IS NULL AND EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0))`,
         order: 'priority_rank,created_at,id',
         values: [actor.role, actor.organizationId, query.status],
       });

@@ -8,10 +8,14 @@ import { manifest, deliveryAct } from '../../documents.mjs';
 
 type PublicCase = z.infer<typeof publicCase>;
 type PublicEvent = z.infer<typeof publicEvent>;
-const stages = `CASE WHEN EXISTS (SELECT 1 FROM logistics.request_balances b WHERE b.request_id=r.id AND b.quantity>b.received)
-  THEN CASE WHEN EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
+const stages = `CASE
+  WHEN EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
+    JOIN logistics.receipts x ON x.dispatch_id=d.id WHERE a.request_id=r.id) THEN 'delivered'
+  WHEN r.legacy_case_state='FINALIZADA' THEN 'closed'
+  WHEN EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
     WHERE a.request_id=r.id AND d.state IN ('EN_TRANSITO','LLEGADA_REGISTRADA','INTERRUMPIDO') AND d.withdrawn_at IS NOT NULL)
-    THEN 'transit' ELSE 'open' END ELSE 'delivered' END`;
+    THEN 'transit'
+  ELSE 'open' END`;
 const cases = `SELECT r.public_code AS code,t.name AS district,
   to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
   ${stages} AS stage, COALESCE((
@@ -33,7 +37,11 @@ export async function listCases(db: Queryable, page: Pagination, stage?: string)
 export async function trackCase(db: Queryable, code: string) {
   const result = await required<PublicCase>(
     db,
-    cases + ' WHERE r.public_code=$1',
+    cases +
+      ` WHERE r.public_code=$1 OR r.id=(
+        SELECT a.request_id FROM logistics.dispatches d
+        JOIN logistics.assignments a ON a.id=d.assignment_id WHERE d.legacy_public_code=$1
+      )`,
     [code.toUpperCase()],
     'No se encontró ese código de seguimiento.',
   );

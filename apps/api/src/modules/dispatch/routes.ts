@@ -33,7 +33,7 @@ export function dispatchRoutes(http: Http, pool: Pool) {
       return readPage(pool, query, {
         sql: `SELECT a.id,a.version,a.request_id,a.prepared_at,r.destination_name,r.destination_latitude,r.destination_longitude,
         a.origin_name,a.origin_latitude,a.origin_longitude FROM logistics.assignments a JOIN logistics.requests r ON r.id=a.request_id
-        WHERE a.state='PREPARADA'`,
+        WHERE a.state='PREPARADA' AND r.legacy_case_state IS DISTINCT FROM 'FINALIZADA'`,
         order: 'prepared_at,id',
       });
     },

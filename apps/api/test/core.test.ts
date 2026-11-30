@@ -243,7 +243,10 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
   });
   await read('/auth/session', undefined, 401);
   admin = await signedIn('admin_integracion', 'ADMIN');
-  assert.equal((await read('/diagnostics', admin)).json().migrations.length, 2);
+  assert.deepEqual(
+    (await read('/diagnostics', admin)).json().migrations.map(({ name }: { name: string }) => name),
+    ['0001_core.sql', '0002_lot_versions.sql', '0003_sqlite_history.sql'],
+  );
   await assert.rejects(
     transaction(pool, (db) =>
       bootstrapAdministrator(db, { name: 'Segunda', username: 'admin_repetido', password }),

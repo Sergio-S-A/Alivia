@@ -211,17 +211,20 @@ export const publicEvent = z.object({
   type: z.string(),
   trackingCode: z.string(),
 });
+export const publicCaseStage = z.enum(['open', 'transit', 'delivered', 'closed']);
 export const publicCase = z.object({
   code: z.string(),
   district: z.string(),
   createdAt: z.iso.datetime(),
-  stage: z.enum(['open', 'transit', 'delivered']),
+  stage: publicCaseStage,
   lines: z.array(
     z.object({ productId, name: z.string(), requested: qty, committed: qty, received: qty }),
   ),
 });
 export const publicTrack = publicCase.extend({ events: z.array(publicEvent) });
-export const publicCode = z.object({ code: z.string().regex(/^ALV-[A-Fa-f0-9]{32}$/) });
+export const publicCode = z.object({
+  code: z.string().regex(/^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/i),
+});
 export const session = z.object({
   id: uuid,
   name: z.string(),
