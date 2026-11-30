@@ -30,8 +30,8 @@ test('resumen comunitario del mapa no cambia al paginar sus operaciones', () => 
   try {
     const event = f.create();
     for (let i = 0; i < 21; i++) f.request(event, 1);
-    const first = progress(f, event), second = progress(f, event, '?simulationOperationsPage=2');
-    assert.equal(first.operations.length, 20); assert.equal(second.operations.length, 1);
+    const first = progress(f, event), second = progress(f, event, '?simulationOperationsPage=2'), third = progress(f, event, '?simulationOperationsPage=3');
+    assert.equal(first.operations.length, 10); assert.equal(second.operations.length, 10); assert.equal(third.operations.length, 1);
     assert.equal(first.communities[0].summary.requests, 21);
     assert.deepEqual(first.communities, second.communities);
   } finally { f.store.close(); }

@@ -129,7 +129,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   data.reports = data.reports.map(report => ({ ...report, dispatches: report.dispatches.map(x => ({ ...compactDispatch(x, version),
     ...(x.route ? { route: routeReference(x.route, `/geography/route?reportId=${encodeURIComponent(report.id)}&dispatchId=${encodeURIComponent(x.id)}&version=${version}`) } : {}),
     ...(x.routeAtWithdrawal ? { routeAtWithdrawal: routeReference(x.routeAtWithdrawal, `/geography/route?reportId=${encodeURIComponent(report.id)}&dispatchId=${encodeURIComponent(x.id)}&at=withdrawal&version=${version}`) } : {}) })) }));
-  const perPage = 20;
+  const perPage = 10;
   const paginate = (key, rows) => {
     const requested = Number(search.get(`${key}Page`) || 1);
     if (!Number.isSafeInteger(requested) || requested < 1) fail('Página inválida.', 422);
@@ -226,6 +226,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
     const q = (search.get('q') || '').trim().toLocaleLowerCase('es');
     const filteredAccounts = (data.accounts ?? []).filter(
       person =>
+        !person.accesses.every(a => a.accessType === 'DC') &&
         (!accountState || accountState === 'all' || person.accountState === accountState) &&
         (!access || person.accesses.some(a => a.accessType === access)) &&
         (!q ||

@@ -1,5 +1,4 @@
 import type { Data, EmergencyScope, Request } from './types';
-import { canNgo } from './ngo-permissions';
 
 export const scopeLevels = ['COUNTRY', 'DEPARTMENT', 'PROVINCE', 'DISTRICT'] as const;
 export const scopeLabels = { COUNTRY: 'Perú', DEPARTMENT: 'Departamento', PROVINCE: 'Provincia', DISTRICT: 'Distrito' };
@@ -9,10 +8,8 @@ export function emergencyContextLabel(data: Data) {
   const value = data.workspace.emergencyContext ?? 'all';
   return ['open', 'all'].includes(value) ? 'Todas' : value === 'active' ? 'Emergencias en curso' : value === 'none' ? 'Sin emergencia asociada' : data.emergencies.find(e => e.id === value)?.name ?? 'Selección de emergencia';
 }
-export function hasEmergencyPicker(data: Data, path: string) {
-  if (path === '/ong/dashboard' && !new URL(data.workspace.screen, 'http://workspace.local').searchParams.has('map') &&
-    data.ngoAccessVersion && !canNgo(data, 'contributions') && !canNgo(data, 'deliveries')) return false;
-  return Boolean(data.emergencyAccessVersion && !['ADMIN', 'PENDING'].includes(data.user.role) && /\/(dashboard|solicitudes|propuestas|asignaciones|despachos|disponibles|mapa|brechas|entregas|informes)$/.test(path));
+export function hasEmergencyPicker(_data: Data, _path: string) {
+  return false;
 }
 export function requestInContext(data: Data, request: Pick<Request, 'emergencyId'>) {
   if (!data.emergencyAccessVersion) return request.emergencyId == null || request.emergencyId === data.activeEmergencyId;

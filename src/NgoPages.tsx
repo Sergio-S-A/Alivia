@@ -38,7 +38,16 @@ function NgoFields({ initial, version, draftKey, busy, label, save, cancel }: { 
 export function NgoAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'ONG')) return <AddPersonalAccess {...p} accessType="ONG"/>;
   const pending = p.data.ngoAdmissions?.find(a => ['PENDING', 'INVITED'].includes(a.state)), last = p.data.ngoAdmissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi ONG" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Completa estos 3 datos para activar el acceso de tu organización.'}/>{pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><p><strong>{pending.profile?.name}</strong></p><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro autorizado' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}<NgoFields initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:ngo-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar ONG' : 'Enviar solicitud'} save={body => p.command('SUBMIT_NGO', body)}/></Panel>}</div>;
+  return <div className="focused-form-shell">
+    {pending?.state !== 'PENDING' && (
+      <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
+        <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
+        <li className="is-current"><span>2</span><strong>Datos de tu ONG</strong></li>
+      </ol>
+    )}
+    <Header title="Registrar mi ONG" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Solo 3 datos rápidos para activar tu organización.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><p><strong>{pending.profile?.name}</strong></p><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}<NgoFields initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:ngo-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_NGO', body)}/></Panel>}
+  </div>;
 }
 export function NgoProfile(p: PageProps & { embedded?: boolean }) {
   const ngo = p.data.ngos.find(n => n.id === p.data.user.entityId);
@@ -82,7 +91,7 @@ export function NgoTeam(p: PageProps) {
   const [editor, setEditor] = useState<NgoMembership | null>(null), [removed, setRemoved] = useState<NgoMembership | null>(null), [permissions, setPermissions] = useState<NgoPermission[]>([]), [error, setError] = useState<unknown>();
   const [result, setResult] = useState<{ id: string; message: string; removed?: NgoMembership; index?: number }>();
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   if (!canNgo(p.data, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo"/></>;
   const members = p.data.ngoTeam?.filter(m => m.active) ?? [];
   const rows = [...members];
@@ -140,7 +149,7 @@ export function AdminNgos(p: PageProps) {
   const [invite, setInvite] = useState(false), [rejected, setRejected] = useState<NgoAdmission | null>(null), [selected, setSelected] = useState<NGO | null>(null);
   const [detailId, setDetailId] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState<unknown>();
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   const pending = p.data.ngoAdmissions?.filter(a => a.state === 'PENDING') ?? [];
   const history = p.data.ngoAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
   const rows = tab === 'pending' ? pending : history;

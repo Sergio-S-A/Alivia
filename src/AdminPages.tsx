@@ -82,7 +82,7 @@ export function AdminCommunities(p: PageProps) {
 function RegisteredCommunities(p: PageProps) {
   const [selected, setSelected] = useState<Commune | null>(null), [detailId, setDetailId] = useState('');
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   const safePage = Math.min(page, Math.max(1, Math.ceil(p.data.communes.length / pageSize)));
   const visible = p.data.communes.slice((safePage - 1) * pageSize, safePage * pageSize);
   const detail = p.data.communes.find(c => c.id === detailId);

@@ -17,10 +17,19 @@ import { ListPagination } from './ListPagination';
 export function BrigadeAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'BRI')) return <AddPersonalAccess {...p} accessType="BRI"/>;
   const pending = p.data.brigadeAdmissions?.find(a => ['PENDING', 'INVITED'].includes(a.state)), last = p.data.brigadeAdmissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Completa estos 3 datos para activar el acceso de tu brigada.'}/>{pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>
-    {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
-    <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar brigada' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
-  </Panel>}</div>;
+  return <div className="focused-form-shell">
+    {pending?.state !== 'PENDING' && (
+      <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
+        <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
+        <li className="is-current"><span>2</span><strong>Datos de tu brigada</strong></li>
+      </ol>
+    )}
+    <Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Solo 3 datos rápidos para activar tu brigada.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>
+      {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
+      <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
+    </Panel>}
+  </div>;
 }
 export function BrigadeProfile(p: PageProps & { embedded?: boolean }) {
   const brigade = p.data.brigades.find(b => b.id === p.data.user.entityId);
@@ -51,7 +60,7 @@ function BrigadeMeta({ brigade, responsible, compact = false }: { brigade: Briga
 export function BrigadeTeam(p: PageProps) {
   const [invite, setInvite] = useState(false), [editor, setEditor] = useState<BrigadeMembership | null>(null), [removed, setRemoved] = useState<BrigadeMembership | null>(null), [permissions, setPermissions] = useState<BrigadePermission[]>([]), [error, setError] = useState<unknown>();
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   if (!p.data.responderAccessVersion || !canBrigade(p.data, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo"/></>;
   const activeMembers = p.data.brigadeTeam?.filter(m => m.active) ?? [];
   const safePage = Math.min(page, Math.max(1, Math.ceil(activeMembers.length / pageSize)));
@@ -75,7 +84,7 @@ export function AdminBrigades(p: PageProps) {
   const [invite, setInvite] = useState(false), [rejected, setRejected] = useState<BrigadeAdmission | null>(null), [selected, setSelected] = useState<Brigade | null>(null), [status, setStatus] = useState<Brigade | null>(null);
   const [detailId, setDetailId] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState<unknown>();
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   const pending = p.data.brigadeAdmissions?.filter(a => a.state === 'PENDING') ?? [], history = p.data.brigadeAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
   const rows = current === 'pending' ? pending : history;
   const safeBrigadePage = Math.min(page, Math.max(1, Math.ceil(p.data.brigades.length / pageSize)));

@@ -42,13 +42,7 @@ function formatSavedTime(iso: string | null) {
 
 export default function NewRequest(p: PageProps) {
   const { data } = p;
-  const selectedEvent =
-    typeof location !== 'undefined' ? new URLSearchParams(location.search).get('emergency') : null;
-  const routeEvent = data.emergencyAccessVersion
-    ? selectedEvent && !['all', 'active', 'open', 'none'].includes(selectedEvent)
-      ? selectedEvent
-      : ''
-    : (data.activeEmergencyId ?? '');
+  const routeEvent = data.emergencyAccessVersion ? '' : (data.activeEmergencyId ?? '');
   const draftKey = `${data.user.id}:request:${data.user.entityId}:${data.operationId ?? 'original'}:${routeEvent || 'none'}`;
   return <RequestForm key={draftKey} {...p} draftKey={draftKey} routeEvent={routeEvent} />;
 }
@@ -98,7 +92,7 @@ function RequestForm({
   const [review, setReview] = useState<RequestReview>();
   const [error, setError] = useState<unknown>();
   const [reviewError, setReviewError] = useState<unknown>();
-  const [dialog, setDialog] = useState<'destination' | 'event'>();
+  const [dialog, setDialog] = useState<'destination'>();
   const [mapRequested, requestMap] = useState(false);
   const [extraOpen, setExtraOpen] = useState(Boolean(draft.justification));
   const [step, setStep] = useState<1 | 2>(1);
@@ -118,7 +112,6 @@ function RequestForm({
   const sending = useRef(false);
 
   const destination = requestDestination(data, draft.centerId);
-  const event = data.emergencies.find(e => e.id === draft.emergencyId);
   const duplicateError = reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
   const staleReview = Boolean(review && requestReviewChanged(data, review));
   const selectedLines = useMemo(
@@ -671,29 +664,6 @@ function RequestForm({
                         </div>
                         <FieldError error={error} field="centerId" />
                       </section>
-                      {data.emergencyAccessVersion &&
-                        (draft.emergencyId ||
-                          data.emergencies.some(e => e.state === 'ACTIVA')) && (
-                          <div className="request-event" id="request-event" tabIndex={-1}>
-                            <div>
-                              <span>
-                                {event?.name ??
-                                  (draft.emergencyId ? 'Evento no disponible' : 'Sin evento')}
-                              </span>
-                              <button
-                                type="button"
-                                className="btn text"
-                                aria-label={
-                                  draft.emergencyId ? 'Cambiar evento relacionado' : undefined
-                                }
-                                onClick={() => setDialog('event')}
-                              >
-                                {draft.emergencyId ? 'Cambiar' : 'Vincular evento'}
-                              </button>
-                            </div>
-                            <FieldError error={error} field="emergencyId" />
-                          </div>
-                        )}
                     </div>
                   )}
                 </div>
@@ -806,43 +776,12 @@ function RequestForm({
 
       {allowed && dialog && (
         <CommunityDialog
-          title={dialog === 'destination' ? 'Lugar de entrega' : 'Evento relacionado'}
+          title="Lugar de entrega"
           busy={busy}
           close={() => setDialog(undefined)}
         >
-          {dialog === 'event' ? (
-            <>
-              {draftState.dirty && (
-                <p className="field-hint">
-                  El borrador de este evento queda guardado al cambiar.
-                </p>
-              )}
-              <div className="request-place-options">
-                {[
-                  { id: '', name: 'Sin evento asociado' },
-                  ...data.emergencies.filter(e => e.state === 'ACTIVA'),
-                ].map(item => (
-                  <button
-                    type="button"
-                    key={item.id}
-                    className="request-place-option"
-                    onClick={() => {
-                      setDialog(undefined);
-                      if (item.id === routeEvent) return;
-                      const params = new URLSearchParams(location.search);
-                      params.set('emergency', item.id || 'none');
-                      navigate(`${location.pathname}?${params}`);
-                    }}
-                  >
-                    <span>{item.name}</span>
-                    {draft.emergencyId === item.id && <Check size={18} />}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="request-place-options">
+          <>
+            <div className="request-place-options">
                 {[
                   ...data.communes
                     .filter(c => c.id === data.user.entityId)
@@ -891,8 +830,7 @@ function RequestForm({
                   </Suspense>
                 )}
               </details>
-            </>
-          )}
+          </>
         </CommunityDialog>
       )}
 
@@ -919,11 +857,10 @@ function RequestForm({
               review.destination.geography.reference !== review.destination.name && (
                 <small>{review.destination.geography.reference}</small>
               )}
-            {review.emergencyName && <small>{review.emergencyName}</small>}
           </div>
           {staleReview && (
             <Alert tone="warning">
-              El destino o el evento cambió. Vuelve a revisar antes de enviar.
+              El destino cambió. Vuelve a revisar antes de enviar.
             </Alert>
           )}
           <ErrorBox error={reviewError} reveal={!duplicateError} />

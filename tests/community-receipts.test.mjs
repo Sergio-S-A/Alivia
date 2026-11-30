@@ -28,9 +28,9 @@ test('recepciones filtra antes de paginar y conserva conteos fuera de la página
     assert.deepEqual(current.dispatches.map(x => x.id), [pending]);
     assert.deepEqual(current.workspace.receiptGroups, { pending: 1, expected: 1, completed: 21 });
     assert.equal(current.workspace.pagination.dispatches.total, 1);
-    const first = screen(f, '?receiptSection=completed'), second = screen(f, '?receiptSection=completed&dispatchesPage=2');
-    assert.equal(first.dispatches.length, 20); assert.equal(second.dispatches.length, 1);
-    assert.deepEqual(new Set([...first.dispatches, ...second.dispatches].map(x => x.id)), new Set(completed));
+    const first = screen(f, '?receiptSection=completed'), second = screen(f, '?receiptSection=completed&dispatchesPage=2'), third = screen(f, '?receiptSection=completed&dispatchesPage=3');
+    assert.equal(first.dispatches.length, 10); assert.equal(second.dispatches.length, 10); assert.equal(third.dispatches.length, 1);
+    assert.deepEqual(new Set([...first.dispatches, ...second.dispatches, ...third.dispatches].map(x => x.id)), new Set(completed));
     assert.deepEqual(screen(f, '?receiptSection=expected').dispatches.map(x => x.id), [expected]);
     assert.throws(() => screen(f, '?receiptSection=incorrecta'), e => e.status === 422);
     assert.deepEqual(f.store.read(), before);

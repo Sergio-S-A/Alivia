@@ -425,7 +425,7 @@ test('login unificado entra por rol principal, soporta cambio de rol principal y
   }
 });
 
-test('directorio de usuarios de Superadmin filtra y pagina en el servidor (20 por página) para soportar cientos o miles de cuentas', async () => {
+test('directorio de usuarios de Superadmin filtra y pagina en el servidor (10 por página) para soportar cientos o miles de cuentas y excluye Defensa Civil', async () => {
   const { registerIdentity } = await import('../server/communities.mjs');
   const f = emergencyFixture();
   try {
@@ -452,11 +452,12 @@ test('directorio de usuarios de Superadmin filtra y pagina en el servidor (20 po
     const admin = d.users.find(u => u.id === f.admin);
 
     const page1 = projectWorkspace(d, admin, workspaceLocation('/admin/usuarios', admin), 'test');
-    assert.equal(page1.accounts.length, 20);
+    assert.equal(page1.accounts.length, 10);
     assert.equal(page1.workspace.pagination.accounts.page, 1);
-    assert.equal(page1.workspace.pagination.accounts.pageSize, 20);
+    assert.equal(page1.workspace.pagination.accounts.pageSize, 10);
     assert.ok(page1.workspace.pagination.accounts.total >= 42);
-    assert.ok(page1.workspace.pagination.accounts.totalPages >= 3);
+    assert.ok(page1.workspace.pagination.accounts.totalPages >= 5);
+    assert.equal(page1.accounts.some(a => a.accesses.every(x => x.accessType === 'DC')), false);
 
     const lastPageNum = page1.workspace.pagination.accounts.totalPages;
     const lastPage = projectWorkspace(
@@ -468,7 +469,7 @@ test('directorio de usuarios de Superadmin filtra y pagina en el servidor (20 po
     assert.equal(lastPage.workspace.pagination.accounts.page, lastPageNum);
     assert.equal(
       lastPage.accounts.length,
-      page1.workspace.pagination.accounts.total - (lastPageNum - 1) * 20,
+      page1.workspace.pagination.accounts.total - (lastPageNum - 1) * 10,
     );
 
     const suspended = projectWorkspace(

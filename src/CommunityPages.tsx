@@ -89,8 +89,15 @@ function CommunityAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'COM')) return <AddPersonalAccess {...p} accessType="COM"/>;
   const pending = p.data.admissions?.find(a => ['PENDING', 'INVITED'].includes(a.state));
   const last = p.data.admissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Solo los datos básicos para ubicar tu comunidad y coordinar ayuda.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar comunidad' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
+  return <div className="focused-form-shell">
+    {pending?.state !== 'PENDING' && (
+      <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
+        <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
+        <li className="is-current"><span>2</span><strong>Datos de tu comunidad</strong></li>
+      </ol>
+    )}
+    <Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Indica el nombre, distrito y marca el punto en el mapa.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completa los datos para entrar' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
   </div>;
 }
 export function CommunityProfile(p: PageProps) {
@@ -301,8 +308,13 @@ function CenterForm(p: PageProps & { center?: CommunityCenter; done: (result: Co
   const [place, setPlace] = useState({ ...placeValues(p.center), locationConfirmed: Boolean(p.center) });
   const [error, setError] = useState<unknown>();
   return <form className="community-form" onSubmit={async e => {
-    e.preventDefault(); if (p.busy) return; setError(null);
-    try { const saved = await p.command('SAVE_CENTER', { ...(p.center ? { id: p.center.id, version: p.center.version } : {}), name, function: purpose, ...placePayload(place) }, { feedback: 'local' }); p.done(saved); }
+    e.preventDefault(); if (p.busy) return;
+    if (!place.latitude.trim() || !place.longitude.trim()) {
+      setError(new Error('Toca el mapa o pulsa «Usar mi ubicación» para indicar dónde queda este punto.'));
+      return;
+    }
+    setError(null);
+    try { const saved = await p.command('SAVE_CENTER', { ...(p.center ? { id: p.center.id, version: p.center.version } : {}), name, function: purpose, ...placePayload({ ...place, locationConfirmed: true }) }, { feedback: 'local' }); p.done(saved); }
     catch (error) { setError(error); }
   }}><ErrorBox error={error}/>
     <label>Nombre del punto<input required pattern=".*\S.*" maxLength={180} value={name} onChange={e => setName(e.target.value)}/><FieldError error={error} field="name"/></label>
@@ -325,7 +337,7 @@ export function TeamPage(p: PageProps) {
   const [editor, setEditor] = useState<Membership | null>(null), [remove, setRemove] = useState<Membership | null>(null), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [error, setError] = useState<unknown>();
   const [result, setResult] = useState<{ id: string; message: string; removed?: Membership; index?: number }>();
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 10;
   const team = p.data.team?.filter(m => m.active) ?? [];
   const pending = p.data.invitations?.filter(i => !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()) ?? [];
   const rows = [...team];

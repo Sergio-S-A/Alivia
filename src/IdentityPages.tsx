@@ -1,7 +1,7 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import './community.css';
 import { useEffect, useState } from 'react';
-import { ChevronRight, Plus } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { AccessType, PageProps } from './types';
 import { Empty, ErrorBox, Header, Meta, Panel, date, Link } from './ui';
 import { AdminDetails } from './AdminRecord';
@@ -9,7 +9,8 @@ import AdminAccountDialog, { type AccountAction } from './AdminAccountDialog';
 import { accessLabels, UsernameField } from './IdentityFields';
 import { setWorkspaceFilters, useWorkspaceFilter } from './WorkspaceControls';
 import { ListPagination } from './ListPagination';
-import { ResponderEditor, ResponderInvitations, ResponderInviteForm } from './ResponderForms';
+
+const visibleAdminAccessTypes: AccessType[] = ['COM', 'ONG', 'BRI', 'ADMIN'];
 
 export function AddPersonalAccess(p: PageProps & { accessType: 'COM' | 'ONG' | 'BRI' }) {
   const [username, setUsername] = useState(p.data.user.username ?? ''), [error, setError] = useState<unknown>();
@@ -18,12 +19,12 @@ export function AddPersonalAccess(p: PageProps & { accessType: 'COM' | 'ONG' | '
 
 export function AdminAccounts(p: PageProps) {
   const [accountState, setAccountState] = useWorkspaceFilter('accountState', '');
-  const [accessType, setAccessType] = useWorkspaceFilter('access', '');
+  const [rawAccessType, setAccessType] = useWorkspaceFilter('access', '');
+  const accessType = rawAccessType === 'DC' ? '' : rawAccessType;
   const [urlQuery] = useWorkspaceFilter('q', '');
   const [queryInput, setQueryInput] = useState(urlQuery);
   const [localPage, setLocalPage] = useState(1);
   const [action, setAction] = useState<AccountAction | null>(null);
-  const [invite, setInvite] = useState(false);
   const [detailId, setDetailId] = useState('');
 
   useEffect(() => {
@@ -40,13 +41,14 @@ export function AdminAccounts(p: PageProps) {
   }, [queryInput, urlQuery]);
 
   const serverPagination = p.data.workspace?.pagination?.accounts;
-  const detail = p.data.accounts?.find(person => person.id === detailId);
+  const visibleAccounts = (p.data.accounts ?? []).filter(
+    person => !person.accesses.every(a => a.accessType === 'DC'),
+  );
+  const detail = visibleAccounts.find(person => person.id === detailId);
 
-  // When server pagination is active, accounts are already filtered & sliced server-side;
-  // fallback client filtering & pagination protects standalone/SSR views.
   const filtered = serverPagination
-    ? (p.data.accounts ?? [])
-    : (p.data.accounts ?? []).filter(
+    ? visibleAccounts
+    : visibleAccounts.filter(
         person =>
           (!accountState || person.accountState === accountState) &&
           (!accessType || person.accesses.some(a => a.accessType === accessType)) &&
@@ -55,7 +57,7 @@ export function AdminAccounts(p: PageProps) {
             .includes(queryInput.trim().toLocaleLowerCase('es')),
       );
 
-  const localPageSize = 20;
+  const localPageSize = 10;
   const safeLocalPage = Math.min(localPage, Math.max(1, Math.ceil(filtered.length / localPageSize)));
   const rows = serverPagination
     ? filtered
@@ -83,18 +85,7 @@ export function AdminAccounts(p: PageProps) {
 
   return (
     <>
-      <Header
-        title="Usuarios"
-        action={
-          accessType === 'DC' &&
-          Boolean(p.data.responderAccessVersion) && (
-            <button className="btn primary" onClick={() => setInvite(true)}>
-              <Plus size={17} />
-              Dar acceso a reportes
-            </button>
-          )
-        }
-      />
+      <Header title="Usuarios" />
       <AdminAccessNavigation active="usuarios" />
       {pendingAdmissions.length > 0 && (
         <section className="attention-list" aria-label="Altas por revisar">
@@ -154,7 +145,7 @@ export function AdminAccounts(p: PageProps) {
             }}
           >
             <option value="">Todos</option>
-            {(Object.keys(accessLabels) as AccessType[]).map(type => (
+            {visibleAdminAccessTypes.map(type => (
               <option value={type} key={type}>
                 {accessLabels[type]}
               </option>
@@ -175,22 +166,16 @@ export function AdminAccounts(p: PageProps) {
             <p className="empty-inline">No hay usuarios en este estado y tipo de acceso.</p>
           )}
           {rows.map(person => {
-            const supervision = p.data.supervisionAccesses?.find(a => a.userId === person.id && a.active);
-            const wasSupervisor = p.data.supervisionAccesses?.some(a => a.userId === person.id);
+            const visibleAccesses = person.accesses.filter(a => a.accessType !== 'DC');
             const nextState = person.accountState === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
             const statusBadge = person.accountState ? stateBadges[person.accountState] : undefined;
-            const note = [
-              person.id === p.data.user.id ? 'Tu cuenta' : '',
-              !supervision && wasSupervisor ? 'Acceso a reportes retirado' : '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
+            const note = person.id === p.data.user.id ? 'Tu cuenta' : '';
             return (
               <article className="admin-account-row" key={person.id}>
                 <button
                   type="button"
                   className="admin-account-main"
-                  aria-label={`Ver detalles de ${person.name}: ${person.accesses
+                  aria-label={`Ver detalles de ${person.name}: ${visibleAccesses
                     .map(access => `${access.username} (${accessLabels[access.accessType]})`)
                     .join(', ')}${note ? `. ${note}` : ''}`}
                   onClick={() => setDetailId(person.id)}
@@ -203,7 +188,7 @@ export function AdminAccounts(p: PageProps) {
                     <ChevronRight aria-hidden="true" size={15} />
                   </strong>
                   <span className="admin-account-accesses">
-                    {person.accesses.map(access => (
+                    {visibleAccesses.map(access => (
                       <small key={access.accessType}>
                         {access.username} · {accessLabels[access.accessType]}
                       </small>
@@ -221,17 +206,6 @@ export function AdminAccounts(p: PageProps) {
                       >
                         {nextState === 'ACTIVE' ? 'Reactivar' : 'Suspender'}
                       </button>
-                      {supervision && (
-                        <button
-                          className="btn secondary supervision-revoke"
-                          title="Retirar únicamente el acceso a reportes de Defensa Civil"
-                          aria-label={`Retirar acceso de ${person.name} a reportes de Defensa Civil`}
-                          disabled={p.busy}
-                          onClick={() => setAction({ kind: 'revoke', person, access: supervision })}
-                        >
-                          Retirar acceso
-                        </button>
-                      )}
                       {person.accountState !== 'DELETED' && (
                         <button
                           className="btn danger-outline"
@@ -258,23 +232,6 @@ export function AdminAccounts(p: PageProps) {
           />
         )}
       </section>
-      {accessType === 'DC' && Boolean(p.data.responderAccessVersion) && (
-        <details className="community-details">
-          <summary>Invitaciones de Defensa Civil</summary>
-          <Panel>
-            <ResponderInvitations {...p} supervisor history />
-          </Panel>
-        </details>
-      )}
-      {invite && (
-        <ResponderEditor
-          title="Dar acceso a reportes de Defensa Civil"
-          busy={p.busy}
-          close={() => setInvite(false)}
-        >
-          <ResponderInviteForm {...p} kind="SUPERVISOR" />
-        </ResponderEditor>
-      )}
       {detail && (
         <AdminDetails title={detail.name} close={() => setDetailId('')}>
           <Meta
@@ -287,18 +244,13 @@ export function AdminAccounts(p: PageProps) {
                     ? 'Suspendida'
                     : 'De baja',
               ],
-              ...detail.accesses.map(
-                access => [accessLabels[access.accessType], access.username] as [string, string],
-              ),
+              ...detail.accesses
+                .filter(access => access.accessType !== 'DC')
+                .map(
+                  access => [accessLabels[access.accessType], access.username] as [string, string],
+                ),
             ]}
           />
-          {p.data.supervisionAccesses?.some(access => access.userId === detail.id) && (
-            <p>
-              {p.data.supervisionAccesses.some(access => access.userId === detail.id && access.active)
-                ? 'Acceso a reportes habilitado'
-                : 'Acceso a reportes retirado'}
-            </p>
-          )}
           {detail.accountReason && (
             <section className="admin-detail-section">
               <h3>Último cambio de cuenta</h3>

@@ -158,8 +158,6 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           data.user.communityRole === 'REPRESENTATIVE' ||
           data.user.permissions?.includes('receipts')),
     );
-    const emergency = data.emergencies.find(e => e.id === request.emergencyId);
-
     const requestAside = (
       <>
         <section className="request-card request-aside-actions" aria-label="Acciones de la solicitud">
@@ -236,7 +234,6 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
       <div className="community-case-shell">
         <Header
           title={`Solicitud ${request.code}`}
-          description={emergency?.name}
           back={back}
         />
         {canConfirmInline && arrivedPending ? (
@@ -278,14 +275,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             proposal?.state ??
             request.state),
     );
-    const emergency = data.emergencies.find(e => e.id === request.emergencyId);
     return (
       <>
         <Header
           title={`Solicitud ${request.code}`}
-          description={[communeName(data, request.communeId), emergency?.name]
-            .filter(Boolean)
-            .join(' · ')}
+          description={communeName(data, request.communeId)}
           back={back}
           action={<NgoStatus state={state} />}
         />
