@@ -69,7 +69,7 @@ export function acceptNgoInvitation(d, user, invite) {
     if (!ngo || d.ngoMemberships.some(m => m.userId === user.id && m.ngoId === ngo.id && m.active)) fail('La persona ya pertenece a esta ONG o la ONG no está disponible.', 409);
     addMember(d, user, ngo, 'MEMBER', invite.permissions, invite.createdBy);
   }
-  invite.acceptedAt = now(); invite.acceptedBy = user.id;
+  invite.acceptedAt = now(); invite.acceptedBy = user.id; delete invite.shareToken;
   audit(d, user, 'INVITACION_ONG_ACEPTADA', invite.id, { ngoId: invite.ngoId ?? null, kind: invite.kind });
   return { message: invite.kind === 'NGO' ? 'Invitación aceptada. Completa el registro de tu ONG.' : 'Acceso al equipo de la ONG activado.' };
 }
@@ -115,8 +115,8 @@ export function executeNgo(d, user, type, body) {
     if (granted.some(p => !actor.ngoPermissions.includes(p))) fail('Solo puedes delegar permisos que tienes.', 403);
     if (type === 'INVITE_NGO_MEMBER' && d.ngoMemberships.some(m => m.ngoId === user.entityId && m.active && (identityEnabled(d) ? m.userId === recipient.targetUserId : d.users.some(u => u.id === m.userId && u.email === email)))) fail('La persona ya pertenece a esta ONG.', 409);
     const token = randomBytes(32).toString('hex'), kind = type === 'INVITE_NGO' ? 'NGO' : 'NGO_MEMBER', ngoId = kind === 'NGO' ? null : user.entityId;
-    for (const previous of d.ngoInvitations.filter(i => sameInvitationRecipient(i, recipient) && i.kind === kind && i.ngoId === ngoId && !i.acceptedAt && !i.revokedAt)) previous.revokedAt = now();
-    const invite = { id: id(), kind, ...recipient, ngoId, permissions: granted, tokenHash: digest(token), createdAt: now(), createdBy: user.id, expiresAt: new Date(Date.now() + 72 * 3600000).toISOString() };
+    for (const previous of d.ngoInvitations.filter(i => sameInvitationRecipient(i, recipient) && i.kind === kind && i.ngoId === ngoId && !i.acceptedAt && !i.revokedAt)) { previous.revokedAt = now(); delete previous.shareToken; }
+    const invite = { id: id(), kind, ...recipient, ngoId, permissions: granted, tokenHash: digest(token), shareToken: token, createdAt: now(), createdBy: user.id, expiresAt: new Date(Date.now() + 72 * 3600000).toISOString() };
     d.ngoInvitations.push(invite); audit(d, user, 'INVITACION_ONG_CREADA', invite.id, { kind, ngoId, permissions: granted });
     return { id: invite.id, invitationToken: token, message: 'Enlace de invitación generado.' };
   }
@@ -125,7 +125,7 @@ export function executeNgo(d, user, type, body) {
     if (!invite) fail('Invitación no disponible.', 404);
     if (invite.kind === 'NGO') requireRole(user, 'ADMIN'); else { requireNgoPermission(d, user, 'members'); if (invite.ngoId !== user.entityId) fail('Invitación no disponible.', 404); }
     if (invite.acceptedAt || invite.revokedAt) fail('La invitación ya no está pendiente.', 409);
-    invite.revokedAt = now(); audit(d, user, 'INVITACION_ONG_CANCELADA', invite.id, {}); return { message: 'Invitación cancelada.' };
+    invite.revokedAt = now(); delete invite.shareToken; audit(d, user, 'INVITACION_ONG_CANCELADA', invite.id, {}); return { message: 'Invitación cancelada.' };
   }
   if (type === 'SWITCH_NGO') {
     only(body, ['ngoId']); if (!d.ngoMemberships.some(m => m.userId === user.id && m.ngoId === body.ngoId && m.active)) fail('No perteneces a esta ONG.', 403);
@@ -198,7 +198,14 @@ export function ngoView(d, user) {
     ngoMemberships: (d.ngoMemberships ?? []).filter(m => m.userId === user.id && m.active).map(m => ({ ...m, ngoName: d.ngos.find(n => n.id === m.ngoId)?.name })),
     ngoTeam: manage ? d.ngoMemberships.filter(m => user.role === 'ADMIN' || m.ngoId === user.entityId).map(m => ({ ...m, person: publicIdentity(d, d.users.find(u => u.id === m.userId), 'ONG') })) : [],
     ngoAdmissions: (d.ngoAdmissions ?? []).filter(a => user.role === 'ADMIN' || a.applicantId === user.id).map(a => ({ ...a, applicant: publicIdentity(d, d.users.find(u => u.id === a.applicantId), 'ONG') })),
-    ngoInvitations: manage ? d.ngoInvitations.filter(i => user.role === 'ADMIN' ? i.kind === 'NGO' : i.ngoId === user.entityId && i.kind === 'NGO_MEMBER').map(({ tokenHash, ...i }) => i) : [],
+    ngoInvitations: manage
+      ? d.ngoInvitations
+          .filter(i => user.role === 'ADMIN' ? i.kind === 'NGO' : i.ngoId === user.entityId && i.kind === 'NGO_MEMBER')
+          .map(({ tokenHash, shareToken, ...i }) => ({
+            ...i,
+            ...(!i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now() && shareToken ? { shareToken } : {}),
+          }))
+      : [],
   };
 }
 export function validateNgoAccess(d) {

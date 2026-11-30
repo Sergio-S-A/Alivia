@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, ClipboardList, Copy, FileCheck2, HelpCircle, Search, Share2, ShieldCheck, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, ClipboardList, Copy, FileCheck2, HelpCircle, Home, Search, Share2, ShieldCheck, Truck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
@@ -228,7 +228,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <span className="pub-mobile-badge"><ShieldCheck size={13} aria-hidden="true"/>Consulta abierta</span>
         <nav className="pub-nav" aria-label="Navegación pública">
-          <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
+          <Link className="pub-nav-link" to="/"><Home size={14} aria-hidden="true"/>Inicio</Link>
           <Link className="pub-nav-link is-active" to="/rastrear" aria-current="page"><Search size={14} aria-hidden="true"/>Rastrear</Link>
           <Link className="pub-nav-link" to="/transacciones"><ClipboardList size={14} aria-hidden="true"/>Transacciones</Link>
         </nav>

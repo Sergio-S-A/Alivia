@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,7 +10,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import Wordmark from './Wordmark';
-import { Link, navigate } from '../ui';
+import { api } from '../api';
+import { sessionRole } from '../SessionIdentity';
+import type { User } from '../types';
+import { Link, navigate, prefixes } from '../ui';
 import { community, contribute, transport } from './guided-access';
 import './styles.css';
 
@@ -19,11 +22,24 @@ export function App({ search }: { search: string }) {
   const intent = selected === 'ayudar' ? 'ayudar' : null;
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(intent);
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<{ user: User }>('/session', { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted && result?.user) setSessionUser(result.user); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (previous.current !== intent) heading.current?.focus();
     previous.current = intent;
   }, [intent]);
+
+  const communityTarget = sessionUser?.role === 'COM' ? '/comuna/dashboard' : `/login?acceso=${community.code}`;
+  const contributeTarget = sessionUser?.role === 'ONG' ? '/ong/dashboard' : `/login?acceso=${contribute.code}`;
+  const transportTarget = sessionUser?.role === 'BRI' ? '/brigada/dashboard' : `/login?acceso=${transport.code}`;
 
   return (
     <div className="help-entry">
@@ -34,6 +50,22 @@ export function App({ search }: { search: string }) {
       </header>
 
       <main id="main" className="help-entry-content" tabIndex={-1}>
+        {sessionUser && (
+          <div className="help-entry-session" role="status">
+            <span className="help-entry-session-info">
+              <span className="help-entry-session-dot" aria-hidden="true" />
+              <span>
+                <strong>{sessionUser.name}</strong>
+                <small>Sesión activa · {sessionRole(sessionUser)}</small>
+              </span>
+            </span>
+            <Link className="help-entry-session-go" to={`${prefixes[sessionUser.role]}/dashboard`}>
+              Ir a mi espacio
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
+        )}
+
         {intent && (
           <Link className="help-entry-back" to="/">
             <ArrowLeft size={18} aria-hidden="true" />
@@ -50,7 +82,7 @@ export function App({ search }: { search: string }) {
               <button
                 type="button"
                 className="help-entry-action is-urgent"
-                onClick={() => navigate(`/login?acceso=${community.code}`)}
+                onClick={() => navigate(communityTarget)}
               >
                 <PackageOpen size={38} aria-hidden="true" />
                 <span>
@@ -115,7 +147,7 @@ export function App({ search }: { search: string }) {
 
         {intent === 'ayudar' && (
           <div className="help-entry-routes" aria-label="Opciones para colaborar">
-            <Link className="help-entry-route" to={`/login?acceso=${contribute.code}`}>
+            <Link className="help-entry-route" to={contributeTarget}>
               <span className="help-route-icon is-teal" aria-hidden="true">
                 <HandHeart size={23} />
               </span>
@@ -125,7 +157,7 @@ export function App({ search }: { search: string }) {
               </span>
               <ArrowRight size={18} aria-hidden="true" />
             </Link>
-            <Link className="help-entry-route" to={`/login?acceso=${transport.code}`}>
+            <Link className="help-entry-route" to={transportTarget}>
               <span className="help-route-icon is-blue" aria-hidden="true">
                 <Truck size={23} />
               </span>

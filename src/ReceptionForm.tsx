@@ -37,7 +37,14 @@ export function ReceiptDetail(p: PageProps & { id: string; embedded?: boolean })
   </section>;
   return <>{!p.embedded && <Header title={`Recepción ${x.code}`} description={x.destination?.name} back="/comuna/recepciones" action={<Badge state={receipt?.state ?? x.state}/>}/>}
     <CommunityResult message={message}/>{final ? <>{record}<ReplacementAction {...p} command={localCommand} receipt={receipt!}/>{receipt!.lines.some(l => l.replacement) && <p className="receipt-replacement-status">Reposición vinculada autorizada.</p>}<ReceiptExports dispatchId={x.id}/></>
-      : !ended && p.data.communityAccessVersion && p.data.user.communityRole !== 'REPRESENTATIVE' ? <Alert>El representante debe verificar y confirmar esta recepción.</Alert> : x.state === 'LLEGADA_REGISTRADA' ? <ReceptionEntry key={`${x.id}:${editCycle}`} {...p} dispatch={x} receipt={receipt} restart={() => setEditCycle(c => c + 1)} command={async (...args) => { const [type, payload, options] = args; const result = await localCommand(type, payload, options); setEditCycle(c => c + 1); return result; }}/>
+      : !ended &&
+          p.data.communityAccessVersion &&
+          p.data.user.communityRole !== 'REPRESENTATIVE' &&
+          !p.data.user.permissions?.includes('receipts') ? (
+          <Alert>
+            No tienes permiso de recepción para confirmar esta entrega. Pide al representante o a un recepcionista que la verifique.
+          </Alert>
+        ) : x.state === 'LLEGADA_REGISTRADA' ? <ReceptionEntry key={`${x.id}:${editCycle}`} {...p} dispatch={x} receipt={receipt} restart={() => setEditCycle(c => c + 1)} command={async (...args) => { const [type, payload, options] = args; const result = await localCommand(type, payload, options); setEditCycle(c => c + 1); return result; }}/>
       : <><Alert tone="warning">{ended ? 'El traslado finalizó sin una recepción registrada.' : x.withdrawnAt ? 'La brigada debe registrar la llegada antes de confirmar la recepción.' : 'La brigada asignada todavía debe retirar los productos.'}</Alert><Panel title={ended ? 'Carga registrada' : 'Productos previstos'}><LineTable data={p.data} lines={x.lines} label={x.withdrawnAt ? 'Retirado' : 'Autorizado'}/></Panel></>}
     {!final && record && <details className="details"><summary>Ver conteo acumulado</summary>{record}</details>}
   </>;
@@ -133,11 +140,58 @@ function ReceptionEntry(p: PageProps & { dispatch: Dispatch; receipt?: Receipt; 
         </div>;
       })}
       <FieldError error={error} field="lines"/>
-      <details className="details receipt-attachments"><summary>Observación o foto (opcional)</summary><label>Observación<textarea maxLength={4000} value={draft.observation} onChange={e => setDraft({ ...draft, observation: e.target.value })}/></label>
-      <label>Tomar foto con cámara (se optimiza automáticamente)<input type="file" accept="image/*" capture="environment" onChange={e => void upload(e.target.files?.[0])}/></label>
-      <label>O adjuntar archivo / PDF (máx. 1 MB)<input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={e => void upload(e.target.files?.[0])}/></label>
-      {evidence && <p className="field-hint" role="status">Evidencia lista: <strong>{evidence.name}</strong> <button type="button" className="btn secondary" onClick={() => setEvidence(undefined)}>Quitar</button></p>}</details>
-      <button id="operation-primary" className="btn primary" disabled={p.busy || stale}>Confirmar recepción</button>
+      <section className="receipt-evidence-section" aria-label="Evidencia y observación">
+        <div className="receipt-evidence-header">
+          <h3>Foto de evidencia y observación (opcional)</h3>
+          <p className="field-hint">
+            Toma una foto al recibir el pedido o adjunta un comprobante para validar la entrega.
+          </p>
+        </div>
+        <div className="receipt-evidence-inputs">
+          <label>
+            Tomar foto con cámara (se optimiza automáticamente)
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={e => void upload(e.target.files?.[0])}
+            />
+          </label>
+          <label>
+            Adjuntar imagen o PDF (máx. 1 MB)
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,application/pdf"
+              onChange={e => void upload(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+        {evidence && (
+          <div className="receipt-evidence-preview" role="status">
+            {evidence.data.startsWith('data:image/') && (
+              <img src={evidence.data} alt={`Vista previa de ${evidence.name}`} />
+            )}
+            <div>
+              <strong>{evidence.name}</strong>
+              <small>Evidencia lista para enviar</small>
+            </div>
+            <button type="button" className="btn secondary" onClick={() => setEvidence(undefined)}>
+              Quitar
+            </button>
+          </div>
+        )}
+        <label>
+          Observación
+          <textarea
+            rows={2}
+            maxLength={4000}
+            placeholder="Ej. Llegó completo y en buen estado en el punto de recepción."
+            value={draft.observation}
+            onChange={e => setDraft({ ...draft, observation: e.target.value })}
+          />
+        </label>
+      </section>
+      <div className="receipt-submit-actions"><button id="operation-primary" className="btn primary" disabled={p.busy || stale}>Confirmar recepción</button></div>
     </Panel>
   </form>{review && <ConfirmDialog title={draft.final ? 'Finalizar recepción' : 'Guardar conteo parcial'} label="Confirmar" busy={p.busy} onClose={() => { setReview(false); if (reviewError) setError(reviewError); }} onConfirm={save} resultFocus="local" confirmDisabled={stale}>
     <ErrorBox error={reviewError}/>{draft.lines.map(l => <p key={l.productId}><strong>{productName(p.data, l.productId)}</strong>{!draft.final && l.conforming === '' && !l.damaged && !l.wrong

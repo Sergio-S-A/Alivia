@@ -32,6 +32,12 @@
   font-weight: 600;
 }
 
+.quick-chip.active:hover:not(:disabled) {
+  background: #074453;
+  border-color: #074453;
+  color: #fff;
+}
+
 .quick-chip:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;

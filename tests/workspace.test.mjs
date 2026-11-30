@@ -40,9 +40,9 @@ test('lecturas por rol preservan permisos, prioridad y balances de Etapa 1', () 
 
 test('paginación no omite registros y filtra antes de dividir páginas', () => {
   const d = fixture(), user=d.users.find(u=>u.email==='catacaos@demo.local'), legacy=view(d,user), ids=[];
-  for(let page=1;page<=Math.ceil(legacy.requests.length/20);page++) {
+  for(let page=1;page<=Math.ceil(legacy.requests.length/10);page++) {
     const data=projectWorkspace(d,user,workspaceLocation(`/comuna/solicitudes?requestsPage=${page}`,user),'test');
-    ids.push(...data.requests.map(r=>r.id)); assert.ok(data.requests.length<=20);
+    ids.push(...data.requests.map(r=>r.id)); assert.ok(data.requests.length<=10);
   }
   assert.equal(new Set(ids).size,legacy.requests.length);assert.deepEqual(ids,[...legacy.requests].reverse().map(r=>r.id));
   const filtered=projectWorkspace(d,user,workspaceLocation('/comuna/solicitudes?status=ATENDIDA',user),'test');
@@ -108,9 +108,10 @@ test('lotes paginados conservan todos los selectores autorizados del producto', 
   const source=view(d,user).lots.filter(l=>l.productId==='frazada');
   const first=projectWorkspace(d,user,workspaceLocation('/ong/inventario/productos/frazada',user),'test');
   const second=projectWorkspace(d,user,workspaceLocation('/ong/inventario/productos/frazada?lotsPage=2',user),'test');
-  assert.equal(first.lots.length,20);assert.equal(first.workspace.lotOptions.length,source.length);
-  assert.deepEqual(new Set([...first.lots,...second.lots].map(l=>l.id)),new Set(source.map(l=>l.id)));
-  assert.equal(first.workspace.pagination.movements.pageSize,20);
+  const third=projectWorkspace(d,user,workspaceLocation('/ong/inventario/productos/frazada?lotsPage=3',user),'test');
+  assert.equal(first.lots.length,10);assert.equal(first.workspace.lotOptions.length,source.length);
+  assert.deepEqual(new Set([...first.lots,...second.lots,...third.lots].map(l=>l.id)),new Set(source.map(l=>l.id)));
+  assert.equal(first.workspace.pagination.movements.pageSize,10);
   const presented=presentOperations(first,true), original=presentOperations(view(d,user),true);
   assert.deepEqual(presented.workspace.lotOptions.map(l=>l.batch),original.lots.filter(l=>l.productId==='frazada').map(l=>l.batch));
 });

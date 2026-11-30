@@ -33,7 +33,7 @@
 .brigade-trip-endpoints{font-size:14px;overflow-wrap:anywhere}
 .brigade-history .brigade-milestones{margin:8px 0 0}
 
-.brigade-shell{width:min(100%,880px);margin-inline:auto}
+.brigade-shell{width:100%;max-width:none;margin-inline:0}
 .brigade-home{display:grid;gap:18px}
 .brigade-home h2{font-size:16px;margin:0 0 8px}
 .brigade-home .row-link{min-height:44px}

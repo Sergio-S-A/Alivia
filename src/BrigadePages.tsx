@@ -10,15 +10,26 @@ import { AddPersonalAccess } from './IdentityPages';
 import { AccountStatus } from './IdentityFields';
 import { BrigadeFields, BrigadePermissionFields, ResponderEditor, ResponderInvitations, ResponderInviteForm } from './ResponderForms';
 import { brigadePermissionLabels, canBrigade, responsibleBrigade } from './responder-permissions';
+import { brigadeRolePresets, describeMemberRole } from './team-roles';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
+import { ListPagination } from './ListPagination';
 
 export function BrigadeAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'BRI')) return <AddPersonalAccess {...p} accessType="BRI"/>;
   const pending = p.data.brigadeAdmissions?.find(a => ['PENDING', 'INVITED'].includes(a.state)), last = p.data.brigadeAdmissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Completa estos 3 datos para activar el acceso de tu brigada.'}/>{pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>
-    {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
-    <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar brigada' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
-  </Panel>}</div>;
+  return <div className="focused-form-shell">
+    {pending?.state !== 'PENDING' && (
+      <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
+        <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
+        <li className="is-current"><span>2</span><strong>Datos de tu brigada</strong></li>
+      </ol>
+    )}
+    <Header title="Registrar mi brigada" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Solo 3 datos rápidos para activar tu brigada.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><Meta items={[["Brigada", pending.profile?.name], ["Zona donde opera", pending.profile?.zone], ["Enviado", date(pending.createdAt)]]}/><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p></Panel> : <Panel>
+      {last?.state === 'REJECTED' && <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>}
+      <BrigadeFields key={pending?.id ?? last?.id ?? 'new'} initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:brigade-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_BRIGADE', body)}/>
+    </Panel>}
+  </div>;
 }
 export function BrigadeProfile(p: PageProps & { embedded?: boolean }) {
   const brigade = p.data.brigades.find(b => b.id === p.data.user.entityId);
@@ -48,12 +59,23 @@ function BrigadeMeta({ brigade, responsible, compact = false }: { brigade: Briga
 }
 export function BrigadeTeam(p: PageProps) {
   const [invite, setInvite] = useState(false), [editor, setEditor] = useState<BrigadeMembership | null>(null), [removed, setRemoved] = useState<BrigadeMembership | null>(null), [permissions, setPermissions] = useState<BrigadePermission[]>([]), [error, setError] = useState<unknown>();
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   if (!p.data.responderAccessVersion || !canBrigade(p.data, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo"/></>;
+  const activeMembers = p.data.brigadeTeam?.filter(m => m.active) ?? [];
+  const safePage = Math.min(page, Math.max(1, Math.ceil(activeMembers.length / pageSize)));
+  const visibleMembers = activeMembers.slice((safePage - 1) * pageSize, safePage * pageSize);
   return <><Header title="Equipo" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar integrante</button>}/><ErrorBox error={error}/>
-    <Panel title="Integrantes">{p.data.brigadeTeam?.filter(m => m.active).map(member => <article className="compact-record" key={member.id}><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span>{member.role === 'RESPONSIBLE' ? 'Responsable de brigada' : member.permissions.length ? member.permissions.map(k => brigadePermissionLabels[k]).join(' · ') : 'Solo consulta'}</span></div>{member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.brigadePermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" onClick={() => { setEditor(member); setPermissions(member.permissions); }}>Permisos</button><button className="btn secondary" onClick={() => setRemoved(member)}>Retirar acceso</button></div>}</article>)}</Panel>
+    <Panel title="Integrantes">{visibleMembers.map(member => {
+      const roleInfo = member.role === 'RESPONSIBLE'
+        ? { title: 'Responsable de brigada', summary: 'Acceso completo a traslados y equipo.' }
+        : describeMemberRole(member.permissions, brigadeRolePresets, brigadePermissionLabels);
+      return <article className="compact-record" key={member.id}><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span className="member-role-line"><b>{roleInfo.title}</b> · {roleInfo.summary}</span></div>{member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.brigadePermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" onClick={() => { setEditor(member); setPermissions(member.permissions); }}>Rol y permisos</button><button className="btn secondary" onClick={() => setRemoved(member)}>Retirar acceso</button></div>}</article>;
+    })}</Panel>
+    <ListPagination page={safePage} totalItems={activeMembers.length} pageSize={pageSize} onPageChange={setPage} itemLabel="integrantes"/>
     <Panel title="Invitaciones pendientes"><ResponderInvitations {...p}/></Panel>
     {invite && <ResponderEditor title="Invitar integrante de brigada" busy={p.busy} close={() => setInvite(false)}><ResponderInviteForm {...p} kind="BRIGADE_MEMBER"/></ResponderEditor>}
-    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} label="Guardar permisos" busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setEditor(null); } catch (error) { setError(error); setEditor(null); } }}><BrigadePermissionFields value={permissions} change={setPermissions} allowed={p.data.user.brigadePermissions ?? []}/></ConfirmDialog>}
+    {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} label="Guardar cambios" showCancel={false} busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setEditor(null); } catch (error) { setError(error); setEditor(null); } }}><BrigadePermissionFields value={permissions} change={setPermissions} allowed={p.data.user.brigadePermissions ?? []}/></ConfirmDialog>}
     {removed && <ConfirmDialog title="Retirar acceso a la brigada" label="Retirar acceso" danger busy={p.busy} onClose={() => setRemoved(null)} onConfirm={async () => { try { await p.command('UPDATE_BRIGADE_MEMBER', { id: removed.id, version: removed.version, active: false, permissions: [] }); setRemoved(null); } catch (error) { setError(error); setRemoved(null); } }}><p>{removed.person?.name} dejará de operar en esta brigada. Sus registros anteriores se conservan.</p></ConfirmDialog>}
   </>;
 }
@@ -61,8 +83,12 @@ export function AdminBrigades(p: PageProps) {
   const [tab, setTab] = useWorkspaceFilter('tab', 'pending'), current = ['pending', 'registered', 'invitations', 'history'].includes(tab) ? tab : 'pending';
   const [invite, setInvite] = useState(false), [rejected, setRejected] = useState<BrigadeAdmission | null>(null), [selected, setSelected] = useState<Brigade | null>(null), [status, setStatus] = useState<Brigade | null>(null);
   const [detailId, setDetailId] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState<unknown>();
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const pending = p.data.brigadeAdmissions?.filter(a => a.state === 'PENDING') ?? [], history = p.data.brigadeAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
   const rows = current === 'pending' ? pending : history;
+  const safeBrigadePage = Math.min(page, Math.max(1, Math.ceil(p.data.brigades.length / pageSize)));
+  const visibleBrigades = p.data.brigades.slice((safeBrigadePage - 1) * pageSize, safeBrigadePage * pageSize);
   const registered = current === 'registered' ? p.data.brigades.find(b => b.id === detailId) : undefined;
   const admission = current !== 'registered' ? p.data.brigadeAdmissions?.find(a => a.id === detailId) : undefined;
   const profile = registered ?? admission?.profile;
@@ -80,11 +106,12 @@ export function AdminBrigades(p: PageProps) {
   return <><Header title="Brigadas" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar brigada</button>}/><ErrorBox error={error} reveal={!profile}/>
     <AdminAccessNavigation active="brigadas"/><div className="tabs registration-tabs" role="tablist" aria-label="Brigadas" onKeyDown={tabKeys}>{[['pending', 'Por revisar'], ['registered', 'Registradas'], ['invitations', 'Invitaciones'], ['history', 'Historial']].map(([value, label]) => <button key={value} id={`brigade-registration-tab-${value}`} role="tab" aria-label={value === 'pending' && pending.length ? `${label} (${pending.length})` : label} aria-controls="brigade-registration-content" aria-selected={current === value} tabIndex={current === value ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{value === 'pending' && pending.length > 0 && <span aria-hidden="true">{pending.length}</span>}</button>)}</div>
     <section role="tabpanel" id="brigade-registration-content" aria-labelledby={`brigade-registration-tab-${current}`}>
-      {current === 'invitations' ? <Panel><ResponderInvitations {...p} history/></Panel> : current === 'registered' ? <Panel>
+      {current === 'invitations' ? <Panel><ResponderInvitations {...p} history/></Panel> : current === 'registered' ? <><Panel>
         {!p.data.brigades.length && <p className="empty-inline">Aún no hay brigadas registradas.</p>}
-        {p.data.brigades.map(brigade => <AdminRecord key={brigade.id} name={brigade.name} status={<span className={`badge ${brigade.active === false ? 'neutral' : 'green'}`}>{brigade.active === false ? 'Desactivada' : 'Habilitada'}</span>}
+        {visibleBrigades.map(brigade => <AdminRecord key={brigade.id} name={brigade.name} status={<span className={`badge ${brigade.active === false ? 'neutral' : 'green'}`}>{brigade.active === false ? 'Desactivada' : 'Habilitada'}</span>}
           facts={[["Zona", areaLabel(brigade)], ["Contacto", brigade.contact], ["Responsable", responsible(brigade.id)?.name]]} onDetails={() => showDetails(brigade.id)}
           actions={<><button className="btn secondary" disabled={p.busy || brigade.active === false} onClick={() => setSelected(brigade)}>Cambiar responsable</button><button className="btn secondary" disabled={p.busy} onClick={() => { setStatus(brigade); setReason(''); }}>{brigade.active === false ? 'Habilitar' : 'Desactivar'}</button></>}/>)}</Panel>
+        <ListPagination page={safeBrigadePage} totalItems={p.data.brigades.length} pageSize={pageSize} onPageChange={setPage} itemLabel="brigadas"/></>
       : <Panel>{!rows.length && <p className="empty-inline">{current === 'pending' ? 'No hay registros por revisar.' : 'No hay registros revisados.'}</p>}
         {rows.map(record => <AdminRecord key={record.id} name={record.profile?.name ?? 'Registro de brigada'} status={current !== 'pending' && <Badge state={record.state === 'APPROVED' ? 'APROBADA' : 'RECHAZADA'}/>}
           facts={[["Zona", areaLabel(record.profile)], ["Contacto", record.profile?.contact], ["Solicitante", record.applicant.name]]} detailLabel={current === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}

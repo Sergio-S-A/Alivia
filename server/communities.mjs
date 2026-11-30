@@ -104,25 +104,30 @@ export function acceptInvitation(d, user, token) {
     if (!commune || d.memberships.some(m => m.communeId === commune.id && m.userId === user.id && m.active)) fail('Ya existe una vinculación activa o la comunidad no está disponible.', 409);
     addMembership(d, user, commune, 'COLLABORATOR', invite.permissions, { id: invite.createdBy });
   }
-  invite.acceptedAt = now(); invite.acceptedBy = user.id;
+  invite.acceptedAt = now(); invite.acceptedBy = user.id; delete invite.shareToken;
   audit(d, user, 'INVITACION_ACEPTADA', invite.id, { communeId: invite.communeId ?? null, kind: invite.kind });
   return { message: invite.kind === 'COMMUNITY' ? 'Invitación aceptada. Completa el registro de tu comunidad.' : 'Acceso a la comunidad activado.' };
 }
 
 export function registerIdentity(d, body, hashedPassword = null) {
   if (identityEnabled(d)) {
-    fieldsOnly(body, ['name', 'username', 'accessType', 'password', 'invitationToken']);
+    fieldsOnly(body, ['name', 'username', 'accessType', 'extraAccessTypes', 'password', 'invitationToken']);
     if (!text(body.name, 180) || typeof body.password !== 'string' || body.password.length < 12 || body.password.length > 128) fail('Indica tu nombre y una contraseña de 12 a 128 caracteres.', 422);
     if (!d.communityAccessVersion || d.bootstrap) fail('El registro todavía no está habilitado.', 409);
     const username = normalizeUsername(body.username);
     const invite = body.invitationToken ? findInvitation(d, body.invitationToken) : null;
     if (!publicAccessTypes.includes(body.accessType) && !(body.accessType === 'DC' && invite?.kind === 'SUPERVISOR')) fail('Este tipo de acceso requiere una invitación administrativa.', 403);
     if (invite && (invite.username !== username || invite.accessType !== body.accessType || invite.targetUserId)) fail('Usa el usuario reservado en la invitación. Si ya tienes cuenta, inicia sesión.', 403);
-    const user = { id: id(), name: body.name.trim(), role: 'PENDING', entityId: null, active: true, authVersion: 0, identityVersion: 1, identityType: body.accessType, accountState: 'ACTIVE', accountVersion: 1 };
+    const extras = !invite && Array.isArray(body.extraAccessTypes)
+      ? [...new Set(body.extraAccessTypes.filter(t => typeof t === 'string' && t !== body.accessType))]
+      : [];
+    if (extras.some(t => !publicAccessTypes.includes(t))) fail('Solo puedes seleccionar roles operativos válidos.', 422);
+    const user = { id: id(), name: body.name.trim(), role: 'PENDING', entityId: null, active: true, authVersion: 0, identityVersion: 1, identityType: body.accessType, primaryRole: body.accessType, accountState: 'ACTIVE', accountVersion: 1 };
     addLoginAlias(d, user, body.accessType, username, { invitationId: invite?.id });
+    for (const extraType of extras) addLoginAlias(d, user, extraType, username);
     d.users.push(user);
     const credential = { userId: user.id, active: true, ...(hashedPassword ?? passwordRecord(body.password)) };
-    audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, { accessType: body.accessType });
+    audit(d, user, 'CUENTA_PERSONAL_REGISTRADA', user.id, { accessType: body.accessType, ...(extras.length ? { extraAccessTypes: extras } : {}) });
     if (invite) acceptInvitation(d, user, body.invitationToken);
     return { credential, result: { user: publicIdentity(d, responderActor(d, ngoActor(d, communityActor(d, user)))) } };
   }
@@ -207,8 +212,8 @@ export function executeCommunity(d, user, type, body) {
     const token = randomBytes(32).toString('hex');
     const invite = { id: id(), kind: type === 'INVITE_COMMUNITY' ? 'COMMUNITY' : type === 'INVITE_REPRESENTATIVE' ? 'REPRESENTATIVE' : 'MEMBER', ...recipient, permissions: granted, communeId: commune?.id ?? (type === 'INVITE_MEMBER' ? user.entityId : null),
       ...(commune ? { previousRepresentativeId: commune.representativeId, reason: body.reason.trim() } : {}),
-      tokenHash: tokenDigest(token), createdAt: now(), expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(), createdBy: user.id };
-    for (const previous of d.invitations.filter(i => sameInvitationRecipient(i, invite) && i.kind === invite.kind && i.communeId === invite.communeId && !i.acceptedAt && !i.revokedAt)) previous.revokedAt = now();
+      tokenHash: tokenDigest(token), shareToken: token, createdAt: now(), expiresAt: new Date(Date.now() + 72 * 3600000).toISOString(), createdBy: user.id };
+    for (const previous of d.invitations.filter(i => sameInvitationRecipient(i, invite) && i.kind === invite.kind && i.communeId === invite.communeId && !i.acceptedAt && !i.revokedAt)) { previous.revokedAt = now(); delete previous.shareToken; }
     d.invitations.push(invite); audit(d, user, 'INVITACION_CREADA', invite.id, { kind: invite.kind, communeId: invite.communeId, ...recipient, permissions: granted });
     return { id: invite.id, invitationToken: token, message: 'Enlace de invitación generado.' };
   }
@@ -218,7 +223,7 @@ export function executeCommunity(d, user, type, body) {
     if (!invite) fail('Invitación no disponible.', 404);
     if (invite.kind !== 'MEMBER') requireRole(user, 'ADMIN'); else { requireCommunityPermission(d, user, 'members'); if (invite.communeId !== user.entityId) fail('Invitación no disponible.', 404); }
     if (invite.acceptedAt || invite.revokedAt) fail('Esta invitación ya no está pendiente.', 409);
-    invite.revokedAt = now(); audit(d, user, 'INVITACION_REVOCADA', invite.id, {}); return { message: 'Invitación cancelada.' };
+    invite.revokedAt = now(); delete invite.shareToken; audit(d, user, 'INVITACION_REVOCADA', invite.id, {}); return { message: 'Invitación cancelada.' };
   }
   if (type === 'SWITCH_COMMUNITY') {
     fieldsOnly(body, ['communeId']); const membership = d.memberships.find(m => m.userId === user.id && m.communeId === body.communeId && m.active);
@@ -263,7 +268,7 @@ export function executeCommunity(d, user, type, body) {
   if (type === 'SAVE_CENTER') {
     requireCommunityPermission(d, user, 'centers'); fieldsOnly(body, ['id', 'version', 'name', 'function', 'position', 'reference', 'locationConfirmed']);
     if (!text(body.name, 180)) fail('Indica el nombre del centro.', 422, { name: 'El nombre es obligatorio.' });
-    if (!centerFunctions.includes(body.function)) fail('Selecciona una función del catálogo.', 422, { function: 'Elige Acopio, Recepción o Distribución.' });
+    if (!centerFunctions.includes(body.function)) fail('Selecciona una función del catálogo.', 422, { function: 'Elige Recepción o Distribución.' });
     const geography = point(body), values = { name: body.name.trim(), function: body.function.trim(), position: geography.position, geography, updatedAt: now(), updatedBy: user.id };
     let center = body.id ? d.centers.find(c => c.id === body.id && c.communeId === user.entityId) : null;
     if (body.id && !center) fail('Centro no disponible.', 404);
@@ -291,7 +296,14 @@ export function communityView(d, user) {
   const canManage = user.role === 'ADMIN' || user.role === 'COM' && communityActor(d, user).permissions.includes('members');
   const team = canManage ? d.memberships.filter(m => user.role === 'ADMIN' || m.communeId === user.entityId).map(m => ({ ...m, person: publicIdentity(d, d.users.find(u => u.id === m.userId), 'COM') })) : [];
   const admissions = d.admissions.filter(a => user.role === 'ADMIN' || a.applicantId === user.id).map(a => ({ ...a, applicant: publicIdentity(d, d.users.find(u => u.id === a.applicantId), 'COM') }));
-  const invitations = canManage ? d.invitations.filter(i => user.role === 'ADMIN' ? i.kind !== 'MEMBER' : i.kind === 'MEMBER' && i.communeId === user.entityId).map(({ tokenHash, ...i }) => i) : [];
+  const invitations = canManage
+    ? d.invitations
+        .filter(i => user.role === 'ADMIN' ? i.kind !== 'MEMBER' : i.kind === 'MEMBER' && i.communeId === user.entityId)
+        .map(({ tokenHash, shareToken, ...i }) => ({
+          ...i,
+          ...(!i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now() && shareToken ? { shareToken } : {}),
+        }))
+    : [];
   return { centerFunctions, memberships: ownMemberships, team, admissions, invitations, centers: d.centers.filter(c => user.role === 'COM' && c.communeId === user.entityId) };
 }
 

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, ExternalLink, Share2, ShieldCheck } from 'lucide-react';
 import { publicTrackingCode } from '../shared/public-code.mjs';
-import { Link } from './ui';
 
 export default function ShareTrackingBar({ requestId, communeName }: { requestId: string; communeName?: string }) {
   const [copied, setCopied] = useState(false);
@@ -33,9 +32,9 @@ export default function ShareTrackingBar({ requestId, communeName }: { requestId
       <a className="btn secondary share-tracking-btn" href={whatsapp} target="_blank" rel="noopener noreferrer">
         <Share2 size={14} aria-hidden="true"/>WhatsApp
       </a>
-      <Link className="btn secondary share-tracking-btn" to={path}>
+      <a className="btn secondary share-tracking-btn" href={path} target="_blank" rel="noopener noreferrer">
         <ExternalLink size={14} aria-hidden="true"/>Ver avance
-      </Link>
+      </a>
     </div>
   </section>;
 }

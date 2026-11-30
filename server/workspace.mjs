@@ -12,7 +12,7 @@ export const rolePrefix = { COM: 'comuna', ONG: 'ong', BRI: 'brigada', DC: 'defe
 export function workspaceLocation(raw, user) {
   if (raw && (raw.length > 1200 || !raw.startsWith('/') || raw.startsWith('//'))) fail('Pantalla inválida.', 422);
   const url = new URL(raw || `/${rolePrefix[user.role]}/dashboard`, 'http://workspace.local');
-  if (url.pathname === '/login' || url.pathname === '/') url.pathname = `/${rolePrefix[user.role]}/dashboard`;
+  if (url.pathname === '/login' || url.pathname === '/acceso-admin' || url.pathname === '/') url.pathname = `/${rolePrefix[user.role]}/dashboard`;
   if (url.pathname !== '/acceso-denegado' && !url.pathname.startsWith(`/${rolePrefix[user.role]}/`)) fail('Esta pantalla pertenece a otro rol.', 403);
   return url;
 }
@@ -129,7 +129,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   data.reports = data.reports.map(report => ({ ...report, dispatches: report.dispatches.map(x => ({ ...compactDispatch(x, version),
     ...(x.route ? { route: routeReference(x.route, `/geography/route?reportId=${encodeURIComponent(report.id)}&dispatchId=${encodeURIComponent(x.id)}&version=${version}`) } : {}),
     ...(x.routeAtWithdrawal ? { routeAtWithdrawal: routeReference(x.routeAtWithdrawal, `/geography/route?reportId=${encodeURIComponent(report.id)}&dispatchId=${encodeURIComponent(x.id)}&at=withdrawal&version=${version}`) } : {}) })) }));
-  const perPage = 20;
+  const perPage = 10;
   const paginate = (key, rows) => {
     const requested = Number(search.get(`${key}Page`) || 1);
     if (!Number.isSafeInteger(requested) || requested < 1) fail('Página inválida.', 422);
@@ -220,6 +220,22 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   }
   if (path.endsWith('/dashboard') && !dcOverview && !search.has('map')) data.geographicScenarios = [];
   if (path.endsWith('/informes') && search.get('tipo') !== 'finales') data.reports = [];
+  if (user.role === 'ADMIN' && (path === '/admin/usuarios' || path === '/admin/dashboard')) {
+    const accountState = search.get('accountState');
+    const access = search.get('access');
+    const q = (search.get('q') || '').trim().toLocaleLowerCase('es');
+    const filteredAccounts = (data.accounts ?? []).filter(
+      person =>
+        !person.accesses.every(a => a.accessType === 'DC') &&
+        (!accountState || accountState === 'all' || person.accountState === accountState) &&
+        (!access || person.accesses.some(a => a.accessType === access)) &&
+        (!q ||
+          `${person.name} ${person.accesses.map(a => a.username).join(' ')}`
+            .toLocaleLowerCase('es')
+            .includes(q)),
+    );
+    data.accounts = paginate('accounts', filteredAccounts);
+  }
   if (path.endsWith('/emergencias') && search.get('tab') !== 'coordination') data.emergencies = paginate('emergencies', data.emergencies.filter(e => (!search.get('state') || e.state === search.get('state')) && (!search.get('hazard') || e.hazardType === search.get('hazard')) && (!search.get('coordinator') || e.coordinator?.userId === search.get('coordinator')) && (!search.get('q') || e.name.toLowerCase().includes(search.get('q').toLowerCase()))).slice().reverse());
   const simulationId = path.match(/^\/admin\/emergencias\/([^/]+)$/)?.[1];
   const simulation = simulationProgress(scope, user, scope.emergencies.find(e => e.id === simulationId));

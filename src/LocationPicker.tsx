@@ -13,13 +13,19 @@ export default function LocationPicker({ point, onPick, map: config, origin, pat
   const container = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), marker = useRef<L.CircleMarker | null>(null), pick = useRef(onPick);
   const routeLayer = useRef<L.LayerGroup | null>(null);
   const contextLayer = useRef<L.LayerGroup | null>(null);
-  const pickedInMap = useRef(false), previousDistrict = useRef<string | undefined>(undefined);
+  const pickedInMap = useRef(false), previousTerritory = useRef<string | undefined>(undefined);
   const previousFocus = useRef<string | undefined>(undefined), siteSelect = useRef(onSiteSelect);
   const [territoryError, setTerritoryError] = useState(false);
   const initialLayoutPending = useRef(false);
   const initialView = useRef({ point, origin, path, context, bounds: bounds ?? administrativeArea?.bounds });
   initialView.current = { point, origin, path, context, bounds: bounds ?? administrativeArea?.bounds };
   const areas = territories ?? (administrativeArea ? [administrativeArea] : []);
+  const districtCodes = areas.map(a => a.districtCode).filter(Boolean).join('|');
+  const territoryKey = areas.length > 1
+    ? districtCodes
+    : [administrativeArea?.departmentCode, administrativeArea?.provinceCode, administrativeArea?.districtCode].filter(Boolean).join(':');
+  const territoryBounds = areas.length > 1 ? bounds : administrativeArea?.bounds;
+  const territoryBoundsKey = territoryBounds?.join(',') ?? '';
   const pathSignature = JSON.stringify([origin, path ?? []]);
   pick.current = onPick;
   siteSelect.current = id => {
@@ -108,25 +114,37 @@ export default function LocationPicker({ point, onPick, map: config, origin, pat
     if (points.length > 1) map.current.fitBounds(L.latLngBounds(points).pad(.12), { maxZoom: 14 });
   }, [point?.[0], point?.[1], pathSignature, fitKey, endpointLabels]);
   useEffect(() => {
-    const current = map.current, code = areas.map(a => a.districtCode).filter(Boolean).join('|');
-    if (!current || !code) return;
+    const current = map.current;
+    if (!current) return;
+    const changed = previousTerritory.current !== undefined && previousTerritory.current !== territoryKey;
+    previousTerritory.current = territoryKey;
+    if (focusKey !== undefined) return;
+    if (territoryBounds && ((!point && !context) || changed)) {
+      const [west, south, east, north] = territoryBounds;
+      const maxZoom = areas.length > 1 || administrativeArea?.districtCode
+        ? 15
+        : administrativeArea?.provinceCode
+          ? 12
+          : 9;
+      current.fitBounds([[south, west], [north, east]], { padding: [16, 16], maxZoom });
+    } else if (changed && !territoryKey && !point && !context && config.bounds) {
+      current.fitBounds([[config.bounds[1], config.bounds[0]], [config.bounds[3], config.bounds[2]]], { padding: [16, 16] });
+    }
+  }, [config.tileUrl, config.attribution, territoryKey, territoryBoundsKey]);
+  useEffect(() => {
+    const current = map.current;
+    setTerritoryError(false);
+    if (!current || !districtCodes) return;
     let active = true;
     const layer = L.layerGroup().addTo(current);
-    const changed = previousDistrict.current !== undefined && previousDistrict.current !== code;
-    previousDistrict.current = code; setTerritoryError(false);
-    const territoryBounds = areas.length > 1 ? bounds : administrativeArea?.bounds;
-    if (territoryBounds && focusKey === undefined && ((!point && !context) || changed)) {
-      const [west, south, east, north] = territoryBounds;
-      current.fitBounds([[south, west], [north, east]], { padding: [18, 18], maxZoom: 15 });
-    }
-    Promise.all(areas.map(administrativeGeometry)).then(collections => {
+    Promise.all(areas.filter(a => a.districtCode).map(administrativeGeometry)).then(collections => {
       if (active) for (const geometry of collections) L.geoJSON(geometry, { interactive: false, style: { color: '#326baf', weight: 1.5, fillOpacity: .025, dashArray: '5 4' }, renderer: L.canvas() } as L.GeoJSONOptions).addTo(layer);
     }).catch(() => { if (active) setTerritoryError(true); });
     return () => { active = false; layer.remove(); };
-  }, [config.tileUrl, config.attribution, areas.map(a => a.districtCode).join('|')]);
+  }, [config.tileUrl, config.attribution, districtCodes]);
   return <div className="location-picker-frame" ref={frame} role={fullscreen ? 'dialog' : undefined} aria-modal={fullscreen || undefined} aria-label={fullscreen ? 'Mapa de ubicación en pantalla completa' : undefined}>
     <div className="location-picker" ref={container} aria-label={onPick ? 'Mapa para seleccionar el punto. También puedes usar los campos de coordenadas.' : 'Ubicación declarada'}/>
-    {administrativeArea?.districtCode && <span className="location-territory-label">{territoryError ? 'Límite de referencia no disponible' : areas.length > 1 ? `${areas.length} distritos` : `Distrito: ${administrativeArea.districtName ?? administrativeArea.districtCode}`}</span>}
+    {(administrativeArea?.districtCode || administrativeArea?.provinceCode || administrativeArea?.departmentCode) && <span className="location-territory-label">{territoryError && administrativeArea?.districtCode ? 'Límite de referencia no disponible' : areas.length > 1 ? `${areas.length} distritos` : administrativeArea?.districtCode ? `Distrito: ${administrativeArea.districtName ?? administrativeArea.districtCode}` : administrativeArea?.provinceCode ? `Provincia: ${administrativeArea.provinceName ?? administrativeArea.provinceCode}` : `Departamento: ${administrativeArea.departmentName ?? administrativeArea.departmentCode}`}</span>}
     {fullscreen && <EnvironmentNotice map/>}
     {fullscreen && caption && <aside className="map-context-summary" aria-label="Ubicación seleccionada">{caption}</aside>}
     <button type="button" className="location-fullscreen" onClick={toggle} aria-pressed={fullscreen} aria-label={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'} title={fullscreen ? 'Salir de pantalla completa · Escape' : 'Pantalla completa'}>{fullscreen ? <Minimize2 size={19}/> : <Maximize2 size={19}/>}</button>

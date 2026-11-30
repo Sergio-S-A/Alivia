@@ -8,9 +8,9 @@
 .ngo-emergency-filter select{min-width:0;width:100%;min-height:44px;color:var(--text)}
 .ngo-status{display:inline-flex;align-items:center;max-width:100%;padding:5px 9px;border:1px solid var(--border);border-radius:5px;background:var(--canvas);color:var(--text);font-size:12px;line-height:1.4}
 .ngo-priority{font-size:12px;color:var(--text);font-weight:500}
-.ngo-home-shell { width: min(100%, 880px); margin-inline: auto; }
-.ngo-home-shell.is-wide { width: 100%; }
-.ngo-list-shell { width: min(100%, 880px); margin-inline: auto; }
+.ngo-home-shell { width: 100%; max-width: none; margin-inline: 0; }
+.ngo-home-shell.is-wide { width: 100%; max-width: none; }
+.ngo-list-shell { width: 100%; max-width: none; margin-inline: 0; }
 .ngo-home-layout,.ngo-case-layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(280px,.9fr);align-items:start;gap:18px}
 .ngo-work-queue{display:grid;align-items:start;gap:16px;min-width:0}
 .ngo-contribution,.ngo-profile{min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}

@@ -64,7 +64,7 @@ test('el mínimo del ajuste utiliza el lote seleccionado aunque esté fuera de l
   try {
     for (let i = 0; i < 23; i++) f.run(f.ngo, 'ADD_STOCK', { warehouseId: f.warehouseId, productId: 'frazada', quantity: 5, batch: `regresion-${i}` });
     const data = workspace(f, '/ong/inventario/productos/frazada');
-    assert.equal(data.lots.length, 20); assert.ok(data.workspace.lotOptions.length > 20);
+    assert.equal(data.lots.length, 10); assert.ok(data.workspace.lotOptions.length > 20);
     const selected = data.workspace.lotOptions.find(option => !data.lots.some(lot => lot.id === option.id));
     assert.ok(selected); assert.equal(adjustmentMinimum(data.workspace.lotOptions, selected.id), -selected.physical + selected.reserved);
     f.run(f.ngo, 'ADJUST_STOCK', { id: selected.id, delta: -1, reason: 'Recuento físico de regresión aislada' });

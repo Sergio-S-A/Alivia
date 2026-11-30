@@ -22,7 +22,16 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
     const status = r.state === 'ATENDIDA' ? 'Solicitud atendida' : awaitingPickup ? 'Pendiente de retiro' : step.title;
     return <li className="community-list-item request-list-item" key={r.id}>
       <div className="community-list-title">
-        <p className="community-request-items">{r.lines.map(line => <span key={line.productId}>{num(line.quantity)} {productName(data, line.productId)}</span>)}</p>
+        <p className="community-request-items">
+          {r.lines.slice(0, 4).map(line => (
+            <span key={line.productId}>
+              {num(line.quantity)} {productName(data, line.productId)}
+            </span>
+          ))}
+          {r.lines.length > 4 && (
+            <span className="community-request-more">+{r.lines.length - 4} más</span>
+          )}
+        </p>
         <small><time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
       </div>
       <span className="community-list-status">{status}</span>
@@ -37,35 +46,53 @@ export function RequestsPage({ data }: PageProps) {
   const total = data.workspace.pagination.requests?.total ?? rows.length;
   const canRequest = data.communityAccessVersion ? data.user.permissions?.includes('requests')
     : data.emergencies.find(event => event.id === data.activeEmergencyId)?.state === 'ACTIVA';
-  return <section className="community-requests">
-    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
-      <Header title="Solicitudes"/>
-    </WorkspaceRefreshContext.Provider>
-    {canRequest && <Link to="/comuna/solicitudes/nueva" className="btn primary"><Plus size={17} aria-hidden="true"/>Nueva solicitud</Link>}
-    <details className="community-list-filters">
-      <summary>Filtrar solicitudes{status && <Badge state={status}/>}</summary>
-      <div className="community-request-filter">
-        {workspace?.emergencyFilter}
-        <label>Estado
-          <select value={status} onChange={event => setStatus(event.target.value)}>
-            <option value="">Todos los estados</option><option value="PRESENTADA">Presentada</option>
-            <option value="EN_ATENCION">En atención</option><option value="PARCIAL">Atención parcial</option>
-            <option value="ATENDIDA">Atendida</option>
-          </select>
-        </label>
+  return (
+    <section className="community-requests">
+      <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
+        <Header
+          title="Solicitudes"
+          action={
+            canRequest && (
+              <Link to="/comuna/solicitudes/nueva" className="btn primary">
+                <Plus size={17} aria-hidden="true" />
+                Nueva solicitud
+              </Link>
+            )
+          }
+        />
+      </WorkspaceRefreshContext.Provider>
+      <div className="requests-toolbar" role="region" aria-label="Filtros de solicitudes">
+        <div className="requests-toolbar-filters">
+          <label className="requests-status-filter">
+            Estado
+            <select value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">Todos los estados</option>
+              <option value="PRESENTADA">Presentada</option>
+              <option value="EN_ATENCION">En atención</option>
+              <option value="PARCIAL">Atención parcial</option>
+              <option value="ATENDIDA">Atendida</option>
+            </select>
+          </label>
+        </div>
+        {status && <Badge state={status} />}
       </div>
-    </details>
-    {rows.length < total && <p className="community-request-count">{rows.length} de {total} solicitudes</p>}
-    <RequestList data={data} rows={rows}/>
-  </section>;
+      {rows.length < total && (
+        <p className="community-request-count">
+          {rows.length} de {total} solicitudes
+        </p>
+      )}
+      <RequestList data={data} rows={rows} />
+    </section>
+  );
 }
 export function RequestDetail({ data, command, busy, id, embedded = false, concise = false }: PageProps & { id: string; embedded?: boolean; concise?: boolean }) {
   const r = data.requests.find(x => x.id === id); if (!r) return <Missing/>;
   const dispatches = data.dispatches.filter(x => x.requestId === id);
-  return <>{!embedded && <Header title={`Solicitud ${r.code}`} description={data.emergencies.find(e => e.id === r.emergencyId)?.name} back="/comuna/solicitudes" action={<Badge state={r.state}/>}/> }<Panel><Meta items={concise ? [["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : []), ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>]] : [["Comunidad", data.communes[0]?.name], ["Personas afectadas", r.population ?? "Por confirmar"], ["Registro", date(r.createdAt)], ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>], ["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : [])]}/></Panel>{!embedded && <><Panel title="Cobertura por producto" subtitle="Aprobado o en traslado todavía no significa recibido."><Table columns={['Producto / unidad', 'Solicitado', 'Aprobado no recibido', 'Recibido conforme', 'Sin asignar', 'Aún no satisfecho']}>{r.balance.map(l => <tr key={l.productId}><Cell label="Producto / unidad"><strong>{productName(data, l.productId)}</strong><small>{unit(data, l.productId)}</small></Cell><Cell label="Solicitado" className="numeric">{l.requested}</Cell><Cell label="Aprobado no recibido" className="numeric">{l.approvedNotReceived}</Cell><Cell label="Recibido conforme" className="numeric highlight">{l.received}</Cell><Cell label="Sin asignar" className="numeric">{l.unassigned}</Cell><Cell label="Aún no satisfecho" className="numeric">{l.unsatisfied}</Cell></tr>)}</Table></Panel><Panel title="Traslados asociados">{dispatches.length ? <Table columns={['Traslado', 'Origen', 'Productos', 'Avance', 'Recepción']}>{dispatches.map(x => <tr key={x.id}><Cell label="Traslado"><strong>{x.code}</strong></Cell><Cell label="Origen">{ngoName(data, x.ngoId)}</Cell><Cell label="Productos"><LineItems data={data} lines={x.lines}/></Cell><Cell label="Avance"><Badge state={data.receipts.find(r => r.dispatchId === x.id)?.state ?? x.state}/></Cell><Cell label="Recepción"><ActionLink to={`/comuna/recepciones/${x.id}`}>{data.receipts.some(r => r.dispatchId === x.id) ? 'Ver recepción' : x.arrivedAt ? 'Confirmar recepción' : 'Ver entrega esperada'}</ActionLink></Cell></tr>)}</Table> : <Empty title="Todavía no hay traslados autorizados">La ONG debe confirmar su aporte y autorizar la salida.</Empty>}</Panel></>}{!concise && <Alert>Las diferencias de una recepción permanecen como observaciones. Las cantidades nunca aprobadas continúan sin asignar. La reposición se autoriza desde la recepción original; no registres otra necesidad para la misma discrepancia.</Alert>}{!concise && <RequestCorrection compact={concise} key={r.id} data={data} command={command} busy={busy} request={r}/> }</>;
+  return <>{!embedded && <Header title={`Solicitud ${r.code}`} back="/comuna/solicitudes" action={<Badge state={r.state}/>}/> }<Panel><Meta items={concise ? [["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : []), ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>]] : [["Comunidad", data.communes[0]?.name], ["Personas afectadas", r.population ?? "Por confirmar"], ["Registro", date(r.createdAt)], ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>], ["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : [])]}/></Panel>{!embedded && <><Panel title="Cobertura por producto" subtitle="Aprobado o en traslado todavía no significa recibido."><Table columns={['Producto / unidad', 'Solicitado', 'Aprobado no recibido', 'Recibido conforme', 'Sin asignar', 'Aún no satisfecho']}>{r.balance.map(l => <tr key={l.productId}><Cell label="Producto / unidad"><strong>{productName(data, l.productId)}</strong><small>{unit(data, l.productId)}</small></Cell><Cell label="Solicitado" className="numeric">{l.requested}</Cell><Cell label="Aprobado no recibido" className="numeric">{l.approvedNotReceived}</Cell><Cell label="Recibido conforme" className="numeric highlight">{l.received}</Cell><Cell label="Sin asignar" className="numeric">{l.unassigned}</Cell><Cell label="Aún no satisfecho" className="numeric">{l.unsatisfied}</Cell></tr>)}</Table></Panel><Panel title="Traslados asociados">{dispatches.length ? <Table columns={['Traslado', 'Origen', 'Productos', 'Avance', 'Recepción']}>{dispatches.map(x => <tr key={x.id}><Cell label="Traslado"><strong>{x.code}</strong></Cell><Cell label="Origen">{ngoName(data, x.ngoId)}</Cell><Cell label="Productos"><LineItems data={data} lines={x.lines}/></Cell><Cell label="Avance"><Badge state={data.receipts.find(r => r.dispatchId === x.id)?.state ?? x.state}/></Cell><Cell label="Recepción"><ActionLink to={`/comuna/recepciones/${x.id}`}>{data.receipts.some(r => r.dispatchId === x.id) ? 'Ver recepción' : x.arrivedAt ? 'Confirmar recepción' : 'Ver entrega esperada'}</ActionLink></Cell></tr>)}</Table> : <Empty title="Todavía no hay traslados autorizados">La ONG debe confirmar su aporte y autorizar la salida.</Empty>}</Panel></>}{!concise && <Alert>Las diferencias de una recepción permanecen como observaciones. Las cantidades nunca aprobadas continúan sin asignar. La reposición se autoriza desde la recepción original; no registres otra necesidad para la misma discrepancia.</Alert>}{!concise && <RequestCorrection compact={concise} key={r.id} data={data} command={command} busy={busy} request={r}/> }</>;
 }
 export function ReceiptsPage({ data }: PageProps) {
   const [section, setSection] = useWorkspaceFilter('receiptSection', 'pending'), tabsId = useId();
+  const workspace = useContext(WorkspaceRefreshContext);
   const groups = data.workspace.receiptGroups ?? { pending: 0, expected: 0, completed: 0 };
   const labels = { pending: 'Por confirmar', expected: 'Esperadas', completed: 'Finalizadas' };
   const current = Object.hasOwn(labels, section) ? section as keyof typeof labels : 'pending';
@@ -75,7 +102,11 @@ export function ReceiptsPage({ data }: PageProps) {
     const next = groups.expected > 0 ? 'expected' : groups.completed > 0 ? 'completed' : null;
     if (next && next !== current) setSection(next);
   }, [groups.pending, groups.expected, groups.completed, current, setSection]);
-  return <><Header title="Recepciones"/><div className="community-receipt-tabs" role="tablist" aria-label="Entregas" onKeyDown={tabKeys}>{Object.entries(labels).map(([key, label]) => <button key={key} id={`${tabsId}-${key}`} role="tab" aria-selected={current === key} aria-controls={`${tabsId}-content`} tabIndex={current === key ? 0 : -1} onClick={() => setSection(key)}>{label}<span>{groups[key as keyof typeof groups]}</span></button>)}</div>
+  return <>
+    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined, emergencyLabel: undefined }}>
+      <Header title="Recepciones"/>
+    </WorkspaceRefreshContext.Provider>
+    <div className="community-receipt-tabs" role="tablist" aria-label="Entregas" onKeyDown={tabKeys}>{Object.entries(labels).map(([key, label]) => <button key={key} id={`${tabsId}-${key}`} role="tab" aria-selected={current === key} aria-controls={`${tabsId}-content`} tabIndex={current === key ? 0 : -1} onClick={() => setSection(key)}>{label}<span>{groups[key as keyof typeof groups]}</span></button>)}</div>
     <section role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${current}`}>{data.dispatches.length ? <ReceiptList data={data} rows={data.dispatches}/> : <Empty title={current === 'pending' ? 'Sin entregas por confirmar' : current === 'expected' ? 'Sin entregas esperadas' : 'Sin recepciones finalizadas'}/>}</section>
   </>;
 }

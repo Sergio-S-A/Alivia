@@ -1,6 +1,6 @@
 import './community.css';
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { Plus, Copy, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
+import { Plus, Check, X, PackageCheck, ClipboardList, ChevronRight, QrCode } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
 import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, WorkspaceRefreshContext } from './ui';
@@ -8,43 +8,77 @@ import { post } from './api';
 import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
-import { emergencyContextLabel } from './emergency-context';
+import { InvitationShareCard } from './InvitationShareCard';
+import { ListPagination } from './ListPagination';
 import { RequestList } from './ComunaPages';
+import {
+  communityPermissionLabels,
+  communityRolePresets,
+  describeMemberRole,
+  RolePresetSelector,
+} from './team-roles';
 
 const BrigadeAdmissionPage = lazy(() => import('./BrigadePages').then(m => ({ default: m.BrigadeAdmissionPage })));
 const PointMap = lazy(() => import('./LocationPicker'));
 const NgoAdmissionPage = lazy(() => import('./NgoPages').then(m => ({ default: m.NgoAdmissionPage })));
 
-export const permissionLabels: Record<CommunityPermission, string> = { requests: 'Crear y corregir solicitudes', centers: 'Gestionar puntos de ayuda', members: 'Gestionar equipo' };
+export const permissionLabels = communityPermissionLabels;
 export const can = (p: PageProps, permission: CommunityPermission) => !p.data.communityAccessVersion || Boolean(p.data.user.permissions?.includes(permission));
 export const representative = (p: PageProps) => !p.data.communityAccessVersion || p.data.user.communityRole === 'REPRESENTATIVE';
+export const canReceive = (p: PageProps) => representative(p) || can(p, 'receipts');
 function PermissionFields({ value, onChange, allowed }: { value: CommunityPermission[]; onChange: (value: CommunityPermission[]) => void; allowed: CommunityPermission[] }) {
-  return <fieldset className="permission-fields"><legend>Permisos</legend><p className="field-hint">Consultar la comunidad siempre está incluido.</p>{allowed.map(permission => <label key={permission} className="check"><input type="checkbox" checked={value.includes(permission)} onChange={e => onChange(e.target.checked ? [...value, permission] : value.filter(p => p !== permission))}/>{permissionLabels[permission]}</label>)}</fieldset>;
+  return <RolePresetSelector value={value} onChange={onChange} allowed={allowed} presets={communityRolePresets} labels={communityPermissionLabels}/>;
 }
 export function InviteForm(p: PageProps & { kind: 'COMMUNITY' | 'MEMBER' | 'REPRESENTATIVE'; communeId?: string }) {
-  const [email, setEmail] = useState(''), [reason, setReason] = useState(''), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [link, setLink] = useState(''), [copied, setCopied] = useState(false), [error, setError] = useState<unknown>();
-  const linkRef = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState(''), [reason, setReason] = useState(''), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [link, setLink] = useState(''), [error, setError] = useState<unknown>();
   return <div className="invite-form"><ErrorBox error={error}/>{!link && <form onSubmit={async e => {
-    e.preventDefault(); if (p.busy) return; setError(null); setCopied(false);
-    try { const result = await p.command(p.kind === 'COMMUNITY' ? 'INVITE_COMMUNITY' : p.kind === 'REPRESENTATIVE' ? 'INVITE_REPRESENTATIVE' : 'INVITE_MEMBER', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.kind === 'MEMBER' ? { permissions } : p.kind === 'REPRESENTATIVE' ? { communeId: p.communeId, reason } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); setEmail(''); requestAnimationFrame(() => { linkRef.current?.focus(); linkRef.current?.scrollIntoView({ block: 'nearest' }); }); }
+    e.preventDefault(); if (p.busy) return; setError(null);
+    try { const result = await p.command(p.kind === 'COMMUNITY' ? 'INVITE_COMMUNITY' : p.kind === 'REPRESENTATIVE' ? 'INVITE_REPRESENTATIVE' : 'INVITE_MEMBER', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.kind === 'MEMBER' ? { permissions } : p.kind === 'REPRESENTATIVE' ? { communeId: p.communeId, reason } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); setEmail(''); }
     catch (e) { setError(e); }
-  }}>{p.data.identityAccessVersion ? <UsernameField label={p.kind === 'MEMBER' ? 'Usuario del integrante' : 'Usuario de acceso Comunidad'} value={email} change={setEmail} error={error}/> : <label>{p.kind === 'MEMBER' ? 'Correo personal del integrante' : 'Correo de la persona invitada'}<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)}/></label>}{p.kind === 'REPRESENTATIVE' && <label>Motivo del relevo<textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000}/></label>}{p.kind === 'MEMBER' && <PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/>}<button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}</button></form>}
-    {link && <div className="invitation-result" role="status"><strong>Invitación lista para compartir</strong><p>Copia y comparte el enlace. Vence en 72 horas.</p><label>Enlace de invitación<input ref={linkRef} readOnly value={link} onFocus={e => e.target.select()}/></label><button type="button" className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { linkRef.current?.focus(); linkRef.current?.select(); } }}>{copied ? <Check size={17}/> : <Copy size={17}/>} {copied ? 'Copiado' : 'Copiar enlace'}</button><button type="button" className="btn text" onClick={() => { setLink(''); setCopied(false); }}>Crear otra invitación</button></div>}
+  }}>{p.data.identityAccessVersion ? <UsernameField label={p.kind === 'MEMBER' ? 'Usuario del integrante' : 'Usuario de acceso Comunidad'} value={email} change={setEmail} error={error}/> : <label>{p.kind === 'MEMBER' ? 'Correo personal del integrante' : 'Correo de la persona invitada'}<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)}/></label>}{p.kind === 'REPRESENTATIVE' && <label>Motivo del relevo<textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000}/></label>}{p.kind === 'MEMBER' && <PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/>}<button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace y QR'}</button></form>}
+    {link && <InvitationShareCard link={link} onCreateAnother={() => setLink('')}/>}
   </div>;
 }
 export function InvitationsList(p: PageProps & { includeClosed?: boolean }) {
-  const [error, setError] = useState<unknown>(), [message, setMessage] = useState('');
+  const [error, setError] = useState<unknown>(), [message, setMessage] = useState(''), [openQrId, setOpenQrId] = useState<string | null>(null), [page, setPage] = useState(1);
+  const pageSize = 10;
   const rows = p.data.invitations?.filter(invite => p.includeClosed || !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now()).slice().reverse() ?? [];
-  return <><ErrorBox error={error}/>{p.data.user.role === 'COM' && <CommunityResult message={message}/>} {rows.map(invite => {
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return <><ErrorBox error={error}/>{p.data.user.role === 'COM' && <CommunityResult message={message}/>}{visibleRows.map(invite => {
     const pending = !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now();
     const label = invite.acceptedAt ? 'Aceptada' : invite.revokedAt ? 'Cancelada' : pending ? 'Por aceptar' : 'Vencida';
-    return <article className="compact-record" key={invite.id}><div><strong>{invite.username ?? invite.email}</strong>{invite.kind !== 'MEMBER' && <small>{invite.kind === 'COMMUNITY' ? 'Registro de comunidad' : 'Cambio de representante'}</small>}<small>{pending ? 'Vence' : 'Vencimiento'} {date(invite.expiresAt)}</small></div><div className="record-actions"><span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'teal'}`}>{label}</span>{pending && <button className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); setMessage(''); try { const result = await p.command('REVOKE_INVITATION', { id: invite.id }); if (p.data.user.role === 'COM') setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}</div></article>;
-  })}{!rows.length && !message && <p className="empty-inline">No hay invitaciones{p.includeClosed ? '' : ' pendientes'}.</p>}</>;
+    const qrOpen = pending && openQrId === invite.id && Boolean(invite.shareToken);
+    return <article className={`compact-record compact-record-expandable${qrOpen ? ' is-expanded' : ''}`} key={invite.id}>
+      <div className="compact-record-row">
+        <div><strong>{invite.username ?? invite.email}</strong>{invite.kind !== 'MEMBER' && <small>{invite.kind === 'COMMUNITY' ? 'Registro de comunidad' : 'Cambio de representante'}</small>}<small>{pending ? 'Vence' : 'Vencimiento'} {date(invite.expiresAt)}</small></div>
+        <div className="record-actions">
+          <span className={`badge ${invite.acceptedAt ? 'green' : pending ? 'amber' : 'teal'}`}>{label}</span>
+          {pending && invite.shareToken && <button type="button" className="btn secondary" aria-expanded={qrOpen} onClick={() => setOpenQrId(qrOpen ? null : invite.id)}><QrCode size={16} aria-hidden="true"/>{qrOpen ? 'Ocultar QR' : 'Ver QR'}</button>}
+          {pending && <button type="button" className="btn secondary" disabled={p.busy} onClick={async () => { setError(undefined); setMessage(''); try { const result = await p.command('REVOKE_INVITATION', { id: invite.id }); if (openQrId === invite.id) setOpenQrId(null); if (p.data.user.role === 'COM') setMessage(result.message); } catch (error) { setError(error); } }}>Cancelar invitación</button>}
+        </div>
+      </div>
+      {qrOpen && invite.shareToken && <div className="invitation-row-qr"><InvitationShareCard compact heading="Código QR y enlace vigente" description={`Vence ${date(invite.expiresAt)} · Escanea el QR o copia el enlace.`} link={`${origin}/invitacion#${invite.shareToken}`}/></div>}
+    </article>;
+  })}{!rows.length && !message && <p className="empty-inline">No hay invitaciones{p.includeClosed ? '' : ' pendientes'}.</p>}<ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="invitaciones"/></>;
 }
 
 export function InvitationAcceptance(p: PageProps) {
   const [token, setToken] = useState(() => sessionStorage.getItem('alivia:invitation') ?? ''), [preview, setPreview] = useState<InvitationPreview>(), [error, setError] = useState<unknown>();
-  useEffect(() => { if (token) post<typeof preview>('/invitations/preview', { token }).then(setPreview).catch(setError); }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    post<typeof preview>('/invitations/preview', { token })
+      .then(setPreview)
+      .catch(err => {
+        if (err && typeof err === 'object' && 'status' in err && err.status === 410) {
+          sessionStorage.removeItem('alivia:invitation');
+          setToken('');
+          return;
+        }
+        setError(err);
+      });
+  }, [token]);
   if (!token) return null;
   const mismatch = preview?.username ? Boolean(preview.targetUserId && preview.targetUserId !== p.data.user.id || p.data.loginAccesses?.some(a => a.accessType === preview.accessType && a.username !== preview.username)) : Boolean(preview && preview.email !== p.data.user.email);
   return <Panel title="Invitación recibida"><ErrorBox error={error}/><p>{preview ? `${preview.username ?? preview.email} · ${preview.ngoName ?? preview.communeName ?? preview.brigadeName ?? (preview.kind === 'SUPERVISOR' ? 'Defensa Civil' : preview.kind === 'BRIGADE' ? 'Registrar una brigada' : preview.kind === 'NGO' ? 'Registrar una ONG' : 'Registrar una comunidad')}` : 'Comprobando invitación…'}</p><div className="form-actions"><button className="btn secondary" onClick={() => { sessionStorage.removeItem('alivia:invitation'); setToken(''); }}>Cerrar</button><button className="btn primary" disabled={p.busy || !preview || mismatch} onClick={async () => { try { await p.command('ACCEPT_INVITATION', { token }); sessionStorage.removeItem('alivia:invitation'); setToken(''); const prefix = prefixes[p.data.user.role]; if (preview?.kind === 'COMMUNITY') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=community' : `${prefix}/${p.data.user.role === 'COM' ? 'alta' : 'comunidad-alta'}?registro=community`); if (preview?.kind === 'NGO') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=ngo' : `${prefix}/${p.data.user.role === 'ONG' ? 'alta' : 'ong-alta'}`); if (preview?.kind === 'BRIGADE') navigate(p.data.user.role === 'PENDING' ? '/cuenta/dashboard?registro=brigade' : `${prefix}/${p.data.user.role === 'BRI' ? 'alta' : 'brigada-alta'}`); } catch (e) { setError(e); } }}>Aceptar invitación</button></div>{preview && mismatch && <Alert tone="warning">Esta invitación corresponde a otra cuenta. Inicia sesión con la cuenta invitada.</Alert>}</Panel>;
@@ -82,78 +116,137 @@ function CommunityAdmissionPage(p: PageProps) {
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'COM')) return <AddPersonalAccess {...p} accessType="COM"/>;
   const pending = p.data.admissions?.find(a => ['PENDING', 'INVITED'].includes(a.state));
   const last = p.data.admissions?.at(-1);
-  return <div className="focused-form-shell"><Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Paso 2 de 2 · Solo los datos básicos para ubicar tu comunidad y coordinar ayuda.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel title={pending?.state === 'INVITED' ? 'Completar registro' : undefined}>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Registrar comunidad' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
+  return <div className="focused-form-shell">
+    {pending?.state !== 'PENDING' && (
+      <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
+        <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
+        <li className="is-current"><span>2</span><strong>Datos de tu comunidad</strong></li>
+      </ol>
+    )}
+    <Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Elige ubicación y marca el punto en el mapa.'}/>
+    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
   </div>;
 }
 export function CommunityProfile(p: PageProps) {
   const workspace = useContext(WorkspaceRefreshContext);
   const commune = p.data.communes.find(c => c.id === p.data.user.entityId);
-  const [editing, setEditing] = useState<Commune | null>(null), [message, setMessage] = useState('');
-  const editButton = useRef<HTMLButtonElement>(null), editorRegion = useRef<HTMLElement>(null);
-  const profileDetails = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (!editing) return;
-    const frame = requestAnimationFrame(() => { const field = editorRegion.current?.querySelector<HTMLElement>('input,select,textarea'); field?.focus({ preventScroll: true }); field?.scrollIntoView({ block: 'nearest' }); });
-    return () => cancelAnimationFrame(frame);
-  }, [editing]);
-  function cancelEdit() {
-    setEditing(null);
-    requestAnimationFrame(() => {
-      if (profileDetails.current) profileDetails.current.open = true;
-      editButton.current?.focus({ preventScroll: true });
-    });
-  }
-
   if (!commune) return <Empty title="Comunidad no disponible"/>;
-  const area = commune.administrativeArea;
-  const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
   const pendingReceipts = p.data.workspace.summary.pendingReceipts;
   const totalRequests = p.data.workspace.summary.requests;
   const nextReceipt = p.data.dispatches.find(x => x.state === 'LLEGADA_REGISTRADA' && x.arrivedAt && !p.data.receipts.some(r => r.dispatchId === x.id && r.final !== false));
   const receiptTarget = pendingReceipts === 1 && nextReceipt ? `/comuna/recepciones/${nextReceipt.id}` : '/comuna/recepciones?receiptSection=pending';
-  const receiptAction = `${representative(p) ? 'Confirmar' : 'Ver'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
+  const receiptAction = `${canReceive(p) ? 'Confirmar' : 'Ver'} ${pendingReceipts === 1 ? 'entrega' : 'entregas'}`;
   const invited = p.data.communityAccessVersion && p.data.admissions?.some(a => a.state === 'INVITED');
-  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 4);
+  const activeRequests = p.data.requests.filter(request => request.state !== 'ATENDIDA').slice(0, 6);
   const create = p.data.communityAccessVersion ? can(p, 'requests') : p.data.emergencies.some(e => e.id === p.data.activeEmergencyId && e.state === 'ACTIVA');
-  return <div className="community-home-shell">
-    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
-      <Header title="Mi comunidad"/>
-    </WorkspaceRefreshContext.Provider>
-    {!editing && <nav className="community-home-notices" aria-label="Tareas de la comunidad">
-      {create && <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
-        <Plus size={20} aria-hidden="true"/><span><strong>Solicitar ayuda</strong></span><ChevronRight size={18} aria-hidden="true"/>
-      </Link>}
-      {pendingReceipts > 0 && <Link to={receiptTarget} className="community-home-notice receipt">
-        <PackageCheck size={20} aria-hidden="true"/><span><strong>{receiptAction}</strong><small>{pendingReceipts} por confirmar</small></span><ChevronRight size={18} aria-hidden="true"/>
-      </Link>}
-      {!activeRequests.length && <Link to="/comuna/solicitudes" className={create ? "community-home-notice" : "community-home-notice primary-task"}>
-        <ClipboardList size={20} aria-hidden="true"/><span><strong>Solicitudes</strong>{totalRequests > 0 && <small>{totalRequests} registradas</small>}</span><ChevronRight size={18} aria-hidden="true"/>
-      </Link>}
-      {invited && <Link to="/comuna/alta" className="community-home-notice"><Plus size={20} aria-hidden="true"/><span><strong>Completar registro</strong><small>Otra comunidad</small></span><ChevronRight size={18} aria-hidden="true"/></Link>}
-    </nav>}
-    {!editing && activeRequests.length > 0 && <section className="community-home-requests" aria-labelledby="community-home-requests-title">
-      <div className="community-home-requests-heading">
-        <h2 id="community-home-requests-title">Solicitudes en curso</h2>
-        <Link to="/comuna/solicitudes">Ver todas ({totalRequests})</Link>
+  return (
+    <div className="community-home-shell">
+      <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined }}>
+        <Header title="Inicio"/>
+      </WorkspaceRefreshContext.Provider>
+      <div className="community-home-grid">
+        <div className="community-home-main">
+          <section className="community-home-requests" aria-labelledby="community-home-requests-title">
+            <div className="community-home-requests-heading">
+              <h2 id="community-home-requests-title">Solicitudes en curso</h2>
+              {totalRequests > 0 && <Link to="/comuna/solicitudes">Ver todas ({totalRequests})</Link>}
+            </div>
+            {activeRequests.length > 0 ? (
+              <RequestList data={p.data} rows={activeRequests}/>
+            ) : (
+              <Empty
+                title={totalRequests > 0 ? 'Sin solicitudes activas en este momento' : 'Aún no tienes solicitudes'}
+              >
+                {totalRequests > 0
+                  ? 'Todas tus solicitudes anteriores ya fueron atendidas. Puedes consultarlas en Solicitudes.'
+                  : 'Registra los productos que necesita tu comunidad para coordinar ayuda.'}
+              </Empty>
+            )}
+          </section>
+          <CommunitySelector {...p}/>
+        </div>
+        <aside className="community-home-side" aria-label="Acciones rápidas">
+          <nav className="community-home-notices" aria-label="Tareas de la comunidad">
+            {create && (
+              <Link to="/comuna/solicitudes/nueva" className="community-home-notice primary-task">
+                <Plus size={20} aria-hidden="true"/>
+                <span>
+                  <strong>Solicitar ayuda</strong>
+                  <small>Registrar productos necesarios</small>
+                </span>
+                <ChevronRight size={18} aria-hidden="true"/>
+              </Link>
+            )}
+            {pendingReceipts > 0 && (
+              <Link to={receiptTarget} className="community-home-notice receipt">
+                <PackageCheck size={20} aria-hidden="true"/>
+                <span>
+                  <strong>{receiptAction}</strong>
+                  <small>{pendingReceipts} por confirmar</small>
+                </span>
+                <ChevronRight size={18} aria-hidden="true"/>
+              </Link>
+            )}
+            <Link
+              to="/comuna/solicitudes"
+              className={create || activeRequests.length > 0 ? 'community-home-notice' : 'community-home-notice primary-task'}
+            >
+              <ClipboardList size={20} aria-hidden="true"/>
+              <span>
+                <strong>Solicitudes</strong>
+                <small>
+                  {totalRequests > 0
+                    ? `${totalRequests} ${totalRequests === 1 ? 'registrada' : 'registradas'}`
+                    : 'Consultar historial'}
+                </small>
+              </span>
+              <ChevronRight size={18} aria-hidden="true"/>
+            </Link>
+            {invited && (
+              <Link to="/comuna/alta" className="community-home-notice">
+                <Plus size={20} aria-hidden="true"/>
+                <span>
+                  <strong>Completar registro</strong>
+                  <small>Otra comunidad</small>
+                </span>
+                <ChevronRight size={18} aria-hidden="true"/>
+              </Link>
+            )}
+          </nav>
+        </aside>
       </div>
-      <RequestList data={p.data} rows={activeRequests}/>
-    </section>}
-    <CommunitySelector {...p}/>
-    {workspace?.emergencyFilter && <details className="details community-context-filter">
-      <summary>Emergencia: {emergencyContextLabel(p.data)}</summary>
-      {workspace.emergencyFilter}
-    </details>}
-    {editing ? <section ref={editorRegion} className="community-edit" aria-label="Editar comunidad"><CommunityForm initial={editing} draftKey={`${p.data.user.id}:community-profile:${editing.id}:${editing.version}`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} submit={async body => { if (editing.id !== p.data.user.entityId) throw new Error('La comunidad de trabajo cambió. Vuelve a abrir la edición; tu borrador se conserva.'); const result = await p.command('UPDATE_COMMUNITY', body, { feedback: 'local' }); setEditing(null); setMessage(result.message); return result; }}/></section>
-      : <details className="details community-profile-details" ref={profileDetails}>
-        <summary>Datos de la comunidad</summary>
-        {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
-        <dl className="community-data"><div><dt>Localidad o sector</dt><dd>{commune.locality || commune.zone || 'Sin registrar'}</dd></div><div><dt>Población estimada</dt><dd>{commune.population ?? 'Sin estimar'}</dd></div></dl>
-        <DeclaredPoint place={commune} map={p.data.map}/>
-        {canEdit && <button ref={editButton} className="btn text community-edit-link" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
-      </details>}
+    </div>
+  );
+}
+
+export function CommunityProfileCard(p: PageProps) {
+  const commune = p.data.communes.find(c => c.id === p.data.user.entityId);
+  const [editing, setEditing] = useState<Commune | null>(null), [message, setMessage] = useState('');
+  const editButton = useRef<HTMLButtonElement>(null);
+  const cancelEdit = () => { setEditing(null); requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true })); };
+  if (!commune) return <Empty title="Comunidad no disponible"/>;
+  const area = commune.administrativeArea;
+  const canEdit = Boolean(p.data.communityAccessVersion && representative(p));
+  if (editing && canEdit) {
+    return <CommunityForm initial={editing} draftKey={`${p.data.user.id}:community-profile:${editing.id}:${editing.version}`} map={p.data.map} territoryRequired={Boolean(p.data.administrativeAccessVersion)} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} submit={async body => {
+      if (editing.id !== p.data.user.entityId) throw new Error('La comunidad de trabajo cambió. Vuelve a abrir la edición; tu borrador se conserva.');
+      const result = await p.command('UPDATE_COMMUNITY', body, { feedback: 'local' });
+      setEditing(null);
+      setMessage(result.message);
+      return result;
+    }}/>;
+  }
+  return <section className="organization-profile">
+    {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
+    <Meta items={[
+      ['Nombre de la comunidad', commune.name],
+      ['Localidad o sector', commune.locality || commune.zone || 'Sin registrar'],
+      ['Población estimada', commune.population ?? 'Sin estimar'],
+    ]}/>
+    <DeclaredPoint place={commune} map={p.data.map}/>
     <CommunityResult message={message}/>
-  </div>;
+    {canEdit && <button ref={editButton} type="button" className="btn secondary" disabled={p.busy} onClick={() => { setMessage(''); setEditing(structuredClone(commune)); }}>Editar datos</button>}
+  </section>;
 }
 
 export function CommunitySelector(p: PageProps) {
@@ -168,7 +261,12 @@ export function CentersPage(p: PageProps) {
   const [focusVersion, setFocusVersion] = useState(0);
   const [result, setResult] = useState<{ id: string; message: string; created?: boolean }>();
   const [failure, setFailure] = useState<{ id: string; error: unknown }>();
-  const [mapViewed, setMapViewed] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth > 1050) {
+      setMapOpen(true);
+    }
+  }, []);
   const selected = centers.find(c => c.id === selectedId) ?? centers.find(c => c.active) ?? centers[0];
   const rows = [...centers];
   if (result?.created) rows.sort((a, b) => Number(b.id === result.id) - Number(a.id === result.id));
@@ -184,10 +282,49 @@ export function CentersPage(p: PageProps) {
       {can(p, 'centers') && <div className="point-row-actions"><button className="btn text" disabled={p.busy} aria-label={`Editar ${center.name}`} onClick={() => { setSelectedId(center.id); setResult(undefined); setEditor(structuredClone(center)); }}>Editar</button><button className="btn text" disabled={p.busy} aria-label={`${center.active ? 'Desactivar' : 'Habilitar'} ${center.name}`} onClick={() => void toggle(center)}>{center.active ? 'Desactivar' : 'Habilitar'}</button></div>}
       <ErrorBox error={failure?.id === center.id ? failure.error : null}/><CommunityResult message={result?.id === center.id ? result.message : undefined}/>
     </article>)}</section>
-    {(selected || commune) && <details className="details community-points-map" onToggle={event => { if (event.currentTarget.open) setMapViewed(true); }}>
-      <summary>Ver mapa de ubicación</summary>
-      {mapViewed && <><div className="point-map-heading"><h2>{selected?.name ?? commune?.name}</h2><p>{selected?.geography.reference ?? commune?.geography?.reference}</p></div><Suspense fallback={<p role="status">Cargando mapa…</p>}><PointMap caption={<><strong>{selected?.name ?? commune?.name}</strong><span>{selected ? `${p.data.centerFunctions?.includes(selected.function) ? selected.function : 'Función sin clasificar'} · ${selected.active ? 'Habilitado' : 'Desactivado'}` : 'Ubicación de la comunidad'}</span></>} point={selected?.position ?? null} focusKey={`${selected?.id ?? commune?.id}:${focusVersion}`} selectedSiteId={selected?.id} onSiteSelect={select} sites={centers} context={commune ? { name: commune.name, position: commune.position } : undefined} administrativeArea={selected?.administrativeArea ?? commune?.administrativeArea} map={p.data.map}/></Suspense><details className="coordinate-details"><summary>Coordenadas</summary><small>{(selected?.position ?? commune?.position)?.join(', ')}</small></details></>}
-    </details>}</div>
+    {(selected || commune) && (
+      <details
+        className="details community-points-map"
+        open={mapOpen}
+        onToggle={event => setMapOpen(event.currentTarget.open)}
+      >
+        <summary>Mapa de ubicación</summary>
+        {mapOpen && (
+          <>
+            <div className="point-map-heading">
+              <h2>{selected?.name ?? commune?.name}</h2>
+              <p>{selected?.geography.reference ?? commune?.geography?.reference}</p>
+            </div>
+            <Suspense fallback={<p role="status">Cargando mapa…</p>}>
+              <PointMap
+                caption={
+                  <>
+                    <strong>{selected?.name ?? commune?.name}</strong>
+                    <span>
+                      {selected
+                        ? `${p.data.centerFunctions?.includes(selected.function) ? selected.function : 'Función sin clasificar'} · ${selected.active ? 'Habilitado' : 'Desactivado'}`
+                        : 'Ubicación de la comunidad'}
+                    </span>
+                  </>
+                }
+                point={selected?.position ?? null}
+                focusKey={`${selected?.id ?? commune?.id}:${focusVersion}`}
+                selectedSiteId={selected?.id}
+                onSiteSelect={select}
+                sites={centers}
+                context={commune ? { name: commune.name, position: commune.position } : undefined}
+                administrativeArea={selected?.administrativeArea ?? commune?.administrativeArea}
+                map={p.data.map}
+              />
+            </Suspense>
+            <details className="coordinate-details">
+              <summary>Coordenadas</summary>
+              <small>{(selected?.position ?? commune?.position)?.join(', ')}</small>
+            </details>
+          </>
+        )}
+      </details>
+    )}</div>
     {editor && <CommunityDialog busy={p.busy} title={editor === 'new' ? 'Registrar punto' : 'Editar punto'} close={() => setEditor(null)}><CenterForm {...p} center={editor === 'new' ? undefined : editor} cancel={() => setEditor(null)} done={saved => { select(saved.id!); setResult({ id: saved.id!, message: 'Punto de ayuda guardado.', created: editor === 'new' }); setEditor(null); }}/></CommunityDialog>}
   </>;
 }
@@ -198,12 +335,26 @@ function CenterForm(p: PageProps & { center?: CommunityCenter; done: (result: Co
   const [place, setPlace] = useState({ ...placeValues(p.center), locationConfirmed: Boolean(p.center) });
   const [error, setError] = useState<unknown>();
   return <form className="community-form" onSubmit={async e => {
-    e.preventDefault(); if (p.busy) return; setError(null);
-    try { const saved = await p.command('SAVE_CENTER', { ...(p.center ? { id: p.center.id, version: p.center.version } : {}), name, function: purpose, ...placePayload(place) }, { feedback: 'local' }); p.done(saved); }
+    e.preventDefault(); if (p.busy) return;
+    if (!place.latitude.trim() || !place.longitude.trim()) {
+      setError(new Error('Toca el mapa o pulsa «Usar mi ubicación» para indicar dónde queda este punto.'));
+      return;
+    }
+    setError(null);
+    try { const saved = await p.command('SAVE_CENTER', { ...(p.center ? { id: p.center.id, version: p.center.version } : {}), name, function: purpose, ...placePayload({ ...place, locationConfirmed: true }) }, { feedback: 'local' }); p.done(saved); }
     catch (error) { setError(error); }
   }}><ErrorBox error={error}/>
     <label>Nombre del punto<input required pattern=".*\S.*" maxLength={180} value={name} onChange={e => setName(e.target.value)}/><FieldError error={error} field="name"/></label>
-    <label>Función<select required value={purpose} onChange={e => setPurpose(e.target.value)}><option value="">Selecciona una función</option>{functions.map(value => <option key={value} value={value}>{value}</option>)}</select><FieldError error={error} field="function"/></label>
+    <label>Función
+      <select required value={purpose} onChange={e => setPurpose(e.target.value)}>
+        <option value="">Selecciona una función</option>
+        {functions.map(value => <option key={value} value={value}>{value}</option>)}
+      </select>
+      <small className="field-hint">
+        <strong>Recepción:</strong> lugar donde llega la ayuda y se resguarda. <strong>Distribución:</strong> punto de entrega directa a las familias.
+      </small>
+      <FieldError error={error} field="function"/>
+    </label>
     <PlaceFields alwaysVisible value={place} onChange={setPlace} map={p.data.map} error={error} administrativeArea={p.center?.administrativeArea ?? commune?.administrativeArea} context={commune ? { position: commune.position, name: commune.name } : undefined}/>
     <div className="form-actions"><button type="button" className="btn secondary" disabled={p.busy} onClick={p.cancel}>Cancelar</button><button className="btn primary" disabled={p.busy}>{p.busy ? 'Guardando…' : 'Guardar punto'}</button></div>
   </form>;
@@ -212,21 +363,33 @@ export function TeamPage(p: PageProps) {
   const [dialog, setDialog] = useState<'invite' | 'pending' | null>(null);
   const [editor, setEditor] = useState<Membership | null>(null), [remove, setRemove] = useState<Membership | null>(null), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [error, setError] = useState<unknown>();
   const [result, setResult] = useState<{ id: string; message: string; removed?: Membership; index?: number }>();
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const team = p.data.team?.filter(m => m.active) ?? [];
   const pending = p.data.invitations?.filter(i => !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()) ?? [];
   const rows = [...team];
   if (result?.removed && !team.some(m => m.id === result.id)) rows.splice(Math.min(result.index ?? rows.length, rows.length), 0, result.removed);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
   if (!can(p, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo">Tu acceso permite consultar la comunidad y realizar las tareas que te delegaron.</Empty></>;
   const localCommand: PageProps['command'] = (type, payload, options) => p.command(type, payload, { ...options, feedback: 'local' });
   return <><Header title="Equipo" action={<button className="btn primary" disabled={p.busy} onClick={() => setDialog('invite')}><Plus size={17}/>Invitar integrante</button>}/>
     {pending.length > 0 && <button className="btn secondary pending-invitations" onClick={() => setDialog('pending')}>Invitaciones pendientes · {pending.length}</button>}
-    <section className="community-team-list" aria-label="Integrantes">{rows.map(member => <article className="community-member" key={member.id}>
-      <div className="community-member-summary"><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span>{!member.active ? 'Acceso retirado' : member.role === 'REPRESENTATIVE' ? 'Representante' : member.permissions.length ? member.permissions.map(k => ({ requests: 'Solicitudes', centers: 'Puntos de ayuda', members: 'Equipo' })[k]).join(' · ') : 'Solo consulta'}</span></div>
-      {result?.removed?.id !== member.id && member.role !== 'REPRESENTATIVE' && member.userId !== p.data.user.id && <div className="record-actions"><button className="btn secondary" disabled={p.busy} onClick={() => { setResult(undefined); setEditor(structuredClone(member)); setPermissions(member.permissions); setError(null); }}>Permisos</button><button className="btn danger" disabled={p.busy} onClick={() => { setResult(undefined); setRemove(structuredClone(member)); setError(null); }}>Retirar acceso</button></div>}</div>
+    <section className="community-team-list" aria-label="Integrantes">{visibleRows.map(member => {
+      const roleInfo = !member.active
+        ? { title: 'Acceso retirado', summary: '' }
+        : member.role === 'REPRESENTATIVE'
+          ? { title: 'Representante', summary: 'Acceso completo a solicitudes, recepciones, puntos y equipo.' }
+          : describeMemberRole(member.permissions, communityRolePresets, communityPermissionLabels);
+      return <article className="community-member" key={member.id}>
+      <div className="community-member-summary"><div><strong>{member.person?.name}</strong><small>{member.person?.username ?? member.person?.email}</small><AccountStatus person={member.person}/><span className="member-role-line"><b>{roleInfo.title}</b>{roleInfo.summary && <> · {roleInfo.summary}</>}</span></div>
+      {result?.removed?.id !== member.id && member.role !== 'REPRESENTATIVE' && member.userId !== p.data.user.id && <div className="record-actions"><button className="btn secondary" disabled={p.busy} onClick={() => { setResult(undefined); setEditor(structuredClone(member)); setPermissions(member.permissions); setError(null); }}>Rol y permisos</button><button className="btn danger" disabled={p.busy} onClick={() => { setResult(undefined); setRemove(structuredClone(member)); setError(null); }}>Retirar acceso</button></div>}</div>
       <CommunityResult message={result?.id === member.id ? result.message : undefined}/>
-    </article>)}</section>
+    </article>;
+    })}</section>
+    <ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="integrantes"/>
     {dialog && <CommunityDialog title={dialog === 'invite' ? 'Invitar integrante' : 'Invitaciones pendientes'} busy={p.busy} close={() => setDialog(null)}>{dialog === 'invite' ? <InviteForm {...p} command={localCommand} kind="MEMBER"/> : <InvitationsList {...p} command={localCommand}/>}</CommunityDialog>}
-    {editor && <ConfirmDialog title={`Permisos de ${editor.person?.name}`} resultFocus="local" busy={p.busy} label="Guardar permisos" onClose={() => setEditor(null)} onConfirm={async () => { setError(null); try { const saved = await localCommand('UPDATE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/></ConfirmDialog>}
+    {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} busy={p.busy} label="Guardar cambios" onClose={() => setEditor(null)} onConfirm={async () => { setError(null); try { const saved = await localCommand('UPDATE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/></ConfirmDialog>}
     {remove && <ConfirmDialog title="Retirar acceso" resultFocus="local" busy={p.busy} danger label="Retirar acceso" onClose={() => setRemove(null)} onConfirm={async () => { setError(null); try { const index = team.findIndex(m => m.id === remove.id); const saved = await localCommand('UPDATE_MEMBER', { id: remove.id, version: remove.version, active: false, permissions: [] }); setResult({ id: remove.id, message: saved.message, removed: { ...remove, active: false }, index }); setRemove(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p><strong>{remove.person?.name}</strong> dejará de operar en esta comunidad. Sus registros anteriores se conservarán.</p></ConfirmDialog>}
   </>;
 }

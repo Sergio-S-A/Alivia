@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Activity, ArrowLeft, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, HelpCircle, PackageOpen, Search, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, HelpCircle, Home, PackageOpen, Search, ShieldCheck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
@@ -69,10 +69,9 @@ function formatDateTime(value: string) {
 export default function PublicTransactions({ search }: { search: string }) {
   const params = new URLSearchParams(search);
   const category = params.get('category') || 'all';
-  const emergencyId = params.get('emergencyId') || '';
   const q = params.get('q') || '';
   const page = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
-  const pageSize = Math.min(100, Math.max(20, Number.parseInt(params.get('pageSize') || '20', 10) || 20));
+  const pageSize = Math.min(100, Math.max(10, Number.parseInt(params.get('pageSize') || '10', 10) || 10));
 
   const [queryInput, setQueryInput] = useState(q);
   const [summary, setSummary] = useState<PublicSummary | null>(null);
@@ -97,7 +96,6 @@ export default function PublicTransactions({ search }: { search: string }) {
     setError('');
     const qs = new URLSearchParams();
     if (category && category !== 'all') qs.set('category', category);
-    if (emergencyId) qs.set('emergencyId', emergencyId);
     if (q) qs.set('q', q);
     qs.set('page', String(page));
     qs.set('pageSize', String(pageSize));
@@ -112,20 +110,18 @@ export default function PublicTransactions({ search }: { search: string }) {
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, emergencyId, q, page, pageSize]);
+  }, [category, q, page, pageSize]);
 
-  function updateQuery(next: { category?: string; emergencyId?: string; q?: string; page?: number; pageSize?: number }) {
+  function updateQuery(next: { category?: string; q?: string; page?: number; pageSize?: number }) {
     const qs = new URLSearchParams();
     const nextCat = next.category ?? category;
-    const nextEm = next.emergencyId ?? emergencyId;
     const nextQ = next.q ?? q;
     const nextPage = next.page ?? 1;
     const nextSize = next.pageSize ?? pageSize;
     if (nextCat && nextCat !== 'all') qs.set('category', nextCat);
-    if (nextEm) qs.set('emergencyId', nextEm);
     if (nextQ.trim()) qs.set('q', nextQ.trim());
     if (nextPage > 1) qs.set('page', String(nextPage));
-    if (nextSize !== 20) qs.set('pageSize', String(nextSize));
+    if (nextSize !== 10) qs.set('pageSize', String(nextSize));
     navigate(`/transacciones${qs.toString() ? `?${qs}` : ''}`);
   }
 
@@ -136,7 +132,6 @@ export default function PublicTransactions({ search }: { search: string }) {
 
   const csvQs = new URLSearchParams({ format: 'csv' });
   if (category && category !== 'all') csvQs.set('category', category);
-  if (emergencyId) csvQs.set('emergencyId', emergencyId);
   if (q) csvQs.set('q', q);
 
   const coveragePct = summary && summary.totals.unitsRequested > 0
@@ -149,7 +144,7 @@ export default function PublicTransactions({ search }: { search: string }) {
         <Link className="pub-topbar-brand" to="/" aria-label="Volver al inicio de Alivía"><Wordmark/></Link>
         <span className="pub-mobile-badge"><ShieldCheck size={13} aria-hidden="true"/>Registro abierto</span>
         <nav className="pub-nav" aria-label="Navegación pública">
-          <Link className="pub-nav-link" to="/"><ArrowLeft size={15} aria-hidden="true"/>Inicio</Link>
+          <Link className="pub-nav-link" to="/"><Home size={14} aria-hidden="true"/>Inicio</Link>
           <Link className="pub-nav-link" to="/rastrear"><Search size={14} aria-hidden="true"/>Rastrear</Link>
           <Link className="pub-nav-link is-active" to="/transacciones" aria-current="page"><ClipboardList size={14} aria-hidden="true"/>Transacciones</Link>
         </nav>
@@ -217,14 +212,6 @@ export default function PublicTransactions({ search }: { search: string }) {
               placeholder="Buscar código ALV-…, comunidad, ONG o insumo…"
               aria-label="Buscar en transacciones"
             />
-            {data && data.facets.emergencies.length > 0 && <select
-              aria-label="Filtrar por emergencia"
-              value={emergencyId}
-              onChange={event => updateQuery({ emergencyId: event.target.value, page: 1 })}
-            >
-              <option value="">Todas las emergencias</option>
-              {data.facets.emergencies.map(em => <option key={em.id} value={em.id}>{em.name}</option>)}
-            </select>}
             <button type="submit" className="pub-mini-btn is-primary"><Search size={14} aria-hidden="true"/>Filtrar</button>
             <a className="pub-mini-btn" href={`/api/public/transactions?${csvQs}`} download="alivia-transacciones.csv">
               <Download size={14} aria-hidden="true"/>CSV
@@ -254,7 +241,7 @@ export default function PublicTransactions({ search }: { search: string }) {
               </div>
               <p className="tx-row-summary">{tx.summary}</p>
               <div className="tx-row-foot">
-                <span>{tx.emergencyName ? tx.emergencyName : 'Operación verificada'}{tx.units > 0 ? ` · ${tx.units.toLocaleString('es-PE')} u.` : ''}</span>
+                <span>Operación verificada{tx.units > 0 ? ` · ${tx.units.toLocaleString('es-PE')} u.` : ''}</span>
                 {tx.trackCode && <Link className="tx-track-link" to={`/rastrear/${encodeURIComponent(tx.trackCode)}`}>
                   Rastrear {tx.trackCode}<ArrowRight size={13} aria-hidden="true"/>
                 </Link>}
@@ -265,7 +252,7 @@ export default function PublicTransactions({ search }: { search: string }) {
           <PublicPagination
             pagination={data.pagination}
             itemLabel="movimientos"
-            pageSizes={[20, 50, 100]}
+            pageSizes={[10, 25, 50]}
             onPage={nextPage => updateQuery({ page: nextPage })}
             onPageSize={nextSize => updateQuery({ pageSize: nextSize, page: 1 })}
           />
