@@ -20,7 +20,7 @@ const npm = process.env.npm_execpath;
 if (!npm) throw new Error('Inicia la demostración con npm run demo.');
 const build = spawnSync(process.execPath, [npm, 'run', 'build'], {
   cwd: fileURLToPath(new URL('../', import.meta.url)),
-  env: { ...process.env, VITE_SHOW_PRACTICE_LABEL: 'true', VITE_DEMO_USERNAMES: '{}' },
+  env: { ...process.env, VITE_SHOW_PRACTICE_LABEL: 'true' },
   stdio: 'inherit',
 });
 if (build.error) throw build.error;

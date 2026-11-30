@@ -6,16 +6,16 @@ import { execFileSync } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { emergencyFixture, fixturePassword } from './helpers/emergency-fixture.mjs';
+import { operationalFixture, fixturePassword } from './helpers/operational-fixture.mjs';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-import { validateCommand } from '../server/validation.mjs';
-import { view } from '../server/model.mjs';
-import { assessPriority, compareAttention } from '../server/assessments.mjs';
-import { communityReport } from '../server/report-documents.mjs';
-import { inspectDatabase } from '../server/recovery.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
+import { validateCommand } from '../apps/api/src/validation.mjs';
+import { view } from '../apps/api/src/model.mjs';
+import { assessPriority, compareAttention } from '../apps/api/src/assessments.mjs';
+import { communityReport } from '../apps/api/src/report-documents.mjs';
+import { inspectDatabase } from '../apps/api/src/recovery.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
 
-const { prepareRequestReview, requestReviewChanged, relatedPendingRequests } = await import(clientModuleUrl(new URL('../src/request-draft.ts', import.meta.url)));
+const { prepareRequestReview, requestReviewChanged, relatedPendingRequests } = await import(clientModuleUrl(new URL('../apps/web/src/request-draft.ts', import.meta.url)));
 const body = overrides => ({ emergencyId: null, population: null, situation: 'Necesidad de abrigo para el caso de regresión.', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'frazada', quantity: 2 }], ...overrides });
 function workspace(f, path = '/comuna/solicitudes/nueva') {
   const d = f.store.read(), user = d.users.find(u => u.id === f.representative);
@@ -36,7 +36,7 @@ test('el contrato admite personas por confirmar y detalle opcional, sin aceptar 
 });
 
 test('una solicitud sin censo confirmado completa aporte, retiro, llegada y recepción y se exporta sin un cero ficticio', async () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const request = f.run(f.representative, 'CREATE_REQUEST', body()).id;
     let saved = f.store.read().requests.find(r => r.id === request);
@@ -57,7 +57,7 @@ test('una solicitud sin censo confirmado completa aporte, retiro, llegada y rece
 });
 
 test('corregir una solicitud conserva su descripción histórica y permite confirmar o retirar una estimación', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const id = f.run(f.representative, 'CREATE_REQUEST', body({ population: 12, justification: 'Detalle histórico' })).id;
     const amend = values => f.run(f.representative, 'AMEND_REQUEST', { id, version: f.store.read().requests.find(r => r.id === id).version, population: null, situation: 'Conteo pendiente', lines: body().lines, reason: 'Conteo aún no confirmado', ...values });
@@ -73,7 +73,7 @@ test('corregir una solicitud conserva su descripción histórica y permite confi
 });
 
 test('solo el producto coincidente con saldo pendiente activa la alerta de duplicidad', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const lines = [{ productId: 'frazada', quantity: 2 }, { productId: 'higiene', quantity: 4 }];
     const previous = f.run(f.representative, 'CREATE_REQUEST', body({ lines })).id;
@@ -100,8 +100,8 @@ test('la población desconocida sigue siendo null y no cambia la prioridad ni el
   assert.ok(compareAttention({ ...rows[0], id: 'a' }, { ...rows[0], id: 'b' }) < 0);
 });
 
-test('la revisión congela destino y datos; un cambio de versión, evento o comunidad exige revisar de nuevo', () => {
-  const f = emergencyFixture();
+test('la revisión congela destino y datos; un cambio de versión o comunidad exige revisar de nuevo', () => {
+  const f = operationalFixture();
   try {
     const data = workspace(f), values = draft();
     const { review, fields } = prepareRequestReview(data, values);
@@ -120,20 +120,21 @@ test('la revisión congela destino y datos; un cambio de versión, evento o comu
     const event = f.create(), current = workspace(f, `/comuna/solicitudes/nueva?emergency=${event}`);
     const linked = prepareRequestReview(current, draft({ emergencyId: event })).review;
     current.emergencies.find(e => e.id === event).state = 'FINALIZADA';
-    assert.equal(requestReviewChanged(current, linked), true);
+    assert.equal(linked.payload.emergencyId, null);
+    assert.equal(requestReviewChanged(current, linked), false);
   } finally { f.store.close(); }
 });
 
-test('el formulario recibe solo advertencias propias y puede comparar el evento del borrador sin transferir historiales completos', () => {
-  const f = emergencyFixture();
+test('el formulario recibe solo advertencias propias de duplicidad sin transferir historiales completos', () => {
+  const f = operationalFixture();
   try {
     const first = f.create(), second = f.create({ name: 'Otro evento de regresión' });
-    const request = f.request(first, 2); f.request(second, 3);
+    const request = f.request(first, 2), other = f.request(second, 3);
     const before = f.store.read(), data = workspace(f, `/comuna/solicitudes/nueva?emergency=${second}`);
     assert.deepEqual(data.requests, []);
     assert.equal(data.workspace.requestWarnings.length, 2);
     assert.deepEqual(Object.keys(data.workspace.requestWarnings[0]).sort(), ['balance', 'code', 'communeId', 'createdAt', 'emergencyId', 'id']);
-    assert.deepEqual(relatedPendingRequests(data, draft({ emergencyId: first })).map(r => r.id), [request]);
+    assert.deepEqual(relatedPendingRequests(data, draft({ emergencyId: first })).map(r => r.id).sort(), [request, other].sort());
     assert.equal(relatedPendingRequests(data, draft({ emergencyId: first, lines: [{ productId: 'agua', quantity: 1 }] })).length, 0);
     assert.equal(workspace(f, '/comuna/dashboard').workspace.requestWarnings, undefined);
     assert.deepEqual(f.store.read(), before);
@@ -141,12 +142,12 @@ test('el formulario recibe solo advertencias propias y puede comparar el evento 
 });
 
 test('HTTP: personas por confirmar, destino versionado y doble envío conservan una única solicitud', async t => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   const listener = createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
   const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
   const origin = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', PUBLIC_ORIGIN: origin, RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', PUBLIC_ORIGIN: origin, RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { server.kill('SIGTERM'); f.store.close(); });
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Servidor de regresión no disponible')), 10000);

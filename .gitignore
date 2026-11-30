@@ -40,3 +40,7 @@ playwright-report/
 .DS_Store
 .vscode/
 .idea/
+
+# Generated national district geometry. Piura is available in every checkout.
+/apps/api/src/data/peru/districts-*.json.gz
+!/apps/api/src/data/peru/districts-20.json.gz

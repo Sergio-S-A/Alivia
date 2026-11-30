@@ -1,6 +1,6 @@
 import { resolve, join, dirname } from 'node:path';
 import { connect } from 'node:net';
-import { inspectReset, prepareReset, applyReset } from '../server/reset-operation.mjs';
+import { inspectReset, prepareReset, applyReset } from '../apps/api/src/reset-operation.mjs';
 
 const [directory, username, operator, ...options] = process.argv.slice(2);
 if (!directory || !username || !operator || options.some(value => value !== '--apply')) throw new Error('Uso: npm run sistema:reiniciar -- DIRECTORIO_ACTIVO USUARIO_SUPERADMIN OPERADOR [--apply]');

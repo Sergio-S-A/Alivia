@@ -1,28 +1,27 @@
-FROM node:22-bookworm-slim AS dependencies
+FROM node:22-bookworm-slim AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+COPY apps/web/package.json ./apps/web/package.json
+COPY apps/api/package.json ./apps/api/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
 
-FROM node:22-bookworm-slim AS build
-WORKDIR /app
-COPY package.json package-lock.json ./
+FROM manifests AS dependencies
+RUN npm ci --omit=dev --workspace @alivia/api --workspace @alivia/contracts
+
+FROM manifests AS build
 RUN npm ci
-COPY index.html tsconfig.json vite.config.js ./
-COPY src ./src
-COPY shared ./shared
-COPY public ./public
+COPY apps/web ./apps/web
+COPY packages/contracts ./packages/contracts
 RUN npm run build
 
-FROM node:22-bookworm-slim AS runtime
+FROM manifests AS runtime
 ENV NODE_ENV=production RETO21_MODE=operation HOST=0.0.0.0 PORT=8080 RETO21_DATA_DIR=/var/lib/alivia/operation RETO21_BOOTSTRAP_USERNAME=superadmin
-WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY package.json ./package.json
-COPY --from=build /app/dist ./dist
-COPY server ./server
-COPY shared ./shared
+COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY apps/api/src ./apps/api/src
+COPY apps/web/public ./apps/web/public
+COPY packages/contracts/src ./packages/contracts/src
 COPY scripts ./scripts
-COPY public ./public
 RUN mkdir -p /var/lib/alivia /app/.local && chown -R node:node /var/lib/alivia /app/.local
 USER node
 EXPOSE 8080

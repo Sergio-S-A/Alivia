@@ -1,5 +1,5 @@
-import { preparePublicDemo } from '../server/public-demo.mjs';
-import { prepareCleanProduction } from '../server/production-bootstrap.mjs';
+import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
+import { prepareCleanProduction } from '../apps/api/src/production-bootstrap.mjs';
 
 if (process.env.RETO21_LOCAL_TEAM_DEMO === 'true') {
   if (process.env.RETO21_PUBLIC_DEMO !== 'true' || process.env.RETO21_MODE !== 'operation' || !process.env.RETO21_DATA_DIR)
@@ -14,4 +14,4 @@ if (process.env.RETO21_LOCAL_TEAM_DEMO === 'true') {
   console.log(`Base operativa ${result.created ? 'inicializada limpia' : 'recuperada'}: ${result.users} cuenta(s) registrada(s).`);
 }
 
-await import('../server/index.mjs');
+await import('../apps/api/src/index.mjs');

@@ -6,10 +6,10 @@ import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { preparePublicDemo } from '../server/public-demo.mjs';
-import { products } from '../server/config.mjs';
-import { csvCell, publicTrackingCode } from '../server/public-ledger.mjs';
-import { publicTrackingCode as sharedTrackingCode } from '../shared/public-code.mjs';
+import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
+import { products } from '../apps/api/src/config.mjs';
+import { csvCell, publicTrackingCode } from '../apps/api/src/public-ledger.mjs';
+import { publicTrackingCode as sharedTrackingCode } from '../packages/contracts/src/public-code.mjs';
 
 async function unusedPort() {
   const socket = createServer();
@@ -21,7 +21,7 @@ async function unusedPort() {
 
 async function startServer(dir, port) {
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], {
+  const child = spawn(process.execPath, ['apps/api/src/index.mjs'], {
     cwd: resolve('.'),
     env: {
       ...process.env,
@@ -62,8 +62,8 @@ test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Inj
   for (const expected of ['kit-alimentario', 'agua', 'carpa', 'frazada', 'higiene', 'linterna', 'repelente', 'plastico', 'botiquin']) {
     assert.ok(ids.has(expected), `Falta producto ${expected}`);
   }
-  const faviconSvgBytes = statSync(resolve('public/favicon.svg')).size;
-  const faviconPngBytes = statSync(resolve('public/favicon.png')).size;
+  const faviconSvgBytes = statSync(resolve('apps/web/public/favicon.svg')).size;
+  const faviconPngBytes = statSync(resolve('apps/web/public/favicon.png')).size;
   assert.ok(faviconSvgBytes > 100 && faviconSvgBytes < 8192, `favicon.svg pesa ${faviconSvgBytes} bytes (debe ser < 8 KB)`);
   assert.ok(faviconPngBytes > 100 && faviconPngBytes < 8192, `favicon.png pesa ${faviconPngBytes} bytes (debe ser < 8 KB)`);
 
@@ -245,7 +245,7 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
 });
 
 
-test('shared/public-code.mjs coincide bit a bit con Node crypto SHA-256 para navegador y servidor', () => {
+test('El código público compartido coincide bit a bit con Node crypto SHA-256 para navegador y servidor', () => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const expected = (kind, id) => {
     const digest = createHash('sha256').update(`alivia-public-${kind}-v1:${id}`).digest();
@@ -271,7 +271,7 @@ test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pesta�
   const { fileURLToPath } = await import('node:url');
   const vite = await createServer({
     configFile: false,
-    root: fileURLToPath(new URL('..', import.meta.url)),
+    root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
     resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] },
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: 'custom',

@@ -1,8 +1,9 @@
+import { supportPayload } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessRisk, assessPriority, communityScenarios, assessmentMethod } from '../server/assessments.mjs';
-import { createSeed } from '../server/seed.mjs';
-import { execute, view, validateState } from '../server/model.mjs';
+import { assessRisk, assessPriority, compareAttention, communityScenarios, assessmentMethod } from '../apps/api/src/assessments.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { execute, view, validateState } from '../apps/api/src/model.mjs';
 
 const baseline = createSeed();
 function fresh() {
@@ -37,18 +38,17 @@ test('prioridad considera necesidad, desplazamiento y accesibilidad y no copia e
   assert.equal(unreported.hasRequests, false); assert.match(unreported.reasons[0], /confirmar necesidades/);
 });
 
-test('matching atiende primero la prioridad alta y conserva saldos y propuestas de las ONG', () => {
+test('las necesidades se priorizan sin generar propuestas ni reservar stock', () => {
   const d = fresh(), medium = request(d, 'piura', 200, 100), high = request(d, 'catacaos', 320, 100);
-  const pending = d.proposals.filter(p => p.state === 'PENDIENTE');
-  assert.equal(pending.length, 1); assert.equal(pending[0].requestId, high);
-  assert.ok(d.proposals.some(p => p.requestId === medium && p.state === 'INVALIDADA'));
-  assert.equal(pending[0].lines[0].quantity, 100); validateState(d);
+  assert.deepEqual(view(d, user(d, 'ong-amanecer')).requests.sort(compareAttention).map(row => row.id), [high, medium]);
+  assert.deepEqual(d.proposals, []);
+  assert.ok(d.lots.every(lot => lot.reserved === 0));
+  validateState(d);
 });
 
 test('la recepción reduce prioridad de atención sin reducir el riesgo ni reescribir el registro inicial', () => {
   const d = fresh(), requestId = request(d, 'catacaos', 80, 30);
-  const proposal = d.proposals.find(p => p.requestId === requestId && p.state === 'PENDIENTE');
-  const assignment = execute(d, user(d, 'ong-amanecer'), 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
+  const assignment = execute(d, user(d, 'ong-amanecer'), 'COMMIT_SUPPORT', supportPayload(d, requestId, 'acopio-amanecer')).id;
   execute(d, user(d, 'ong-amanecer'), 'PREPARE_DELIVERY', { id: assignment, confirmed: true, version: 0 });
   const dispatch = execute(d, user(d, 'brigada-norte'), 'CLAIM_DELIVERY', { id: assignment, version: 1, capacityConfirmed: true }).id;
   execute(d, user(d, 'brigada-norte'), 'WITHDRAW', { id: dispatch, complete: true });
@@ -71,12 +71,11 @@ test('todos los roles comparten la prioridad comunitaria aunque la brigada solo 
   const d = fresh(), ngo = user(d, 'ong-amanecer'), brigade = user(d, 'brigada-norte');
   execute(d, ngo, 'ADD_STOCK', { productId: 'frazada', quantity: 5, warehouseId: 'acopio-amanecer', expiry: null, cap: null });
   const first = execute(d, user(d, 'la-arena'), 'CREATE_REQUEST', { population: 80, situation: 'Viviendas anegadas.', justification: 'Abrigo necesario.', lines: [{ productId: 'frazada', quantity: 5 }] }).id;
-  const proposal = d.proposals.find(p => p.requestId === first && p.ngoId === ngo.entityId && p.state === 'PENDIENTE');
-  const assignment = execute(d, ngo, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
+  const assignment = execute(d, ngo, 'COMMIT_SUPPORT', supportPayload(d, first, 'acopio-amanecer')).id;
   execute(d, ngo, 'PREPARE_DELIVERY', { id: assignment, confirmed: true, version: 0 });
   assert.equal(view(d, brigade).communes.find(c => c.id === 'la-arena').priority, 'Media');
   const second = execute(d, user(d, 'la-arena'), 'CREATE_REQUEST', { population: 80, situation: 'Sin suministro de agua potable.', justification: 'Atención inmediata.', lines: [{ productId: 'agua', quantity: 1000 }] }).id;
-  const accounts = [user(d, 'la-arena'), ngo, brigade, d.users.find(u => u.role === 'DC')];
+  const accounts = [user(d, 'la-arena'), ngo, brigade];
   const assessments = accounts.map(u => view(d, u).communes.find(c => c.id === 'la-arena').priorityAssessment);
   assert.ok(assessments.every(a => a.level === 'Alta'));
   for (const assessment of assessments) assert.deepEqual(assessment, assessments[0]);

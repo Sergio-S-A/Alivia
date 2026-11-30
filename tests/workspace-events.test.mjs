@@ -24,7 +24,7 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
   const port = probe.address().port, base = `http://127.0.0.1:${port}`;
   await new Promise(resolve => probe.close(resolve));
   const directory = mkdtempSync(join(tmpdir(), 'alivia-events-'));
-  const server = spawn(process.execPath, ['server/index.mjs'], {
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], {
     env: { ...process.env, RETO21_MODE: 'demo', NODE_ENV: 'test', HOST: '127.0.0.1',
       PORT: String(port), PUBLIC_ORIGIN: base, RETO21_DATA_DIR: directory },
     stdio: ['ignore', 'pipe', 'inherit'],

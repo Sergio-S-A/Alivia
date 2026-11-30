@@ -73,7 +73,7 @@ def rows(path, table):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("server/data/peru"))
+    parser.add_argument("--output", type=Path, default=Path("apps/api/src/data/peru"))
     args = parser.parse_args()
     sources = []
     for name in ["Departamento", "Provincia", "Distrito"]:

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { draftStorageKey, draftRetentionMs, hasPendingDraft, readStoredDraft, retireStoredDraft } from '../src/draft-storage.ts';
+import { draftStorageKey, draftRetentionMs, hasPendingDraft, readStoredDraft, retireStoredDraft } from '../apps/web/src/draft-storage.ts';
 
 function stored() {
   const entries = new Map();
@@ -56,7 +56,7 @@ test('el worker conserva un único documento público y deja fuera API, mapas y 
   const origin = 'https://alivia.test';
   const publicFallback = 'Documento público de continuidad';
   let connected = true;
-  const worker = readFileSync(new URL('../public/alivia-offline-worker.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../apps/web/public/alivia-offline-worker.js', import.meta.url), 'utf8');
   runInNewContext(worker, {
     self: { location: { origin }, addEventListener: (event, fn) => registered.set(event, fn),
       skipWaiting: async () => {}, clients: { claim: async () => {} } },

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { emergencyFixture, fixturePassword } from './helpers/emergency-fixture.mjs';
+import { operationalFixture, fixturePassword } from './helpers/operational-fixture.mjs';
 
 test('HTTP vial: permisos, destinos, consulta sin escrituras y archivo del recorrido al retirar', async t => {
-  const f = emergencyFixture(); let child, providerCalls = 0;
+  const f = operationalFixture(); let child, providerCalls = 0;
   const provider = createServer((req, res) => {
     providerCalls++;
     const coordinates = req.url.split('/').at(-1).split('?')[0].split(';').map(point => point.split(',').map(Number));
@@ -21,7 +21,7 @@ test('HTTP vial: permisos, destinos, consulta sin escrituras y archivo del recor
   f.person('brigada_lectura', 'BRI', 'Consulta de ensayo', invitation.invitationToken);
   const allocator = createServer(); await new Promise(resolve => allocator.listen(0, '127.0.0.1', resolve)); const port = allocator.address().port; await new Promise(resolve => allocator.close(resolve));
   const base = `http://127.0.0.1:${port}`;
-  child = spawn(process.execPath, ['server/index.mjs'], { env: { ...process.env, NODE_ENV: 'production', RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory, RETO21_ACCOUNTS_FILE: '', RETO21_ROUTING_URL: `http://127.0.0.1:${provider.address().port}/route/v1/driving`, RETO21_BACKUP_DIR: '', HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, ['apps/api/src/index.mjs'], { env: { ...process.env, NODE_ENV: 'production', RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory, RETO21_ACCOUNTS_FILE: '', RETO21_ROUTING_URL: `http://127.0.0.1:${provider.address().port}/route/v1/driving`, RETO21_BACKUP_DIR: '', HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((resolve, reject) => { let errors = ''; const timer = setTimeout(() => reject(Error('Servidor de prueba no disponible')), 15000); child.stderr.on('data', value => { errors += value; }); child.once('exit', () => { clearTimeout(timer); reject(Error(errors)); }); child.stdout.on('data', value => { if (String(value).includes('Prototipo local:')) { clearTimeout(timer); resolve(); } }); });
   async function call(path, input, cookie) {
     const response = await fetch(base + '/api' + path, { method: input === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', Origin: base, ...(cookie ? { Cookie: cookie } : {}), 'X-Request-ID': randomUUID() }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) });

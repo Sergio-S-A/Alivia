@@ -6,12 +6,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { clientIp, normalizeIp, shouldTrustProxy } from '../server/client-ip.mjs';
-import { AttemptLimits } from '../server/attempt-limits.mjs';
-import { passwordRecordAsync, validPasswordAsync } from '../server/auth.mjs';
-import { openSessionStore } from '../server/session-store.mjs';
-import { openStore } from '../server/database.mjs';
-import { preparePublicDemo } from '../server/public-demo.mjs';
+import { clientIp, normalizeIp, shouldTrustProxy } from '../apps/api/src/client-ip.mjs';
+import { AttemptLimits } from '../apps/api/src/attempt-limits.mjs';
+import { passwordRecordAsync, validPasswordAsync } from '../apps/api/src/auth.mjs';
+import { openSessionStore } from '../apps/api/src/session-store.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
 
 async function unusedPort() {
   const socket = createServer();
@@ -23,7 +23,7 @@ async function unusedPort() {
 
 async function startServer(dir, port, extraEnv = {}) {
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], {
+  const child = spawn(process.execPath, ['apps/api/src/index.mjs'], {
     cwd: resolve('.'),
     env: {
       ...process.env,

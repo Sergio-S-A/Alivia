@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allowsRequestOrigin } from '../server/request-origin.mjs';
+import { allowsRequestOrigin } from '../apps/api/src/request-origin.mjs';
 
 const origin = 'https://prueba-6202.brs.devtunnels.ms';
 const forwarded = {

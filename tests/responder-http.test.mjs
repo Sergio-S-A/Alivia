@@ -1,3 +1,4 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -6,16 +7,16 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { cleanUsernameState } from '../server/clean-start.mjs';
-import { administrativeMetadata } from '../server/administrative-territory.mjs';
+import { cleanUsernameState } from '../apps/api/src/clean-start.mjs';
+import { administrativeMetadata } from '../apps/api/src/administrative-territory.mjs';
 
-test('HTTP: inicio limpio, equipo de brigada, custodia, supervisión y revocación con los usuarios actuales', async t => {
+test('HTTP: inicio limpio, equipo de brigada, custodia y revocación con los usuarios actuales', async t => {
   const socket = createServer(); await new Promise((done, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', done); });
   const port = socket.address().port; await new Promise(done => socket.close(done));
   const dir = mkdtempSync(join(tmpdir(), 'alivia-responders-http-')), { state, token } = cleanUsernameState('admin_test');
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
   const base = `http://127.0.0.1:${port}/api`, password = 'Cuenta-sintetica-HTTP-2026!';
-  const server = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: `http://127.0.0.1:${port}` }, stdio: ['ignore','pipe','pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: `http://127.0.0.1:${port}` }, stdio: ['ignore','pipe','pipe'] });
   t.after(async () => { if (server.exitCode !== null) return; const stopped = new Promise(done => server.once('exit', done)); server.kill('SIGTERM'); await stopped; });
   await new Promise((done, reject) => { let errors = ''; const timer = setTimeout(() => reject(Error('Servidor de prueba no disponible')), 15000); server.stderr.on('data', b => { errors += b; }); server.stdout.on('data', b => { if (String(b).includes('Prototipo local:')) { clearTimeout(timer); done(); } }); server.once('error', e => { clearTimeout(timer); reject(e); }); server.once('exit', code => { clearTimeout(timer); reject(Error(`Servidor terminó (${code}): ${errors}`)); }); });
   async function call(path, payload, cookie, headers = {}) {
@@ -31,10 +32,22 @@ test('HTTP: inicio limpio, equipo de brigada, custodia, supervisión y revocaci�
   const community = await register('comunidad', 'COM'), ngo = await register('ong', 'ONG'), brigade = await register('brigada', 'BRI'); [community, ngo, brigade].forEach(r => ok(r, 201));
   assert.equal((await register('sin_invitacion', 'DC')).status, 403);
   const territory = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
+  const lima = { ...piuraArea, departmentCode: '15', provinceCode: '1501', districtCode: '150101' };
+  const contact = { name: 'Organización fuera de cobertura', contact: '999888777' };
+  assert.equal((await action(ngo.cookie, 'SUBMIT_NGO', { ...contact, administrativeArea: lima })).status, 422);
+  assert.equal((await action(brigade.cookie, 'SUBMIT_BRIGADE', { ...contact })).status, 422);
+  assert.equal((await action(brigade.cookie, 'SUBMIT_BRIGADE', { ...contact, administrativeArea: lima })).status, 422);
+  const misplaced = await action(community.cookie, 'SUBMIT_COMMUNITY', {
+    name: 'Comunidad fuera de cobertura', population: null, administrativeArea: piuraArea,
+    position: [-12.05, -77.04], reference: 'Punto de prueba', locationConfirmed: true,
+  });
+  assert.equal(misplaced.status, 422);
+  assert.ok(misplaced.body.fields.position);
+  const sechura = { ...piuraArea, provinceCode: '2008', districtCode: '200801' };
   const c = ok(await action(community.cookie, 'SUBMIT_COMMUNITY', { name: 'Comunidad sintética', zone: '', population: null, administrativeArea: territory, position: [-5.19,-80.63], reference: 'Referencia de prueba', locationConfirmed: true }));
   ok(await action(admin.cookie, 'REVIEW_ADMISSION', { id: c.id, approve: true }));
-  const n = ok(await action(ngo.cookie, 'SUBMIT_NGO', { name: 'ONG sintética', zone: 'Piura', contact: '999888777' })); ok(await action(admin.cookie, 'REVIEW_NGO', { id: n.id, approve: true }));
-  const b = ok(await action(brigade.cookie, 'SUBMIT_BRIGADE', { name: 'Brigada sintética', zone: 'Piura', contact: '999888777' }));
+  const n = ok(await action(ngo.cookie, 'SUBMIT_NGO', { administrativeArea: piuraArea, name: 'ONG sintética', zone: 'Piura', contact: '999888777' })); ok(await action(admin.cookie, 'REVIEW_NGO', { id: n.id, approve: true }));
+  const b = ok(await action(brigade.cookie, 'SUBMIT_BRIGADE', { administrativeArea: sechura, name: 'Brigada sintética', zone: 'Piura', contact: '999888777' }));
   const decisions = await Promise.all([1,2].map(() => action(admin.cookie, 'REVIEW_BRIGADE', { id: b.id, approve: true })));
   assert.deepEqual(decisions.map(r => r.status).sort(), [200,409]); const brigadeId = decisions.find(r => r.status === 200).body.id;
   const inviteOperator = ok(await action(brigade.cookie, 'INVITE_BRIGADE_MEMBER', { username: 'operador', permissions: ['transfers'] }));
@@ -47,8 +60,9 @@ test('HTTP: inicio limpio, equipo de brigada, custodia, supervisión y revocaci�
   const warehouse = ok(await action(ngo.cookie, 'SAVE_WAREHOUSE', { name: 'Almacén sintético', position: [-5.19,-80.63], reference: 'Origen de prueba', locationConfirmed: true }));
   ok(await action(ngo.cookie, 'ADD_STOCK', { warehouseId: warehouse.id, productId: 'frazada', quantity: 5, batch: 'Lote de prueba' }));
   const request = ok(await action(community.cookie, 'CREATE_REQUEST', { emergencyId: null, population: 3, situation: 'Caso sintético', justification: 'Prueba del recorrido', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'frazada', quantity: 3 }] }));
-  const proposal = ok(await screen(ngo.cookie, '/ong/propuestas')).proposals.find(p => p.requestId === request.id && p.state === 'PENDIENTE'); assert.ok(proposal);
-  const assignment = ok(await action(ngo.cookie, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }));
+  const need = ok(await screen(ngo.cookie, '/ong/solicitudes')).requests.find(row => row.id === request.id);
+  assert.ok(need);
+  const assignment = ok(await action(ngo.cookie, 'COMMIT_SUPPORT', { id: need.id, version: need.version, warehouseId: warehouse.id, lines: need.lines }));
   assert.equal((await action(ngo.cookie, 'AUTHORIZE', { id: assignment.id, brigadeId })).status, 403);
   ok(await action(ngo.cookie, 'PREPARE_DELIVERY', { id: assignment.id, confirmed: true, version: 0 }));
   const dispatch = ok(await action(operator.cookie, 'CLAIM_DELIVERY', { id: assignment.id, version: 1, capacityConfirmed: true }));
@@ -64,18 +78,11 @@ test('HTTP: inicio limpio, equipo de brigada, custodia, supervisión y revocaci�
   assert.deepEqual(ok(await action(operator.cookie, 'WITHDRAW', { id: dispatch.id, complete: true }, { 'X-Request-ID': withdrawalKey })), first.body);
   ok(await action(operator.cookie, 'ARRIVE', { id: dispatch.id, location: 'Destino de prueba' }));
   ok(await action(community.cookie, 'RECEIVE', { id: dispatch.id, final: true, lines: [{ productId: 'frazada', conforming: 3, damaged: 0, missing: 0, wrong: 0, reason: '' }], observation: '' }));
-  const invitation = ok(await action(admin.cookie, 'INVITE_SUPERVISOR', { username: 'supervision' }));
-  const preview = ok(await call('/invitations/preview', { token: invitation.invitationToken })); assert.equal(preview.kind, 'SUPERVISOR'); assert.ok(!JSON.stringify(preview).includes('tokenHash'));
-  ok(await action(operator.cookie, 'ACCEPT_INVITATION', { token: invitation.invitationToken }));
-  const supervisor = await login('supervision', 'DC'); ok(supervisor); assert.equal(supervisor.body.user.id, operator.body.user.id);
-  const dc = await screen(supervisor.cookie, '/defensa-civil/dashboard'); ok(dc);
-  for (const key of ['lots','stock','warehouses','accounts','brigadeTeam','responderInvitations']) assert.deepEqual(dc.body[key], []);
-  assert.equal(dc.body.workspace.summary.totals.find(r => r.productId === 'frazada').received, 3);
-  const report = ok(await screen(supervisor.cookie, '/defensa-civil/informes?tipo=comunidades')); assert.equal(report.requests.find(r => r.id === request.id).balance[0].received, 3);
-  assert.equal((await action(supervisor.cookie, 'WITHDRAW', { id: dispatch.id, complete: true }, { 'X-Workspace': `BRI:${brigadeId}` })).status, 409);
-  const access = ok(await screen(admin.cookie, '/admin/usuarios')).supervisionAccesses.find(a => a.userId === operator.body.user.id);
-  ok(await action(admin.cookie, 'REVOKE_SUPERVISION_ACCESS', { id: access.id, version: access.version, reason: 'Retiro de supervisión de prueba' }));
-  assert.equal((await screen(supervisor.cookie, '/defensa-civil/dashboard', { 'If-None-Match': dc.etag })).status, 401);
+  for (const command of ['CREATE_EMERGENCY', 'FINALIZE_EMERGENCY', 'INVITE_SUPERVISOR', 'DECIDE_PROPOSAL', 'RECONSIDER_PROPOSAL']) {
+    assert.equal((await action(admin.cookie, command, {})).status, 404, command);
+  }
+  assert.equal((await call('/diagnostics', undefined, admin.cookie)).status, 200);
+  assert.equal((await call('/diagnostics', undefined, operator.cookie)).status, 403);
   const reLogin = await login('operador', 'BRI'); ok(reLogin); assert.equal(reLogin.body.user.role, 'BRI');
   assert.equal(ok(await screen(reLogin.cookie, '/brigada/despachos')).dispatches.find(x => x.id === dispatch.id).brigadeId, brigadeId);
   const stock = ok(await screen(ngo.cookie, '/ong/inventario')).stock.find(s => s.productId === 'frazada'); assert.equal(stock.physical, 2); assert.equal(stock.reserved, 0);

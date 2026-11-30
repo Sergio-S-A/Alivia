@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { preparePublicDemo, publicDemoUsernames } from '../server/public-demo.mjs';
-import { openStore } from '../server/database.mjs';
-import { validPassword } from '../server/auth.mjs';
-import { initializeInstallation } from '../server/installation.mjs';
+import { preparePublicDemo, publicDemoUsernames } from '../apps/api/src/public-demo.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { validPassword } from '../apps/api/src/auth.mjs';
+import { initializeInstallation } from '../apps/api/src/installation.mjs';
 
-test('demo pública: doce usuarios admitidos, acceso por perfil y traslado listo para probar', () => {
+test('datos locales de prueba: once usuarios admitidos, acceso por perfil y traslado listo para probar', () => {
   const directory = join(mkdtempSync(join(tmpdir(), 'alivia-public-demo-')), 'demo');
-  assert.deepEqual(preparePublicDemo(directory), { created: true, users: 12 });
+  assert.deepEqual(preparePublicDemo(directory), { created: true, users: 11 });
   const store = openStore(directory, { allowCreate: false });
   try {
     const state = store.read();
     assert.equal(state.trainingWorkspace, true);
     assert.equal(state.publicDemoVersion, 1);
     assert.equal(Boolean(state.bootstrap), false);
-    assert.equal(state.users.length, 12);
+    assert.equal(state.users.length, 11);
     assert.ok(state.users.every(user => user.active && user.role !== 'PENDING'));
     for (const [accessType, username] of Object.entries(publicDemoUsernames)) {
       const alias = state.loginAliases.find(row => row.accessType === accessType && row.username === username);
@@ -31,7 +31,7 @@ test('demo pública: doce usuarios admitidos, acceso por perfil y traslado listo
     assert.equal(store.integrity().ok, true);
     store.update(d => { d.users.find(user => user.role === 'ADMIN').name = 'Cambio de prueba que debe conservarse'; });
   } finally { store.close(); }
-  assert.deepEqual(preparePublicDemo(directory), { created: false, users: 12 });
+  assert.deepEqual(preparePublicDemo(directory), { created: false, users: 11 });
   const restarted = openStore(directory, { allowCreate: false });
   try { assert.equal(restarted.read().users.find(user => user.role === 'ADMIN').name, 'Cambio de prueba que debe conservarse'); }
   finally { restarted.close(); }

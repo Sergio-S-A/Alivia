@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { operationState } from '../server/provision.mjs';
-import { openStore } from '../server/database.mjs';
+import { operationState } from '../apps/api/src/provision.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
 const [catalogPath, directory, operator, source] = process.argv.slice(2);
 if (!source) throw new Error('Uso: npm run operacion:inicializar -- catalogo.json carpeta-nueva OPERADOR "PROCEDENCIA"');
 const target = resolve(directory);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createVerifiedBackup } from '../server/recovery.mjs';
-import { defaultDataDirectory } from '../server/auth.mjs';
+import { createVerifiedBackup } from '../apps/api/src/recovery.mjs';
+import { defaultDataDirectory } from '../apps/api/src/auth.mjs';
 
 const dataDir = defaultDataDirectory;
 if (!existsSync(join(dataDir, 'state.sqlite'))) throw new Error('Inicia el MVP antes de respaldar la base.');

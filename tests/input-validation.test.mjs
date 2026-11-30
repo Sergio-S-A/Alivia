@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateCommand } from '../server/validation.mjs';
+import { validateCommand } from '../apps/api/src/validation.mjs';
 
 const request = { population: 12, situation: 'Necesidad de prueba', justification: 'Motivo de prueba', lines: [{ productId: 'frazada', quantity: 2 }] };
 

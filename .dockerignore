@@ -14,3 +14,6 @@ tests
 **/*.sqlite
 **/*.sqlite-wal
 **/*.sqlite-shm
+
+apps/api/src/data/peru/districts-*.json.gz
+!apps/api/src/data/peru/districts-20.json.gz

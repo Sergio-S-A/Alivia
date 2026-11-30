@@ -1,15 +1,16 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore } from '../server/database.mjs';
-import { cleanState } from '../server/clean-start.mjs';
-import { activateAdministrator, registerIdentity, findInvitation } from '../server/communities.mjs';
-import { execute, view } from '../server/model.mjs';
-import { ngoActor, ngoPermissions } from '../server/ngo-access.mjs';
-import { inspectDatabase } from '../server/recovery.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { cleanState } from '../apps/api/src/clean-start.mjs';
+import { activateAdministrator, registerIdentity, findInvitation } from '../apps/api/src/communities.mjs';
+import { execute, view } from '../apps/api/src/model.mjs';
+import { ngoActor, ngoPermissions } from '../apps/api/src/ngo-access.mjs';
+import { inspectDatabase } from '../apps/api/src/recovery.mjs';
 
 const password = 'Credencial-sintetica-ONG-2026!';
 const profile = { name: 'ONG de prueba', zone: 'Localidad de prueba', contact: 'contacto@example.test' };
@@ -22,7 +23,7 @@ function fixture() {
   const person = (email, invitationToken) => store.enroll(d => registerIdentity(d, { name: email.split('@')[0], email, password, ...(invitationToken ? { invitationToken } : {}) })).user.id;
   const run = (userId, type, body) => store.update(d => execute(d, d.users.find(u => u.id === userId), type, body));
   const owner = person('responsable@example.test');
-  const admission = run(owner, 'SUBMIT_NGO', profile).id;
+  const admission = run(owner, 'SUBMIT_NGO', { ...profile, administrativeArea: piuraArea }).id;
   const ngo = run(admin, 'REVIEW_NGO', { id: admission, approve: true }).id;
   const as = userId => view(store.queryScope(store.user(userId)), store.user(userId));
   return { store, dir, admin, person, run, owner, ngo, as };
@@ -35,12 +36,12 @@ test('alta de ONG exige revisión, crea equipo responsable y empieza sin inventa
     assert.equal(data.user.role, 'ONG'); assert.equal(data.user.ngoRole, 'RESPONSIBLE'); assert.deepEqual(data.user.ngoPermissions, ngoPermissions);
     assert.equal(data.ngos.length, 1); assert.deepEqual(data.warehouses, []); assert.equal(data.stock.every(s => s.physical === 0), true);
     const next = f.person('otra@example.test'); const before = f.store.read();
-    for (const contact of ['hola', '123', '-12345678']) assert.throws(() => f.run(next, 'SUBMIT_NGO', { ...profile, name: 'Otra ONG', contact }), e => e.status === 422 && Boolean(e.fields.contact));
+    for (const contact of ['hola', '123', '-12345678']) assert.throws(() => f.run(next, 'SUBMIT_NGO', { administrativeArea: piuraArea, ...profile, name: 'Otra ONG', contact }), e => e.status === 422 && Boolean(e.fields.contact));
     assert.throws(() => f.run(next, 'REVIEW_NGO', { id: before.ngoAdmissions[0].id, approve: true }), e => e.status === 403);
-    assert.throws(() => f.run(next, 'SUBMIT_NGO', { ...profile, contact: '  ' }), e => e.status === 422 && Boolean(e.fields.contact));
-    assert.throws(() => f.run(next, 'SUBMIT_NGO', profile), e => e.status === 409);
+    assert.throws(() => f.run(next, 'SUBMIT_NGO', { administrativeArea: piuraArea, ...profile, contact: '  ' }), e => e.status === 422 && Boolean(e.fields.contact));
+    assert.throws(() => f.run(next, 'SUBMIT_NGO', { ...profile, administrativeArea: piuraArea }), e => e.status === 409);
     assert.deepEqual(f.store.read(), before);
-    const id = f.run(next, 'SUBMIT_NGO', { ...profile, name: 'Otra ONG' }).id;
+    const id = f.run(next, 'SUBMIT_NGO', { administrativeArea: piuraArea, ...profile, name: 'Otra ONG' }).id;
     assert.throws(() => f.run(f.admin, 'REVIEW_NGO', { id, approve: false, reason: ' ' }), e => e.status === 422);
     f.run(f.admin, 'REVIEW_NGO', { id, approve: false, reason: 'Datos incompletos de prueba' });
     assert.match(f.as(next).ngoAdmissions[0].reason, /incompletos/);
@@ -54,7 +55,7 @@ test('invitación de ONG autoriza el alta una vez y respeta correo, vencimiento 
     assert.equal(findInvitation(f.store.read(), invite.invitationToken).kind, 'NGO');
     assert.throws(() => f.person('equivocada@example.test', invite.invitationToken), e => e.status === 403);
     const owner = f.person('invitada@example.test', invite.invitationToken);
-    f.run(owner, 'SUBMIT_NGO', { ...profile, name: 'ONG invitada' });
+    f.run(owner, 'SUBMIT_NGO', { administrativeArea: piuraArea, ...profile, name: 'ONG invitada' });
     assert.equal(f.as(owner).user.role, 'ONG');
     assert.throws(() => f.run(owner, 'ACCEPT_INVITATION', { token: invite.invitationToken }), e => e.status === 410);
     const revoked = f.run(f.admin, 'INVITE_NGO', { email: 'revocada@example.test' });
@@ -74,13 +75,13 @@ test('equipo de ONG aplica permisos en servidor, sin autoescalamiento ni cruce e
     assert.equal(f.as(member).user.ngoRole, 'MEMBER'); assert.deepEqual(f.as(member).ngoTeam, []); assert.deepEqual(f.as(member).ngoInvitations, []);
     const w = f.run(member, 'SAVE_WAREHOUSE', warehouse).id;
     f.run(member, 'ADD_STOCK', { productId: 'frazada', warehouseId: w, quantity: 10 });
-    for (const [type, payload] of [['INVITE_NGO_MEMBER', { email: 'otra@example.test', permissions: [] }], ['AUTHORIZE', { id: 'unknown' }], ['DECIDE_PROPOSAL', { id: 'unknown', reject: true, reason: 'Prueba' }], ['UPDATE_NGO', { ...profile, version: 1 }]]) {
+    for (const [type, payload] of [['INVITE_NGO_MEMBER', { email: 'otra@example.test', permissions: [] }], ['AUTHORIZE', { id: 'unknown' }], ['COMMIT_SUPPORT', { id: 'unknown', version: 1, warehouseId: 'unknown', lines: [{ productId: 'frazada', quantity: 1 }] }], ['UPDATE_NGO', { ...profile, version: 1 }]]) {
       const before = f.store.read(); assert.throws(() => f.run(member, type, payload), e => e.status === 403); assert.deepEqual(f.store.read(), before);
     }
     const observerInvite = f.run(f.owner, 'INVITE_NGO_MEMBER', { email: 'consulta@example.test', permissions: [] });
     const observer = f.person('consulta@example.test', observerInvite.invitationToken);
     assert.throws(() => f.run(observer, 'ADD_STOCK', { productId: 'frazada', warehouseId: w, quantity: 1 }), e => e.status === 403);
-    const other = f.person('otro-responsable@example.test'); const admission = f.run(other, 'SUBMIT_NGO', { ...profile, name: 'ONG ajena' }).id;
+    const other = f.person('otro-responsable@example.test'); const admission = f.run(other, 'SUBMIT_NGO', { administrativeArea: piuraArea, ...profile, name: 'ONG ajena' }).id;
     f.run(f.admin, 'REVIEW_NGO', { id: admission, approve: true });
     assert.equal(f.as(other).warehouses.length, 0); assert.equal(f.as(other).lots.length, 0);
     assert.throws(() => f.run(other, 'ADD_STOCK', { productId: 'frazada', warehouseId: w, quantity: 1 }), e => e.status === 404);
@@ -135,7 +136,7 @@ test('cambio de responsable conserva historia, revoca sesiones y no permite dos 
 test('una cuenta conserva comunidad y ONG al cambiar contexto y retirar una membresía', () => {
   const f = fixture();
   try {
-    const community = f.run(f.owner, 'SUBMIT_COMMUNITY', { name: 'Comunidad de prueba', zone: 'Localidad', population: null, ...warehouse }).id;
+    const community = f.run(f.owner, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, name: 'Comunidad de prueba', zone: 'Localidad', population: null, ...warehouse }).id;
     const communeId = f.run(f.admin, 'REVIEW_ADMISSION', { id: community, approve: true }).id;
     f.run(f.owner, 'SWITCH_COMMUNITY', { communeId }); assert.equal(f.as(f.owner).user.role, 'COM');
     f.run(f.owner, 'SWITCH_NGO', { ngoId: f.ngo }); assert.equal(f.as(f.owner).user.role, 'ONG');

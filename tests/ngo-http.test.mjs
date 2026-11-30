@@ -1,4 +1,5 @@
-import { initializeResponderAccess } from '../server/responder-access.mjs';
+import { piuraArea } from './helpers/operation-inputs.mjs';
+import { initializeResponderAccess } from '../apps/api/src/responder-access.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -7,9 +8,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { cleanState } from '../server/clean-start.mjs';
-import { openStore } from '../server/database.mjs';
-import { registerIdentity } from '../server/communities.mjs';
+import { cleanState } from '../apps/api/src/clean-start.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { registerIdentity } from '../apps/api/src/communities.mjs';
 
 test('HTTP ONG: alta, roles delegados, aprobación concurrente, flujo completo y revocación antes de 304', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'alivia-ngo-http-')), { state, token } = cleanState('admin@example.test');
@@ -18,7 +19,7 @@ test('HTTP ONG: alta, roles delegados, aprobación concurrente, flujo completo y
   await new Promise((done, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', done); });
   const port = probe.address().port; await new Promise(done => probe.close(done));
   const base = `http://127.0.0.1:${port}/api`, password = 'Credencial-sintetica-ONG-2026!';
-  const server = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((done, reject) => { const timer = setTimeout(() => reject(Error('El servidor no inició')), 15000); server.stdout.on('data', b => { if (String(b).includes('Prototipo local:')) { clearTimeout(timer); done(); } }); server.on('exit', () => { clearTimeout(timer); reject(Error('El servidor terminó')); }); });
   t.after(async () => { if (server.exitCode !== null) return; const stopped = new Promise(done => server.once('exit', done)); server.kill('SIGTERM'); await stopped; });
   async function call(path, payload, cookie, headers = {}) {
@@ -30,7 +31,7 @@ test('HTTP ONG: alta, roles delegados, aprobación concurrente, flujo completo y
   const screen = (cookie, path, headers) => call('/workspace?screen=' + encodeURIComponent(path), undefined, cookie, headers);
   const admin = await call('/setup', { token, name: 'Administración', password }); assert.equal(admin.status, 201);
   const owner = await signup('owner@example.test');
-  const admission = await action(owner.cookie, 'SUBMIT_NGO', { name: 'ONG HTTP', zone: 'Localidad de prueba', contact: 'contacto@example.test' }); assert.equal(admission.status, 200);
+  const admission = await action(owner.cookie, 'SUBMIT_NGO', { administrativeArea: piuraArea, name: 'ONG HTTP', zone: 'Localidad de prueba', contact: 'contacto@example.test' }); assert.equal(admission.status, 200);
   assert.equal((await action(owner.cookie, 'REVIEW_NGO', { id: admission.body.id, approve: true })).status, 403);
   assert.equal((await action(admin.cookie, 'REVIEW_NGO', { id: admission.body.id, approve: true })).status, 200);
   const initialized = await screen(owner.cookie, '/ong/dashboard'); assert.equal(initialized.status, 200); assert.deepEqual(initialized.body.warehouses, []);
@@ -39,19 +40,20 @@ test('HTTP ONG: alta, roles delegados, aprobación concurrente, flujo completo y
   assert.equal((await call('/invitations/preview', { token: invite.body.invitationToken })).body.kind, 'NGO_MEMBER');
   const inventory = await signup('inventory@example.test', invite.body.invitationToken); assert.equal(inventory.status, 201);
   const stock = await action(inventory.cookie, 'ADD_STOCK', { productId: 'frazada', warehouseId: warehouse.body.id, quantity: 10 }); assert.equal(stock.status, 200);
-  assert.equal((await action(inventory.cookie, 'DECIDE_PROPOSAL', { id: 'unknown', reject: true, reason: 'Prueba' })).status, 403);
   const view = await screen(inventory.cookie, '/ong/equipo'); assert.deepEqual(view.body.ngoTeam, []); assert.deepEqual(view.body.ngoInvitations, []); assert.ok(!JSON.stringify(view.body).includes('passwordHash'));
   const community = await signup('community@example.test');
-  const communityAdmission = await action(community.cookie, 'SUBMIT_COMMUNITY', { name: 'Comunidad HTTP', zone: 'Localidad', population: null, position: [-5.19, -80.63], reference: 'Destino sintético', locationConfirmed: true });
+  const communityAdmission = await action(community.cookie, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, name: 'Comunidad HTTP', zone: 'Localidad', population: null, position: [-5.19, -80.63], reference: 'Destino sintético', locationConfirmed: true });
   const registered = await action(admin.cookie, 'REVIEW_ADMISSION', { id: communityAdmission.body.id, approve: true }); assert.equal(registered.status, 200);
   const request = await action(community.cookie, 'CREATE_REQUEST', { emergencyId: null, population: 2, situation: 'Escenario sintético de permisos', justification: 'Prueba del flujo existente', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'frazada', quantity: 4 }] }); assert.equal(request.status, 200);
-  const proposal = (await screen(owner.cookie, '/ong/propuestas')).body.proposals.find(p => p.requestId === request.body.id && p.state === 'PENDIENTE'); assert.ok(proposal);
-  const proposalInvite = await action(owner.cookie, 'INVITE_NGO_MEMBER', { email: 'contributions@example.test', permissions: ['contributions'] });
-  const contributions = await signup('contributions@example.test', proposalInvite.body.invitationToken);
-  const payload = { id: proposal.id, lines: proposal.lines.map(l => ({ productId: l.productId, quantity: l.quantity })) };
-  const decisions = await Promise.all([owner.cookie, contributions.cookie].map(cookie => action(cookie, 'DECIDE_PROPOSAL', payload)));
+  const need = (await screen(owner.cookie, '/ong/solicitudes')).body.requests.find(row => row.id === request.body.id);
+  assert.ok(need);
+  const memberInvite = await action(owner.cookie, 'INVITE_NGO_MEMBER', { email: 'contributions@example.test', permissions: ['contributions'] });
+  const contributions = await signup('contributions@example.test', memberInvite.body.invitationToken);
+  const payload = { id: need.id, version: need.version, warehouseId: warehouse.body.id, lines: need.lines };
+  assert.equal((await action(inventory.cookie, 'COMMIT_SUPPORT', payload)).status, 403);
+  const decisions = await Promise.all([owner.cookie, contributions.cookie].map(cookie => action(cookie, 'COMMIT_SUPPORT', payload)));
   assert.deepEqual(decisions.map(r => r.status).sort(), [200, 409]); const confirmed = decisions.find(r => r.status === 200).body;
-  assert.equal(confirmed.message, 'Aporte confirmado y reservado. Falta prepararlo para el recojo.'); const assignmentId = confirmed.id;
+  assert.match(confirmed.message, /reservad/); const assignmentId = confirmed.id;
   assert.equal((await action(contributions.cookie, 'AUTHORIZE', { id: assignmentId })).status, 403);
   const store = openStore(dir, { allowCreate: false });
   let brigadeId;

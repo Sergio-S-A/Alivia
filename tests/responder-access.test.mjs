@@ -1,28 +1,29 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { cleanUsernameState } from '../server/clean-start.mjs';
-import { activateAdministrator, findInvitation, registerIdentity } from '../server/communities.mjs';
-import { openStore } from '../server/database.mjs';
-import { execute, view } from '../server/model.mjs';
-import { inspectDatabase } from '../server/recovery.mjs';
-import { selectLoginContext } from '../server/identity-access.mjs';
-import { administrativeMetadata } from '../server/administrative-territory.mjs';
+import { cleanUsernameState } from '../apps/api/src/clean-start.mjs';
+import { activateAdministrator, findInvitation, registerIdentity } from '../apps/api/src/communities.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { execute, view } from '../apps/api/src/model.mjs';
+import { inspectDatabase } from '../apps/api/src/recovery.mjs';
+import { selectLoginContext } from '../apps/api/src/identity-access.mjs';
+import { administrativeMetadata } from '../apps/api/src/administrative-territory.mjs';
 
 const password = 'Cuenta-sintetica-para-pruebas!';
 const profile = { name: 'Brigada de prueba', zone: 'Zona sintética', contact: '999888777' };
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'alivia-responders-')), { state, token } = cleanUsernameState('admin_test');
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
-  const store = openStore(dir, { allowCreate: false }); t.after(() => { try { store.close(); } catch {} });
+  const store = openStore(dir, { allowCreate: false }); t.after(() => { try { store.close(); } catch { /* The test may have closed the store already. */ } });
   const admin = store.enroll(d => activateAdministrator(d, { token, name: 'Administración sintética', password })).user.id;
   const person = (username, accessType = 'BRI', invitationToken) => store.enroll(d => registerIdentity(d, { name: 'Persona sintética', username, accessType, password, ...(invitationToken ? { invitationToken } : {}) })).user.id;
   const run = (userId, type, body) => store.update(d => execute(d, d.users.find(u => u.id === userId), type, body));
   const data = userId => view(store.queryScope(store.user(userId)), store.user(userId));
-  const brigade = (username, name = username) => { const owner = person(username), admission = run(owner, 'SUBMIT_BRIGADE', { ...profile, name }); const id = run(admin, 'REVIEW_BRIGADE', { id: admission.id, approve: true }).id; return { owner, id }; };
+  const brigade = (username, name = username) => { const owner = person(username), admission = run(owner, 'SUBMIT_BRIGADE', { administrativeArea: piuraArea, ...profile, name }); const id = run(admin, 'REVIEW_BRIGADE', { id: admission.id, approve: true }).id; return { owner, id }; };
   const inviteMember = (owner, username, permissions = []) => { const invite = run(owner, 'INVITE_BRIGADE_MEMBER', { username, permissions }); return person(username, 'BRI', invite.invitationToken); };
   return { dir, store, admin, person, run, data, brigade, inviteMember };
 }
@@ -30,18 +31,18 @@ function fixture(t) {
 test('brigada: cuenta sin permisos, revisión motivada, corrección y alta sin operaciones de ejemplo', t => {
   const f = fixture(t), applicant = f.person('solicitante');
   assert.equal(f.data(applicant).user.role, 'PENDING'); assert.deepEqual(f.data(applicant).brigades, []);
-  assert.throws(() => f.run(applicant, 'SUBMIT_BRIGADE', { ...profile, contact: '-4' }), e => e.status === 422 && Boolean(e.fields.contact));
-  const first = f.run(applicant, 'SUBMIT_BRIGADE', profile);
+  assert.throws(() => f.run(applicant, 'SUBMIT_BRIGADE', { administrativeArea: piuraArea, ...profile, contact: '-4' }), e => e.status === 422 && Boolean(e.fields.contact));
+  const first = f.run(applicant, 'SUBMIT_BRIGADE', { ...profile, administrativeArea: piuraArea });
   assert.throws(() => f.run(applicant, 'REVIEW_BRIGADE', { id: first.id, approve: true }), e => e.status === 403);
   assert.throws(() => f.run(f.admin, 'REVIEW_BRIGADE', { id: first.id, approve: false }), e => e.status === 422);
   f.run(f.admin, 'REVIEW_BRIGADE', { id: first.id, approve: false, reason: 'Completar contacto institucional' });
   assert.equal(f.data(applicant).brigadeAdmissions.at(-1).profile.name, profile.name);
-  const second = f.run(applicant, 'SUBMIT_BRIGADE', { ...profile, name: 'Brigada corregida' });
+  const second = f.run(applicant, 'SUBMIT_BRIGADE', { administrativeArea: piuraArea, ...profile, name: 'Brigada corregida' });
   const registered = f.run(f.admin, 'REVIEW_BRIGADE', { id: second.id, approve: true });
   assert.throws(() => f.run(f.admin, 'REVIEW_BRIGADE', { id: second.id, approve: true }), e => e.status === 409);
   assert.equal(f.data(applicant).user.brigadeRole, 'RESPONSIBLE'); assert.deepEqual(f.data(applicant).eligibleBrigadeIds, [registered.id]);
   const state = f.store.read(); for (const key of ['requests','dispatches','lots','emergencies']) assert.equal(state[key].length, 0);
-  assert.throws(() => f.run(applicant, 'SUBMIT_BRIGADE', { ...profile, name: 'Brigada corregida' }), e => e.status === 409);
+  assert.throws(() => f.run(applicant, 'SUBMIT_BRIGADE', { administrativeArea: piuraArea, ...profile, name: 'Brigada corregida' }), e => e.status === 409);
 });
 
 test('brigada: distrito real opcional no inventa un punto ni limita su zona de actuación', t => {
@@ -59,7 +60,7 @@ test('invitaciones de brigada: reserva por tipo, caducidad, revocación, destina
   assert.throws(() => f.person('invitado'), e => e.status === 409);
   assert.throws(() => f.person('otra_persona', 'BRI', invitation.invitationToken), e => e.status === 403);
   const invited = f.person('invitado', 'BRI', invitation.invitationToken);
-  const result = f.run(invited, 'SUBMIT_BRIGADE', profile);
+  const result = f.run(invited, 'SUBMIT_BRIGADE', { ...profile, administrativeArea: piuraArea });
   assert.equal(f.store.read().brigades[0].id, result.id); assert.equal(f.store.read().brigades[0].authorizedBy, f.admin);
   assert.throws(() => f.run(invited, 'ACCEPT_INVITATION', { token: invitation.invitationToken }), e => e.status === 410);
   const revoked = f.run(f.admin, 'INVITE_BRIGADE', { username: 'cancelada' }); f.run(f.admin, 'REVOKE_RESPONDER_INVITATION', { id: revoked.id });
@@ -89,31 +90,20 @@ test('una invitación nueva recupera un registro de brigada cuya autorización i
   const f = fixture(t), first = f.run(f.admin, 'INVITE_BRIGADE', { username: 'renovada' });
   const person = f.person('renovada', 'BRI', first.invitationToken);
   f.store.update(d => { d.responderInvitations.find(i => i.id === first.id).expiresAt = '2000-01-01T00:00:00.000Z'; });
-  assert.throws(() => f.run(person, 'SUBMIT_BRIGADE', profile), e => e.status === 410);
+  assert.throws(() => f.run(person, 'SUBMIT_BRIGADE', { ...profile, administrativeArea: piuraArea }), e => e.status === 410);
   const second = f.run(f.admin, 'INVITE_BRIGADE', { username: 'renovada' });
   f.run(person, 'ACCEPT_INVITATION', { token: second.invitationToken });
-  f.run(person, 'SUBMIT_BRIGADE', profile);
+  f.run(person, 'SUBMIT_BRIGADE', { ...profile, administrativeArea: piuraArea });
   assert.equal(f.store.read().brigadeAdmissions.length, 1); assert.equal(f.store.read().brigades.length, 1);
   assert.equal(f.store.read().responderInvitations.filter(i => i.acceptedAt).length, 2);
 });
 
-test('Defensa Civil: solo invitación administrativa, revocación versionada y otros contextos conservados', t => {
+test('la supervisión retirada no se concede a cuentas nuevas', t => {
   const f = fixture(t), person = f.person('persona', 'COM');
   assert.throws(() => f.person('publico', 'DC'), e => e.status === 403);
-  assert.throws(() => f.run(person, 'ADD_LOGIN_ACCESS', { accessType: 'DC', username: 'persona' }), e => e.status === 403);
-  assert.throws(() => f.run(person, 'INVITE_SUPERVISOR', { username: 'otro' }), e => e.status === 403);
-  const invitation = f.run(f.admin, 'INVITE_SUPERVISOR', { username: 'supervisor' });
-  f.run(person, 'ACCEPT_INVITATION', { token: invitation.invitationToken });
-  f.run(person, 'SWITCH_SUPERVISION', {});
-  assert.equal(f.data(person).user.role, 'DC'); assert.deepEqual(f.data(person).lots, []); assert.deepEqual(f.data(person).warehouses, []); assert.deepEqual(f.data(person).accounts, []);
-  const access = f.store.read().supervisionAccesses.find(a => a.userId === person), authVersion = f.store.user(person).authVersion;
-  assert.throws(() => f.run(f.admin, 'REVOKE_SUPERVISION_ACCESS', { id: access.id, version: 99, reason: 'Prueba' }), e => e.status === 409);
-  f.run(f.admin, 'REVOKE_SUPERVISION_ACCESS', { id: access.id, version: access.version, reason: 'Retiro de prueba' });
-  assert.ok(f.store.user(person).authVersion > authVersion); assert.equal(f.store.user(person).active, true);
-  assert.throws(() => f.run(person, 'SWITCH_SUPERVISION', {}), e => e.status === 403);
-  assert.deepEqual(f.data(person).loginAccesses.map(a => a.accessType).sort(), ['COM','DC']);
-  const repeated = f.run(f.admin, 'INVITE_SUPERVISOR', { username: 'supervisor' }); f.run(person, 'ACCEPT_INVITATION', { token: repeated.invitationToken });
-  assert.equal(f.store.read().supervisionAccesses.filter(a => a.userId === person && a.active).length, 1);
+  assert.throws(() => f.run(f.admin, 'INVITE_SUPERVISOR', { username: 'supervision' }), e => e.status === 404);
+  assert.throws(() => f.run(person, 'SWITCH_SUPERVISION', {}), e => e.status === 404);
+  assert.deepEqual(f.data(person).loginAccesses.map(a => a.accessType), ['COM']);
 });
 
 test('contextos: una persona conserva comunidad y varias brigadas sin mezclar permisos', t => {
@@ -167,8 +157,13 @@ test('relevo reversible conserva un único responsable y una invitación antigua
 });
 
 test('migración v5 a v6 respalda y conserva registros, cuentas y credenciales sin inventar autorizadores', t => {
-  const f = fixture(t), b = f.brigade('migracion'), invite = f.run(f.admin, 'INVITE_SUPERVISOR', { username: 'supervision' });
-  f.person('supervision', 'DC', invite.invitationToken);
+  const f = fixture(t), b = f.brigade('migracion'), historical = f.person('supervision', 'COM');
+  f.store.update(d => {
+    const user = d.users.find(row => row.id === historical);
+    Object.assign(user, { role: 'DC', identityType: 'DC', primaryRole: 'DC' });
+    d.loginAliases.find(row => row.userId === historical).accessType = 'DC';
+    d.supervisionAccesses.push({ id: 'legacy-dc', userId: historical, active: true, version: 1, createdAt: '2026-10-10' });
+  });
   const before = f.store.read(), credentials = f.store.accounts(); f.store.close();
   const raw = new DatabaseSync(join(f.dir, 'state.sqlite'));
   raw.exec("DROP TABLE responderInvitations; DROP TABLE brigadeAdmissions; DROP TABLE brigadeMemberships; DROP TABLE supervisionAccesses; DELETE FROM settings WHERE key='responderAccessVersion'; CREATE UNIQUE INDEX users_single_operational_responsible ON users(role,entity_id) WHERE role='BRI'; PRAGMA user_version=5;"); raw.close();

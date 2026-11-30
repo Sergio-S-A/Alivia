@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transpileModule, ModuleKind, ScriptTarget } from 'typescript';
 
-const source = readFileSync(new URL('../src/donation-stock.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/web/src/donation-stock.ts', import.meta.url), 'utf8');
 const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText;
 const { donationStockImpact, donationInputErrors } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const stock = [{ productId: 'agua', physical: 800, reserved: 100, available: 700, cap: null }];

@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sameOrganizationProfile } from '../shared/organization-profile.mjs';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
-import { administrativeMetadata } from '../server/administrative-territory.mjs';
+import { sameOrganizationProfile } from '../packages/contracts/src/organization-profile.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
+import { administrativeInput, administrativeMetadata } from '../apps/api/src/administrative-territory.mjs';
 
 test('guardar un perfil idéntico no altera datos, versión ni auditoría; una versión anterior sigue en conflicto', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     for (const [actor, collection, type] of [[f.ngo, 'ngos', 'UPDATE_NGO'], [f.brigade, 'brigades', 'UPDATE_BRIGADE']]) {
       const before = f.store.read(), row = before[collection][0];
-      const values = { name: row.name, zone: row.zone, contact: row.contact, version: row.version ?? 1 };
+      const values = { name: row.name, zone: row.zone, contact: row.contact, version: row.version ?? 1, ...(type === 'UPDATE_BRIGADE' ? { administrativeArea: administrativeInput(row.administrativeArea) } : {}) };
       const result = f.run(actor, type, { ...values, name: ` ${row.name} ` });
       assert.equal(result.unchanged, true); assert.deepEqual(f.store.read(), before);
       f.run(actor, type, { ...values, contact: '999123456' });
@@ -23,7 +23,7 @@ test('guardar un perfil idéntico no altera datos, versión ni auditoría; una v
 });
 
 test('el distrito es un cambio real del perfil; etiquetas y metadatos del catálogo no simulan una edición', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     let row = f.store.read().brigades[0];
     const area = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
@@ -40,7 +40,7 @@ test('el distrito es un cambio real del perfil; etiquetas y metadatos del catál
 });
 
 test('integrantes de consulta no pueden guardar perfiles, aunque envíen valores idénticos', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     for (const [owner, accessType, invite, update, collection, username] of [[f.ngo, 'ONG', 'INVITE_NGO_MEMBER', 'UPDATE_NGO', 'ngos', 'lector_ong'], [f.brigade, 'BRI', 'INVITE_BRIGADE_MEMBER', 'UPDATE_BRIGADE', 'brigades', 'lector_brigada']]) {
       const token = f.run(owner, invite, { username, permissions: [] }).invitationToken;

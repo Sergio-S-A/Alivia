@@ -8,13 +8,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
-import { openStore } from '../server/database.mjs';
-import { inspectDatabase, restoreDatabase, writeBackupManifest } from '../server/recovery.mjs';
-import { execute } from '../server/model.mjs';
-import { passwordRecord } from '../server/auth.mjs';
-import { operationState } from '../server/provision.mjs';
-import { createSeed } from '../server/seed.mjs';
-import { startMaintenance } from '../server/maintenance.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { inspectDatabase, restoreDatabase, writeBackupManifest } from '../apps/api/src/recovery.mjs';
+import { execute } from '../apps/api/src/model.mjs';
+import { passwordRecord } from '../apps/api/src/auth.mjs';
+import { operationState } from '../apps/api/src/provision.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { startMaintenance } from '../apps/api/src/maintenance.mjs';
 
 const temporary = () => mkdtempSync(join(tmpdir(), 'alivia-stage1-'));
 const stockInput = { productId: 'frazada', quantity: 1, warehouseId: 'acopio-amanecer' };
@@ -71,13 +71,13 @@ test('migración conserva identidades, respalda v1 y permite relevo con historia
 
 test('mantenimiento registra fallos de almacenamiento y vuelve a estado sano', async () => {
   let failing = true, changed = 0;
-  const service = startMaintenance({ integrity() { if (failing) { const e = new Error('fallo de prueba'); e.code = 'SQLITE_FULL'; throw e; } }, update() { changed++; } }, { intervalMs: 999999 });
+  const service = startMaintenance({ integrity() { if (failing) { const e = new Error('fallo de prueba'); e.code = 'SQLITE_FULL'; throw e; } }, }, { intervalMs: 999999, onMaintenance() { changed++; } });
   try { await service.tick(); assert.equal(service.status.failure.code, 'SQLITE_FULL'); assert.equal(changed, 0); failing = false; await service.tick(); assert.equal(service.status.failure, null); assert.equal(changed, 1); }
   finally { service.stop(); }
 });
 
 test('identidad del comando persiste entre instancias de cliente y no permite sustituirlo', async () => {
-  const source = readFileSync(new URL('../src/command-recovery.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/web/src/command-recovery.ts', import.meta.url), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const recovery = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
   const entries = new Map(), storage = { getItem: k => entries.get(k) ?? null, setItem: (k, v) => entries.set(k, v), removeItem: k => entries.delete(k) };
@@ -101,7 +101,7 @@ test('identidad del comando persiste entre instancias de cliente y no permite su
 });
 
 test('la recuperación conserva el contexto y permite enviar en memoria si falla el almacenamiento', async () => {
-  const source = readFileSync(new URL('../src/command-recovery.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../apps/web/src/command-recovery.ts', import.meta.url), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   const recovery = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
   const denied = { getItem() { throw new Error('Acceso local bloqueado'); }, setItem() { throw new Error('Cuota agotada'); }, removeItem() { throw new Error('Acceso local bloqueado'); } };
@@ -122,7 +122,7 @@ test('HTTP: respuesta perdida, nueva sesión, permisos, GET puro y revocación i
   const portServer = createServer(); await new Promise(resolve => portServer.listen(0, '127.0.0.1', resolve));
   const port = portServer.address().port; await new Promise(resolve => portServer.close(resolve));
   const base = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_DATA_DIR: dir, RETO21_MODE: 'operation', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_DATA_DIR: dir, RETO21_MODE: 'operation', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => { if (child.exitCode === null) { const exited = new Promise(resolve => child.once('exit', resolve)); child.kill('SIGTERM'); await exited; } });
   await new Promise((resolve, reject) => { const timer = setTimeout(() => reject(new Error('Arranque excedido')), 10000); child.stdout.on('data', data => { if (String(data).includes('Prototipo local:')) { clearTimeout(timer); resolve(); } }); child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó ${code}`)); }); });
   const login = async email => { const res = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pass }) }); assert.equal(res.status, 200); return res.headers.get('set-cookie').split(';')[0]; };

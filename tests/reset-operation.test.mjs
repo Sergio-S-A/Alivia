@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanUsernameState } from '../server/clean-start.mjs';
-import { activateAdministrator, registerIdentity } from '../server/communities.mjs';
-import { openStore } from '../server/database.mjs';
-import { inspectReset, prepareReset, applyReset } from '../server/reset-operation.mjs';
-import { validPassword } from '../server/auth.mjs';
+import { cleanUsernameState } from '../apps/api/src/clean-start.mjs';
+import { activateAdministrator, registerIdentity } from '../apps/api/src/communities.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { inspectReset, prepareReset, applyReset } from '../apps/api/src/reset-operation.mjs';
+import { validPassword } from '../apps/api/src/auth.mjs';
 
 test('reinicio prepara respaldo restaurable y conserva solo al superadmin con su identidad y contraseña', async () => {
   const root = mkdtempSync(join(tmpdir(), 'alivia-reset-')), dir = join(root, 'operation');

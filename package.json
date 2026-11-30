@@ -1,5 +1,5 @@
 {
-  "name": "reto21-piura-innova-mvp",
+  "name": "alivia",
   "version": "0.6.0",
   "private": true,
   "type": "module",
@@ -7,48 +7,45 @@
     "node": ">=22.16.0"
   },
   "scripts": {
-    "simulacro:preparar": "node scripts/initialize-clean.mjs --simulacro",
     "sistema:inicializar": "node scripts/initialize-clean.mjs",
     "accesos:retirar": "node scripts/retire-access.mjs",
-    "dev": "vite --host 127.0.0.1",
+    "dev": "npm run dev --workspace @alivia/web",
     "demo": "node scripts/start-team-demo.mjs",
-    "build": "tsc -b && vite build",
-    "start": "npm run build && node server/index.mjs",
-    "serve": "node server/index.mjs",
+    "build": "npm run build --workspace @alivia/web",
+    "start": "npm run build && node apps/api/src/index.mjs",
+    "serve": "node apps/api/src/index.mjs",
     "test": "node --test tests/*.test.mjs",
-    "escenario:finalizar": "node scripts/scenario-event.mjs",
     "cuentas:configurar": "node scripts/configure-account.mjs",
     "verificar:rendimiento": "node scripts/check-performance.mjs",
     "verificar:carga": "node scripts/check-load.mjs",
     "db:backup": "node scripts/database-backup.mjs",
     "db:restore": "node scripts/database-restore.mjs",
     "db:check": "node scripts/database-check.mjs",
-    "emergencia": "node scripts/emergency-admin.mjs",
     "responsables": "node scripts/responsible-admin.mjs",
     "operacion:inicializar": "node scripts/initialize-operation.mjs",
-    "sistema:reiniciar": "node scripts/reset-working-base.mjs"
-  },
-  "dependencies": {
-    "@fontsource/inter": "^5.2.8",
-    "exceljs": "^4.4.0",
-    "leaflet": "1.9.4",
-    "lucide-react": "^0.468.0",
-    "pdfkit": "^0.17.2",
-    "qrcode": "^1.5.4",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
-  },
-  "devDependencies": {
-    "@types/leaflet": "^1.9.21",
-    "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "typescript": "^5.9.3",
-    "vite": "^7.1.9"
+    "sistema:reiniciar": "node scripts/reset-working-base.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check:docs": "node scripts/check-documentation.mjs",
+    "check:postgres": "npm run check:postgres --workspace @alivia/api",
+    "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check package.json \"apps/*/package.json\" \"packages/*/package.json\" \"apps/*/tsconfig.json\" \"packages/*/tsconfig.json\" apps/api/scripts/check-postgres.ts eslint.config.mjs .devcontainer/devcontainer.json .devcontainer/compose.yaml compose.yaml .github/workflows/ci.yml \"docs/adr/*.md\" README.md"
   },
   "overrides": {
     "exceljs": {
       "uuid": "11.1.1"
     }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.0.0"
   }
 }

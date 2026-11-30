@@ -1,3 +1,4 @@
+import { supportPayload } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -6,10 +7,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
-import { createSeed } from '../server/seed.mjs';
-import { execute, validateState } from '../server/model.mjs';
-import { administerEmergency } from '../server/emergencies.mjs';
-import { openStore } from '../server/database.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { execute, validateState } from '../apps/api/src/model.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
 
 test('API local: sesiones, permisos, reintentos, concurrencia, exportables y recuperación', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'reto21-api-')), port = 4200 + Math.floor(Math.random() * 500), base = `http://127.0.0.1:${port}`;
@@ -20,11 +20,11 @@ test('API local: sesiones, permisos, reintentos, concurrencia, exportables y rec
   initial.responses = {}; initial.commands = {}; initial.inventoryRevision = 0;
   initial.lots.find(l => l.ngoId === mainUser.entityId && l.productId === 'kit-alimentario').physical = 100;
   for (const communeId of ['catacaos', 'catacaos']) execute(initial, initial.users.find(u => u.entityId === communeId), 'CREATE_REQUEST', { population: 100, situation: 'Caso de concurrencia ficticio', justification: 'Validación', duplicateReason: 'Segundo caso independiente de concurrencia', lines: [{ productId: 'kit-alimentario', quantity: 80 }] });
-  const candidates = initial.proposals.filter(p => p.state === 'PENDIENTE'); candidates.forEach(p => { p.lines[0].quantity = 80; });
+  const candidates = initial.requests.map(request => supportPayload(initial, request.id, 'acopio-amanecer'));
   validateState(initial); writeFileSync(join(dir, 'state.json'), JSON.stringify(initial));
   let child, serverDir = dir;
   async function start() {
-    child = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, PORT: String(port), RETO21_DATA_DIR: serverDir }, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, PORT: String(port), RETO21_DATA_DIR: serverDir }, stdio: ['ignore', 'pipe', 'pipe'] });
     await new Promise((resolve, reject) => { const timeout = setTimeout(() => reject(new Error('No arrancó el servidor de prueba.')), 15000); child.stdout.on('data', chunk => { if (String(chunk).includes('Prototipo local:')) { clearTimeout(timeout); resolve(); } }); child.on('error', reject); child.on('exit', code => { if (code) reject(new Error(`Servidor terminó: ${code}`)); }); });
   }
   async function stop() { if (!child || child.exitCode !== null) return; const exited = new Promise(resolve => child.once('exit', resolve)); child.kill('SIGTERM'); await exited; }
@@ -39,28 +39,16 @@ test('API local: sesiones, permisos, reintentos, concurrencia, exportables y rec
     finally { store.close(); }
     assert.equal((await login('manos@demo.local')).response.status, 401);
   });
-  const a = await login('amanecer@demo.local'), b = await login('puente@demo.local'), brigade = await login('brigada@demo.local'), commune = await login('catacaos@demo.local'), dc = await login('defensa@demo.local');
-  await t.test('catálogo y capa histórica requieren credenciales; geografía pública no expone datos operativos de otros actores', async () => {
-    for (const path of ['/api/geography/catalog', '/api/geography/flood-2017?bbox=-81,-6,-80,-5']) assert.equal((await fetch(base + path)).status, 401);
-    for (const cookie of [a.cookie, brigade.cookie, commune.cookie, dc.cookie]) {
-      const response = await fetch(base + '/api/geography/catalog', { headers: { Cookie: cookie } });
-      assert.equal(response.status, 200);
-      const data = await response.json(); assert.equal(data.localities.length, 36); assert.equal(data.flood.year, 2017);
-      for (const key of ['users', 'requests', 'lots', 'stock', 'passwordHash']) assert.equal(data[key], undefined);
-    }
-    const invalid = await fetch(base + '/api/geography/flood-2017?bbox=0,0,0,0', { headers: { Cookie: dc.cookie } });
-    assert.equal(invalid.status, 422);
-    const response = await fetch(base + '/api/geography/flood-2017?bbox=-81.4,-6.4,-79.9,-4.4', { headers: { Cookie: dc.cookie } });
-    const data = await response.json(); assert.equal(response.status, 200); assert.equal(data.metadata.visibleCount, 40457); assert.equal(data.metadata.needsZoom, true);
-  });
-  await t.test('ONG ajena y rol ajeno no aprueban; Defensa Civil no recibe inventario', async () => {
-    assert.equal((await action(b.cookie, 'DECIDE_PROPOSAL', { id: candidates[0].id, lines: candidates[0].lines })).status, 404);
-    assert.equal((await action(commune.cookie, 'DECIDE_PROPOSAL', { id: candidates[0].id, lines: candidates[0].lines })).status, 403);
-    const result = await state(dc.cookie); assert.deepEqual(result.stock, []); assert.deepEqual(result.lots, []); assert.deepEqual(result.warehouses, []);
+  const a = await login('amanecer@demo.local'), b = await login('puente@demo.local'), brigade = await login('brigada@demo.local'), commune = await login('catacaos@demo.local');
+  await t.test('los roles ajenos no comprometen stock de otro almacén', async () => {
+    assert.equal((await action(b.cookie, 'COMMIT_SUPPORT', candidates[0])).status, 404);
+    assert.equal((await action(commune.cookie, 'COMMIT_SUPPORT', candidates[0])).status, 403);
+    assert.deepEqual((await state(commune.cookie)).stock, []);
+    assert.equal((await login('defensa@demo.local')).response.status, 401);
   });
   let assignment;
   await t.test('dos aprobaciones concurrentes de 80 sobre 100 no reservan 160', async () => {
-    const results = await Promise.all(candidates.map(p => action(a.cookie, 'DECIDE_PROPOSAL', { id: p.id, lines: p.lines })));
+    const results = await Promise.all(candidates.map(payload => action(a.cookie, 'COMMIT_SUPPORT', payload)));
     assert.equal(results.filter(r => r.status === 200).length, 1); assert.equal(results.filter(r => r.status === 409).length, 1);
     assignment = results.find(r => r.status === 200).body.id;
     const after = await state(a.cookie); assert.equal(after.stock.find(s => s.productId === 'kit-alimentario').reserved, 80);
@@ -85,22 +73,8 @@ test('API local: sesiones, permisos, reintentos, concurrencia, exportables y rec
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(Buffer.from(await response.arrayBuffer())); assert.equal(workbook.getWorksheet('Manifiesto').getCell('C11').value, 80);
     const pdfResponse = await fetch(`${base}/api/receipts/${dispatchId}/acta.pdf`, { headers: { Cookie: commune.cookie } }); const pdf = Buffer.from(await pdfResponse.arrayBuffer()); assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     assert.match(pdf.toString('latin1'), /\/Type \/Pages\s+\/Count 1\b/, 'el pie del acta breve debe permanecer en su única página');
-    assert.equal((await fetch(`${base}/api/receipts/${dispatchId}/acta.pdf`, { headers: { Cookie: dc.cookie } })).status, 404);
+    assert.equal((await fetch(`${base}/api/receipts/${dispatchId}/acta.pdf`, { headers: { Cookie: b.cookie } })).status, 404);
     writeFileSync(join(dir, 'acta-verificada.pdf'), pdf);
-  });
-  await t.test('evento final se procesa una sola vez y el contenido permanece congelado', async () => {
-    writeFileSync(join(dir, 'scenario-event.json'), JSON.stringify({ id: 'fin-api', type: 'EMERGENCIA_FINALIZADA', emergencyId: 'lluvias-2026' }));
-    assert.equal((await state(dc.cookie)).reports.length, 0, 'GET no procesa el evento de archivo');
-    const admin = openStore(dir);
-    try {
-      const event = { emergencyId: initial.activeEmergencyId, operator: 'operador-prueba', reason: 'Cierre de la prueba HTTP' };
-      admin.update(d => administerEmergency(d, { ...event, action: 'close-assignments', eventId: 'cierre-http' }));
-      assert.throws(() => admin.update(d => administerEmergency(d, { ...event, action: 'finalize', eventId: 'final-http' })), /Conciliación pendiente/);
-      admin.update(d => execute(d, d.users.find(u => u.entityId === 'ong-amanecer'), 'RESOLVE_LOSS', { id: dispatchId, lines: [{ productId: 'kit-alimentario', quantity: 2 }], reason: 'Faltantes conciliados con brigada', location: 'Destino verificado de prueba' }));
-      for (let i = 0; i < 2; i++) admin.update(d => administerEmergency(d, { ...event, action: 'finalize', eventId: 'final-http' }));
-    } finally { admin.close(); }
-    const before = await state(dc.cookie), after = await state(dc.cookie); assert.equal(after.reports.length, 1); assert.deepEqual(before.reports, after.reports);
-    assert.ok(after.reports[0].audit.every(a => !a.type.includes('INVENTARIO')));
   });
   await t.test('reinicio y restauración de copia conservan registros y bitácora', async () => {
     const store = openStore(dir), persisted = store.read(); validateState(persisted);
@@ -120,5 +94,12 @@ test('API local: sesiones, permisos, reintentos, concurrencia, exportables y rec
     assert.equal((await action(session.cookie, 'RECEIVE', receiptInput, receiptKey)).status, 200);
     assert.equal((await state(session.cookie)).receipts.length, 1, 'el reintento tras restaurar no duplica la recepción');
   });
+  await t.test('la capa histórica se retira y los límites operativos de Piura siguen disponibles', async () => {
+    assert.equal((await fetch(base + '/api/geography/flood-2017?bbox=-81.4,-6.4,-79.9,-4.4')).status, 404);
+    const district = await fetch(base + '/api/territory/district/200104');
+    assert.equal(district.status, 200);
+    assert.equal((await district.json()).features[0].properties.code, '200104');
+  });
+
   console.log(`Artefactos de la prueba aislada: ${dir}`);
 });

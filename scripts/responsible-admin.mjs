@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { userInfo } from 'node:os';
-import { passwordRecord, defaultDataDirectory } from '../server/auth.mjs';
-import { openStore } from '../server/database.mjs';
+import { passwordRecord, defaultDataDirectory } from '../apps/api/src/auth.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
 const [action, userId] = process.argv.slice(2);
 if (!process.stdin.isTTY || !['replace', 'revoke'].includes(action) || !userId)
   throw new Error('Uso en terminal local autorizada: npm run responsables -- replace|revoke ID_PERSONA');

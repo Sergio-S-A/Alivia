@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
-import { demoPassword } from '../server/config.mjs';
-import { createSeed } from '../server/seed.mjs';
-import { execute, validateState } from '../server/model.mjs';
+import { demoPassword } from '../apps/api/src/config.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { execute, validateState } from '../apps/api/src/model.mjs';
 
 const fixture = createSeed(), com = fixture.users.find(u => u.entityId === 'catacaos'), ong = fixture.users.find(u => u.entityId === 'ong-amanecer');
 const stockInput = { productId: 'kit-alimentario', quantity: 1, warehouseId: 'acopio-amanecer', expiry: '2027-08-28', cap: null };
@@ -24,7 +24,7 @@ while (fixture.requests.length < 30) execute(fixture, com, 'CREATE_REQUEST', req
 validateState(fixture);
 const dir = mkdtempSync(join(tmpdir(), 'reto21-performance-')), port = 5400 + Math.floor(Math.random() * 400), base = `http://127.0.0.1:${port}`;
 writeFileSync(join(dir, 'state.json'), JSON.stringify(fixture));
-const child = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, PORT: String(port), RETO21_DATA_DIR: dir, RETO21_MODE: 'demo', NODE_ENV: 'test', PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
+const child = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, PORT: String(port), RETO21_DATA_DIR: dir, RETO21_MODE: 'demo', NODE_ENV: 'test', PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
 const rows = [];
 async function times(label, operation, thresholdMs) {
   const values = [];
@@ -43,14 +43,14 @@ try {
     const response = await fetch(`${base}/api/action`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json', 'X-Request-ID': randomUUID() }, body: JSON.stringify({ type, payload }) });
     assert.equal(response.status, 200); return response.json();
   }
-  for (const role of ['COM', 'ONG', 'BRI', 'DC']) {
+  for (const role of ['COM', 'ONG', 'BRI']) {
     const cookie = await login(fixture.users.find(u => u.role === role));
     await times(`Lectura de estado ${role}`, async () => { const response = await fetch(`${base}/api/state`, { headers: { Cookie: cookie } }); assert.equal(response.status, 200); await response.json(); }, 3000);
   }
-  await times('Ingreso de inventario y matching (API + disco)', () => command(cookieOng, 'ADD_STOCK', stockInput), 3000);
-  await times('Presentación de solicitud y matching (API + disco)', () => command(cookieCom, 'CREATE_REQUEST', { population: 4, situation: 'Validación de guardado', justification: 'Escenario ficticio', duplicateReason, lines: [{ productId: 'kit-alimentario', quantity: 1 }] }), 3000);
+  await times('Ingreso de inventario (API + disco)', () => command(cookieOng, 'ADD_STOCK', stockInput), 3000);
+  await times('Presentación de solicitud (API + disco)', () => command(cookieCom, 'CREATE_REQUEST', { population: 4, situation: 'Validación de guardado', justification: 'Escenario ficticio', duplicateReason, lines: [{ productId: 'kit-alimentario', quantity: 1 }] }), 3000);
   await times('Matching incluido en ingreso (modelo, corte fijo clonado)', () => { const d = structuredClone(fixture); execute(d, d.users.find(u => u.id === ong.id), 'ADD_STOCK', stockInput); validateState(d); }, 5000);
-  const report = { checkedAt: new Date().toISOString(), environment: { node: process.version, cpu: cpus()[0].model, deployment: 'Proceso Node único; SQLite WAL en disco local; medición secuencial HTTP loopback' }, fixture: { communes: fixture.communes.length, ngos: fixture.ngos.length, brigades: fixture.brigades.length, requests: fixture.requests.length, maxLines: Math.max(...fixture.requests.map(r => r.lines.length)), inventoryMovements: fixture.audit.filter(a => a.type.includes('INVENTARIO')).length }, rows, allPassed: rows.every(r => r.passed), scope: 'Lecturas por rol, ingresos, solicitudes y matching. No es una prueba de carga concurrente, disponibilidad pública ni latencia de teselas.' };
+  const report = { checkedAt: new Date().toISOString(), environment: { node: process.version, cpu: cpus()[0].model, deployment: 'Proceso Node único; SQLite WAL en disco local; medición secuencial HTTP loopback' }, fixture: { communes: fixture.communes.length, ngos: fixture.ngos.length, brigades: fixture.brigades.length, requests: fixture.requests.length, maxLines: Math.max(...fixture.requests.map(r => r.lines.length)), inventoryMovements: fixture.audit.filter(a => a.type.includes('INVENTARIO')).length }, rows, allPassed: rows.every(r => r.passed), scope: 'Lecturas por rol, ingresos, solicitudes. No es una prueba de carga concurrente, disponibilidad pública ni latencia de teselas.' };
   const reportPath = join(dir, 'rnf-06.json');
   writeFileSync(reportPath, JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ fixture: report.fixture, results: rows.map(({ operation, p95Ms, passed }) => ({ operation, p95Ms: Math.round(p95Ms), passed })) }, null, 2));

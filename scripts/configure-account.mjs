@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
-import { passwordRecord, defaultDataDirectory } from '../server/auth.mjs';
-import { openStore } from '../server/database.mjs';
+import { passwordRecord, defaultDataDirectory } from '../apps/api/src/auth.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
 
 const dir = defaultDataDirectory;
 if (!process.stdin.isTTY) throw new Error('Ejecuta este comando en una terminal interactiva; no pases contraseñas por argumentos.');

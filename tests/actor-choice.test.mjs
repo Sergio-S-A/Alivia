@@ -1,24 +1,25 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { emergencyFixture, fixturePassword } from './helpers/emergency-fixture.mjs';
-import { view } from '../server/model.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
+import { operationalFixture, fixturePassword } from './helpers/operational-fixture.mjs';
+import { view } from '../apps/api/src/model.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-const { supportMaximum } = await import(clientModuleUrl(new URL('../src/ngo-workflow.ts', import.meta.url)));
+const { supportMaximum } = await import(clientModuleUrl(new URL('../apps/web/src/ngo-workflow.ts', import.meta.url)));
 
 function actor(d, id) { return d.users.find(u => u.id === id); }
 function secondBrigade(f) {
   const user = f.person('segunda_brigada', 'BRI', 'Segunda brigada de regresión');
-  const admission = f.run(user, 'SUBMIT_BRIGADE', { name: 'Segundo equipo', zone: 'Zona de prueba', contact: '999000009' });
+  const admission = f.run(user, 'SUBMIT_BRIGADE', { administrativeArea: piuraArea, name: 'Segundo equipo', zone: 'Zona de prueba', contact: '999000009' });
   f.run(f.admin, 'REVIEW_BRIGADE', { id: admission.id, approve: true }); return user;
 }
 
 test('ONG elige una solicitud no propuesta, respetando saldo, stock y topes sin reservar dos veces', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const request = f.request(f.create(), 8);
     f.store.update(d => { d.proposals = []; d.caps[`${actor(d, f.ngo).entityId}:frazada`] = 3; });
@@ -39,7 +40,7 @@ test('ONG elige una solicitud no propuesta, respetando saldo, stock y topes sin 
 });
 
 test('preparar publica sin brigada ni custodia; solo la brigada asume y luego retira', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const assignment = f.accept(f.request(f.create(), 4)); f.prepare(assignment);
     let d = f.store.read(); assert.equal(d.dispatches.length, 0); assert.equal(d.lots[0].physical, 100); assert.equal(d.lots[0].reserved, 4);
@@ -59,7 +60,7 @@ test('preparar publica sin brigada ni custodia; solo la brigada asume y luego re
 });
 
 test('reclamar exige capacidad declarada, permisos y versión; caducidad y liberación impiden asumir', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const assignment = f.accept(f.request(f.create(), 4)); f.prepare(assignment);
     const body = { id: assignment, version: 1, capacityConfirmed: false };
@@ -77,7 +78,7 @@ test('reclamar exige capacidad declarada, permisos y versión; caducidad y liber
 });
 
 test('asignación antigua requiere aceptación explícita y no reutiliza la verificación de otra brigada', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const other = secondBrigade(f), assignment = f.accept(f.request(f.create(), 4)), dispatch = f.authorize(assignment);
     f.store.update(d => {
@@ -103,7 +104,7 @@ test('asignación antigua requiere aceptación explícita y no reutiliza la veri
 });
 
 test('sustituir lotes después de asumir exige una preparación nueva y versionada antes del retiro', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const assignment = f.accept(f.request(f.create(), 4)), dispatch = f.authorize(assignment);
     const lot = f.store.read().lots.find(l => l.reserved > 0);
@@ -125,7 +126,7 @@ test('sustituir lotes después de asumir exige una preparación nueva y versiona
 });
 
 test('la interfaz usa el compromiso efectivo al aplicar el tope después de una reposición', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const request = f.request(f.create(), 4), assignment = f.accept(request), dispatch = f.authorize(assignment);
     f.store.update(d => { d.caps[`${actor(d, f.ngo).entityId}:frazada`] = 4; });
@@ -143,11 +144,11 @@ test('la interfaz usa el compromiso efectivo al aplicar el tope después de una 
 });
 
 test('HTTP: solicitudes elegibles, publicación y aceptación concurrente/idempotente llegan por la API real', async t => {
-  const f = emergencyFixture(), second = secondBrigade(f);
+  const f = operationalFixture(), second = secondBrigade(f);
   const request = f.request(f.create(), 4); f.store.update(d => { d.proposals = []; });
   const probe = createServer(); await new Promise((done, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', done); });
   const port = probe.address().port; await new Promise(done => probe.close(done)); const base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: f.directory, HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { server.kill('SIGTERM'); f.store.close(); });
   await new Promise((done, reject) => { const timer = setTimeout(() => reject(Error('Servidor no disponible')), 12000); server.stdout.on('data', b => { if (String(b).includes('Prototipo local:')) { clearTimeout(timer); done(); } }); server.once('error', reject); server.once('exit', () => { clearTimeout(timer); reject(Error('El servidor terminó')); }); });
   const login = async (username, accessType) => {

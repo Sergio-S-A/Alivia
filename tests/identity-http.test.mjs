@@ -1,3 +1,4 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -5,14 +6,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { cleanUsernameState } from '../server/clean-start.mjs';
-import { administrativeMetadata } from '../server/administrative-territory.mjs';
+import { cleanUsernameState } from '../apps/api/src/clean-start.mjs';
+import { administrativeMetadata } from '../apps/api/src/administrative-territory.mjs';
 
 test('HTTP: acceso por perfil, usuarios concurrentes, altas e invitaciones, baja y territorio condicional', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'alivia-identity-http-')), { state, token } = cleanUsernameState('super_admin');
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
   const port = 7200 + Math.floor(Math.random() * 500), base = `http://127.0.0.1:${port}/api`, password = 'Acceso-sintetico-HTTP-2026!';
-  const server = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((done, reject) => { const timer = setTimeout(() => reject(Error('Servidor no disponible')), 15000); server.stdout.on('data', b => { if (String(b).includes('Prototipo local:')) { clearTimeout(timer); done(); } }); server.on('exit', () => { clearTimeout(timer); reject(Error('El servidor terminó')); }); });
   t.after(async () => { if (server.exitCode !== null) return; const stopped = new Promise(done => server.once('exit', done)); server.kill('SIGTERM'); await stopped; });
   async function call(path, payload, cookie, headers = {}) {
@@ -43,7 +44,7 @@ test('HTTP: acceso por perfil, usuarios concurrentes, altas e invitaciones, baja
   const administrativeArea = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
   const admission = await action(community.cookie, 'SUBMIT_COMMUNITY', { name: 'Comunidad HTTP por usuario', zone: '', population: null, position: [-5.2, -80.61], reference: 'Punto sintético', locationConfirmed: true, administrativeArea }); assert.equal(admission.status, 200);
   assert.equal((await action(admin.cookie, 'REVIEW_ADMISSION', { id: admission.body.id, approve: true })).status, 200);
-  const ngoAdmission = await action(ngo.cookie, 'SUBMIT_NGO', { name: 'ONG HTTP por usuario', zone: 'Localidad sintética', contact: '+51912345678' });
+  const ngoAdmission = await action(ngo.cookie, 'SUBMIT_NGO', { administrativeArea: piuraArea, name: 'ONG HTTP por usuario', zone: 'Localidad sintética', contact: '+51912345678' });
   const registeredNgo = await action(admin.cookie, 'REVIEW_NGO', { id: ngoAdmission.body.id, approve: true }); assert.equal(registeredNgo.status, 200);
   assert.equal((await action(ngo.cookie, 'ADD_LOGIN_ACCESS', { accessType: 'COM', username: 'pepe' })).status, 409);
   const operationId = (await screen(ngo.cookie, '/ong/dashboard')).body.operationId; assert.equal(typeof operationId, 'string');

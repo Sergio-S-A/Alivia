@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import assert from 'node:assert/strict';
-import { preparePublicDemo } from '../server/public-demo.mjs';
+import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
 
 async function unusedPort() {
   const socket = createServer();
@@ -59,7 +59,7 @@ const dir = join(mkdtempSync(join(tmpdir(), 'alivia-load-')), 'data');
 preparePublicDemo(dir);
 const port = await unusedPort();
 const base = `http://127.0.0.1:${port}`;
-const child = spawn(process.execPath, ['server/index.mjs'], {
+const child = spawn(process.execPath, ['apps/api/src/index.mjs'], {
   cwd: resolve('.'),
   env: {
     ...process.env,
@@ -115,7 +115,6 @@ try {
     { accessType: 'COM', username: 'jose.ramos', screen: '/comuna/dashboard' },
     { accessType: 'ONG', username: 'pablo.rivas', screen: '/ong/dashboard' },
     { accessType: 'BRI', username: 'diego.salazar', screen: '/brigada/dashboard' },
-    { accessType: 'DC', username: 'ana.campos', screen: '/defensa-civil/dashboard' },
   ];
   const cookiesByRole = new Map();
   const logins = await runPool(40, 20, async i => {

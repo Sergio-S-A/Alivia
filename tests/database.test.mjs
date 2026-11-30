@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore } from '../server/database.mjs';
-import { createSeed } from '../server/seed.mjs';
-import { execute } from '../server/model.mjs';
-import { configuredUsers, passwordRecord, validPassword } from '../server/auth.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { execute } from '../apps/api/src/model.mjs';
+import { configuredUsers, passwordRecord, validPassword } from '../apps/api/src/auth.mjs';
 
 const dirFor = () => mkdtempSync(join(tmpdir(), 'reto21-sqlite-'));
 const stockInput = { productId: 'frazada', warehouseId: 'acopio-amanecer', quantity: 1, cap: null };
@@ -91,7 +91,7 @@ test('SQLite no sustituye un archivo inválido por un escenario nuevo', () => {
     finally { raw.close(); }
 });
 
-test('SQLite revierte inventario, matching, bitácora y reintentos juntos ante un fallo', () => {
+test('SQLite revierte inventario, bitácora y reintentos juntos ante un fallo', () => {
     const store = openStore(dirFor());
     try {
         const initial = store.read();
@@ -186,16 +186,15 @@ test('SQLite dos escritores no reservan 160 unidades cuando solo hay 100 disponi
         const ngo = d.users.find(u => u.role === 'ONG'), com = d.users.find(u => u.entityId === 'catacaos');
         d.lots.find(l => l.ngoId === ngo.entityId && l.productId === 'kit-alimentario').physical = 100;
         for (let i = 0; i < 2; i++) execute(d, com, 'CREATE_REQUEST', { population: 100, situation: 'Prueba aislada', justification: 'Concurrencia', duplicateReason: 'Segundo caso independiente de concurrencia', lines: [{ productId: 'kit-alimentario', quantity: 80 }] });
-        d.proposals.filter(p => p.state === 'PENDIENTE').forEach(p => { p.lines[0].quantity = 80; });
     });
-    const proposals = store.read().proposals.filter(p => p.state === 'PENDIENTE');
-    assert.equal(proposals.length, 2);
-    const databaseModule = new URL('../server/database.mjs', import.meta.url).href;
-    const modelModule = new URL('../server/model.mjs', import.meta.url).href;
+    const requests = store.read().requests;
+    assert.equal(requests.length, 2);
+    const databaseModule = new URL('../apps/api/src/database.mjs', import.meta.url).href;
+    const modelModule = new URL('../apps/api/src/model.mjs', import.meta.url).href;
     const program = `import {openStore} from ${JSON.stringify(databaseModule)}; import {execute} from ${JSON.stringify(modelModule)};
         const s=openStore(process.argv[1]); process.send('ready');
-        process.once('message', () => { let status=200; try { s.update(d => { const p=d.proposals.find(p=>p.id===process.argv[2]); return execute(d,d.users.find(u=>u.role==='ONG'&&u.entityId===p.ngoId),'DECIDE_PROPOSAL',{id:p.id,lines:p.lines}); }); } catch(e) { status=e.status??500; } s.close(); process.send({status}); process.disconnect(); });`;
-    const children = proposals.map(p => spawn(process.execPath, ['--input-type=module', '-e', program, dir, p.id], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }));
+        process.once('message', () => { let status=200; try { s.update(d => { const request=d.requests.find(r=>r.id===process.argv[2]); const user=d.users.find(u=>u.entityId==='ong-amanecer'); return execute(d,user,'COMMIT_SUPPORT',{id:request.id,version:request.version,warehouseId:'acopio-amanecer',lines:request.lines}); }); } catch(e) { status=e.status??500; } s.close(); process.send({status}); process.disconnect(); });`;
+    const children = requests.map(r => spawn(process.execPath, ['--input-type=module', '-e', program, dir, r.id], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }));
     try {
         await Promise.all(children.map(child => new Promise((resolve, reject) => {
             child.once('message', resolve); child.once('error', reject); child.once('exit', code => reject(new Error(`Escritor terminó: ${code}`)));
@@ -221,15 +220,15 @@ test('SQLite dos ONG concurrentes no comprometen 160 para una necesidad de 100',
         for (const ngo of ['ong-amanecer', 'ong-puente']) d.lots.find(l => l.ngoId === ngo && l.productId === 'kit-alimentario').physical = 100;
         execute(d, d.users.find(u => u.entityId === 'catacaos'), 'CREATE_REQUEST', { population: 100, situation: 'Prueba aislada entre ONG', justification: 'Concurrencia sobre una misma necesidad', lines: [{ productId: 'kit-alimentario', quantity: 100 }] });
     });
-    const proposals = store.read().proposals.filter(p => p.state === 'PENDIENTE');
-    assert.equal(proposals.length, 2);
-    const program = `import {openStore} from ${JSON.stringify(new URL('../server/database.mjs', import.meta.url).href)};
-      import {execute} from ${JSON.stringify(new URL('../server/model.mjs', import.meta.url).href)};
+    const [request] = store.read().requests;
+    assert.ok(request);
+    const program = `import {openStore} from ${JSON.stringify(new URL('../apps/api/src/database.mjs', import.meta.url).href)};
+      import {execute} from ${JSON.stringify(new URL('../apps/api/src/model.mjs', import.meta.url).href)};
       const store=openStore(process.argv[1]); process.send('ready');
-      process.once('message',()=>{let status=200;try{store.update(d=>{const p=d.proposals.find(p=>p.id===process.argv[2]);
-        return execute(d,d.users.find(u=>u.role==='ONG'&&u.entityId===p.ngoId),'DECIDE_PROPOSAL',{id:p.id,lines:[{productId:'kit-alimentario',quantity:80}]});});}
+      process.once('message',()=>{let status=200;try{store.update(d=>{const request=d.requests.find(r=>r.id===process.argv[2]); const user=d.users.find(u=>u.entityId===process.argv[3]);
+        return execute(d,user,'COMMIT_SUPPORT',{id:request.id,version:request.version,warehouseId:d.warehouses.find(w=>w.ngoId===user.entityId).id,lines:[{productId:'kit-alimentario',quantity:80}]});});}
         catch(e){status=e.status??500;}store.close();process.send({status});process.disconnect();});`;
-    const children = proposals.map(p => spawn(process.execPath, ['--input-type=module', '-e', program, dir, p.id], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }));
+    const children = ['ong-amanecer','ong-puente'].map(ngoId => spawn(process.execPath, ['--input-type=module', '-e', program, dir, request.id, ngoId], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }));
     try {
         await Promise.all(children.map(child => new Promise((resolve, reject) => { child.once('message', resolve); child.once('error', reject); child.once('exit', code => reject(new Error(`Escritor terminó ${code}`))); })));
         const results = children.map(child => new Promise((resolve, reject) => { child.once('message', resolve); child.once('error', reject); }));

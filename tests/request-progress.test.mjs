@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clientModuleUrl } from './helpers/client-module.mjs';
 
-const { communityRequestStep } = await import(clientModuleUrl(new URL('../src/request-progress.ts', import.meta.url)));
+const { communityRequestStep } = await import(clientModuleUrl(new URL('../apps/web/src/request-progress.ts', import.meta.url)));
 const request = { id: 'request-test', state: 'PRESENTADA', balance: [{ received: 0 }] };
 const data = { communityAccessVersion: 1, user: { communityRole: 'REPRESENTATIVE' }, receipts: [], assignments: [] };
 const dispatch = { id: 'dispatch-test', state: 'LLEGADA_REGISTRADA' };

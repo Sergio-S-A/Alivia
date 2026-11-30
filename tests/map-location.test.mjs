@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { transpileModule, ModuleKind, ScriptTarget } from 'typescript';
 
 // Exercise the browser helper without requesting a real person's position in automated tests.
-const source = readFileSync(new URL('../src/map-location.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/web/src/map-location.ts', import.meta.url), 'utf8');
 const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText;
 const { isMapPosition, requestCurrentLocation } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const example = { coords: { latitude: -5.1773764, longitude: -80.639293, accuracy: 25 }, timestamp: 1791600000000 };

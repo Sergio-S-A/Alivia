@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
 
 function home(f, context) {
   const state = f.store.read(), user = state.users.find(u => u.id === f.representative);
   return projectWorkspace(state, user, workspaceLocation(`/comuna/dashboard?emergency=${context}`, user), 'test');
 }
 
-test('la pantalla principal conserva perfil, puntos y membresías al cambiar la selección de emergencia', () => {
-  const f = emergencyFixture();
+test('la pantalla principal conserva perfil, puntos y membresías incluso con enlaces antiguos', () => {
+  const f = operationalFixture();
   try {
     const event = f.create();
     const commune = f.store.read().communes.find(c => c.id === f.communeId);
@@ -25,14 +25,14 @@ test('la pantalla principal conserva perfil, puntos y membresías al cambiar la 
       assert.equal(data.memberships[0].communeId, f.communeId);
       assert.equal(data.user.communityRole, 'REPRESENTATIVE');
       assert.ok(data.user.permissions.includes('requests'));
-      assert.equal(data.workspace.summary.requests, context === 'none' ? 0 : 1);
+      assert.equal(data.workspace.summary.requests, 1);
     }
     assert.deepEqual(f.store.read(), before, 'consultar el perfil y los avisos no ejecuta operaciones');
   } finally { f.store.close(); }
 });
 
 test('los avisos de la pantalla principal cuentan todas las llegadas aunque los datos de tareas estén recortados', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const event = f.create();
     for (let i = 0; i < 9; i++) {

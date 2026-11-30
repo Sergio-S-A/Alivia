@@ -1,20 +1,22 @@
+import { supportPayload } from './helpers/operation-inputs.mjs';
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore } from '../server/database.mjs';
-import { cleanState } from '../server/clean-start.mjs';
-import { activateAdministrator, registerIdentity, communityView } from '../server/communities.mjs';
-import { execute, validateState, view, matching } from '../server/model.mjs';
-import { createSeed } from '../server/seed.mjs';
-import { communityActor } from '../server/community-access.mjs';
-import { initializeNgoAccess } from '../server/ngo-access.mjs';
-import { initializeResponderAccess } from '../server/responder-access.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { cleanState } from '../apps/api/src/clean-start.mjs';
+import { activateAdministrator, registerIdentity, communityView } from '../apps/api/src/communities.mjs';
+import { execute, validateState, view } from '../apps/api/src/model.mjs';
+import { createSeed } from '../apps/api/src/seed.mjs';
+import { communityActor } from '../apps/api/src/community-access.mjs';
+import { initializeNgoAccess } from '../apps/api/src/ngo-access.mjs';
+import { initializeResponderAccess } from '../apps/api/src/responder-access.mjs';
 import ExcelJS from 'exceljs';
-import { manifest } from '../server/documents.mjs';
-import { routesWorkbook } from '../server/report-documents.mjs';
+import { manifest } from '../apps/api/src/documents.mjs';
+import { routesWorkbook } from '../apps/api/src/report-documents.mjs';
 
 const password = 'Solo-cuenta-sintetica-2026!';
 const profile = { name: 'Comunidad de prueba', zone: 'Localidad de prueba', population: null, position: [-5.19, -80.63], reference: 'Referencia declarada para pruebas', locationConfirmed: true };
@@ -27,7 +29,7 @@ function fixture() {
   const person = (name, email) => store.enroll(d => registerIdentity(d, { name, email, password })).user.id;
   const run = (userId, type, body) => store.update(d => execute(d, d.users.find(u => u.id === userId), type, body));
   const representativeId = person('Representante de prueba', 'rep@example.test');
-  const admissionId = run(representativeId, 'SUBMIT_COMMUNITY', profile).id;
+  const admissionId = run(representativeId, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea: piuraArea }).id;
   const communeId = run(adminId, 'REVIEW_ADMISSION', { id: admissionId, approve: true }).id;
   return { store, adminId, representativeId, communeId, person, run };
 }
@@ -50,15 +52,15 @@ test('alta por solicitud exige autorización y registra origen, autor y comunida
     assert.equal(commune.authorizedBy, f.adminId); assert.equal(admission.applicantId, f.representativeId);
     const other = f.person('Otro', 'other@example.test');
     assert.throws(() => f.run(other, 'REVIEW_ADMISSION', { id: admission.id, approve: true }), e => e.status === 403);
-    assert.throws(() => f.run(other, 'SUBMIT_COMMUNITY', { ...profile, name: 'Nombre distinto', position: [91, 0] }), /ubicación/);
+    assert.throws(() => f.run(other, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, ...profile, name: 'Nombre distinto', position: [91, 0] }), /ubicación/);
     assert.throws(() => f.run(other, 'CREATE_REQUEST', { population: 1, situation: 'Prueba', justification: 'Prueba', lines: [{ productId: 'agua', quantity: 1 }], destinationConfirmed: true }), e => e.status === 403);
     const nextProfile = { ...profile, name: 'Comunidad por revisar' };
-    const second = f.run(other, 'SUBMIT_COMMUNITY', nextProfile);
+    const second = f.run(other, 'SUBMIT_COMMUNITY', { ...nextProfile, administrativeArea: piuraArea });
     assert.throws(() => f.run(f.adminId, 'REVIEW_ADMISSION', { id: second.id, approve: false }), /motivo/);
     f.run(f.adminId, 'REVIEW_ADMISSION', { id: second.id, approve: false, reason: 'Falta completar la revisión de prueba' });
     const own = view(f.store.queryScope(f.store.user(other)), f.store.user(other));
     assert.equal(own.admissions[0].reason, 'Falta completar la revisión de prueba');
-    assert.ok(f.run(other, 'SUBMIT_COMMUNITY', nextProfile).id, 'puede enviar otra solicitud tras el rechazo');
+    assert.ok(f.run(other, 'SUBMIT_COMMUNITY', { ...nextProfile, administrativeArea: piuraArea }).id, 'puede enviar otra solicitud tras el rechazo');
     assert.equal(f.store.queryScope(f.store.user(other)).users.length, 1);
   } finally { f.store.close(); }
 });
@@ -69,7 +71,7 @@ test('invitación de alta es específica, revocable, de un uso y evita una segun
     const invited = f.run(f.adminId, 'INVITE_COMMUNITY', { email: 'invited@example.test' });
     assert.throws(() => f.store.enroll(d => registerIdentity(d, { name: 'Ajeno', email: 'ajeno@example.test', password, invitationToken: invited.invitationToken })), e => e.status === 403);
     const person = f.store.enroll(d => registerIdentity(d, { name: 'Invitado', email: 'invited@example.test', password, invitationToken: invited.invitationToken })).user;
-    const result = f.run(person.id, 'SUBMIT_COMMUNITY', { ...profile, name: 'Segunda comunidad' });
+    const result = f.run(person.id, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, ...profile, name: 'Segunda comunidad' });
     assert.equal(f.store.read().communes.find(c => c.id === result.id).authorizedBy, f.adminId);
     assert.throws(() => f.run(person.id, 'ACCEPT_INVITATION', { token: invited.invitationToken }), e => e.status === 410);
     const revoked = f.run(f.adminId, 'INVITE_COMMUNITY', { email: 'revoked@example.test' });
@@ -210,7 +212,7 @@ test('superadmin puede recuperar la representación sin colaboradores previos me
   } finally { f.store.close(); }
 });
 
-test('solicitud sin emergencia conserva matching, reserva, retiro, llegada, recepción y destino en exportables', async () => {
+test('solicitud sin emergencia conserva compromiso directo, reserva, retiro, llegada, recepción y destino en exportables', async () => {
   const f = fixture();
   try {
     const seed = createSeed();
@@ -224,9 +226,9 @@ test('solicitud sin emergencia conserva matching, reserva, retiro, llegada, rece
       d.graph = { nodes: [{ id: warehouseId, position: d.warehouses[0].position }, { id: f.communeId, position: d.communes[0].position }], endpoints: {}, edges: [{ id: 'test-road', from: warehouseId, to: f.communeId, distance: 1 }], source: 'Grafo sintético de prueba' };
     });
     const requestId = f.run(f.representativeId, 'CREATE_REQUEST', { emergencyId: null, population: 2, situation: 'Prueba de flujo', justification: 'Motivo de prueba', destinationConfirmed: true, destinationVersion: 1, lines: [{ productId: 'frazada', quantity: 2 }] }).id;
-    let d = f.store.read(); const proposal = d.proposals.find(p => p.requestId === requestId && p.warehouseId === d.warehouses[0].id && p.state === 'PENDIENTE');
-    const ngo = d.users.find(u => u.entityId === proposal.ngoId), brigade = d.users.find(u => u.role === 'BRI');
-    const assignmentId = f.run(ngo.id, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
+    let d = f.store.read(); const warehouse = d.warehouses[0];
+    const ngo = d.users.find(u => u.entityId === warehouse.ngoId), brigade = d.users.find(u => u.role === 'BRI');
+    const assignmentId = f.run(ngo.id, 'COMMIT_SUPPORT', supportPayload(d, requestId, warehouse.id)).id;
     f.run(ngo.id, 'PREPARE_DELIVERY', { id: assignmentId, confirmed: true, version: 0 });
     const dispatchId = f.run(brigade.id, 'CLAIM_DELIVERY', { id: assignmentId, version: 1, capacityConfirmed: true }).id;
     f.run(brigade.id, 'VERIFY_ROUTE', { id: dispatchId, available: true, source: 'Verificación sintética de prueba', location: 'Origen de prueba' });
@@ -331,12 +333,10 @@ test('colaborador recepcionista con permiso receipts puede confirmar entregas co
     }).id;
 
     const d = f.store.read();
-    const proposal = d.proposals.find(
-      p => p.requestId === requestId && p.warehouseId === d.warehouses[0].id && p.state === 'PENDIENTE',
-    );
-    const ngo = d.users.find(u => u.entityId === proposal.ngoId);
+    const warehouse = d.warehouses[0];
+    const ngo = d.users.find(u => u.entityId === warehouse.ngoId);
     const brigade = d.users.find(u => u.role === 'BRI');
-    const assignmentId = f.run(ngo.id, 'DECIDE_PROPOSAL', { id: proposal.id, lines: proposal.lines }).id;
+    const assignmentId = f.run(ngo.id, 'COMMIT_SUPPORT', supportPayload(d, requestId, warehouse.id)).id;
     f.run(ngo.id, 'PREPARE_DELIVERY', { id: assignmentId, confirmed: true, version: 0 });
     const dispatchId = f.run(brigade.id, 'CLAIM_DELIVERY', {
       id: assignmentId,

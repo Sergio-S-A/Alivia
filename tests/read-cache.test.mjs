@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const compile = source => 'data:text/javascript;base64,'+Buffer.from(ts.transpile(source,{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022})).toString('base64');
-const api = compile(readFileSync('src/api.ts','utf8'));
-const {cachedRead,clearReadCache,invalidateWorkspace} = await import(compile(readFileSync('src/read-cache.ts','utf8').replace("'./api'",JSON.stringify(api))));
+const api = compile(readFileSync(new URL('../apps/web/src/api.ts', import.meta.url),'utf8'));
+const {cachedRead,clearReadCache,invalidateWorkspace} = await import(compile(readFileSync(new URL('../apps/web/src/read-cache.ts', import.meta.url),'utf8').replace("'./api'",JSON.stringify(api))));
 
 test('cliente reutiliza 304, agrupa consultas y descarta caché de respuestas anteriores a una operación', async()=>{
   const original=globalThis.fetch;let calls=0,finish;

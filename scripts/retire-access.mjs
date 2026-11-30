@@ -1,7 +1,7 @@
 import { DatabaseSync, backup } from 'node:sqlite';
 import { mkdirSync, openSync, closeSync, chmodSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { openStore } from '../server/database.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
 
 const [directory, operator, ...options] = process.argv.slice(2);
 if (!directory || !operator || options.some(o => o !== '--apply')) throw new Error('Uso: npm run accesos:retirar -- DIRECTORIO OPERADOR [--apply]');

@@ -1,0 +1,12 @@
+{
+  "name": "@alivia/contracts",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.mjs": "./src/*.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

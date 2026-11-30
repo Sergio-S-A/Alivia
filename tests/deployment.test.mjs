@@ -47,19 +47,21 @@ async function start(t, overrides = {}) {
   }) };
 }
 
-test('demo desplegable: NODE_ENV production mantiene acceso por los cuatro roles y geografía autenticada', async t => {
+test('NODE_ENV production conserva los accesos operativos y la geometría de Piura', async t => {
   const server = await start(t);
-  assert.deepEqual(await (await fetch(`${server.base}/api/health`)).json(), { ok: true, schemaVersion: 7, maintenance: { ok: true } });
-  assert.equal((await fetch(`${server.base}/api/geography/catalog`)).status, 401);
-  assert.equal((await (await fetch(`${server.base}/api/demo-accounts`)).json()).length, 12);
-  for (const [email, role] of [['catacaos@demo.local', 'COM'], ['amanecer@demo.local', 'ONG'], ['brigada@demo.local', 'BRI'], ['defensa@demo.local', 'DC']]) {
-    const login = await server.login(email); assert.equal(login.status, 200);
+  assert.deepEqual(await (await fetch(server.base + '/api/health')).json(), { ok: true, schemaVersion: 7, maintenance: { ok: true } });
+  assert.equal((await fetch(server.base + '/api/demo-accounts')).status, 404);
+  assert.equal((await fetch(server.base + '/api/geography/catalog')).status, 404);
+  for (const [email, role] of [['catacaos@demo.local', 'COM'], ['amanecer@demo.local', 'ONG'], ['brigada@demo.local', 'BRI']]) {
+    const login = await server.login(email);
+    assert.equal(login.status, 200);
     const cookie = login.headers.get('set-cookie').split(';')[0];
-    const state = await (await fetch(`${server.base}/api/state`, { headers: { Cookie: cookie } })).json();
-    assert.equal(state.user.role, role); assert.equal(state.demoMode, true); assert.equal(state.simulatedOperations, true);
-    const catalog = await (await fetch(`${server.base}/api/geography/catalog`, { headers: { Cookie: cookie } })).json();
-    assert.equal(catalog.localities.length, 36); assert.equal(catalog.flood.featureCount, 40457);
+    const state = await (await fetch(server.base + '/api/state', { headers: { Cookie: cookie } })).json();
+    assert.equal(state.user.role, role);
   }
+  assert.equal((await server.login('defensa@demo.local')).status, 401);
+  const district = await (await fetch(server.base + '/api/territory/district/200104')).json();
+  assert.equal(district.features[0].properties.code, '200104');
 });
 
 test('despliegue: primer arranque reserva Superadmin, activa cuentas propias y las conserva al reiniciar', async t => {
@@ -71,7 +73,7 @@ test('despliegue: primer arranque reserva Superadmin, activa cuentas propias y l
   const server = await start(t, env);
   const status = await (await fetch(`${server.base}/api/public-status`)).json();
   assert.deepEqual(status, { trainingWorkspace: false, setupPending: true, registrationEnabled: false, usernameAccess: true, setupUsername: 'superadmin' });
-  assert.deepEqual(await (await fetch(`${server.base}/api/demo-accounts`)).json(), []);
+  assert.equal((await fetch(`${server.base}/api/demo-accounts`)).status, 404);
   const setupFile = join(directory, 'configuracion-inicial.txt'), setup = readFileSync(setupFile, 'utf8');
   const token = setup.match(/\n([a-f0-9]{64})\n/)[1], password = 'Acceso-sintetico-despliegue-2026!';
   assert.equal(statSync(setupFile).mode & 0o777, 0o600);
@@ -128,23 +130,23 @@ test('despliegue: exige un usuario inicial válido antes de crear una instalaci�
 test('Render usa el origen HTTPS asignado, emite cookie Secure y rechaza otro origen', async t => {
   const origin = 'https://reto21-demo.example.test';
   const server = await start(t, { RENDER_EXTERNAL_URL: origin });
-  const login = await server.login('defensa@demo.local', origin);
+  const login = await server.login('brigada@demo.local', origin);
   assert.equal(login.status, 200);
   assert.match(login.headers.get('set-cookie'), /; Secure/);
   assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
-  assert.equal((await server.login('defensa@demo.local', 'https://otro.example.test')).status, 403);
+  assert.equal((await server.login('brigada@demo.local', 'https://otro.example.test')).status, 403);
 });
 
 test('PUBLIC_ORIGIN prevalece para un dominio propio sobre RENDER_EXTERNAL_URL', async t => {
   const origin = 'https://piura.example.test', assigned = 'https://reto21-demo.example.test';
   const server = await start(t, { PUBLIC_ORIGIN: origin, RENDER_EXTERNAL_URL: assigned });
-  assert.equal((await server.login('defensa@demo.local', origin)).status, 200);
-  assert.equal((await server.login('defensa@demo.local', assigned)).status, 403);
+  assert.equal((await server.login('brigada@demo.local', origin)).status, 200);
+  assert.equal((await server.login('brigada@demo.local', assigned)).status, 403);
 });
 
 test('production sin modo demo sigue exigiendo cuentas propias', async () => {
   const port = await unusedPort();
-  const child = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: {
+  const child = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: {
     ...process.env, NODE_ENV: 'production', RETO21_MODE: '', PUBLIC_ORIGIN: '', RENDER_EXTERNAL_URL: '',
     PORT: String(port), RETO21_DATA_DIR: mkdtempSync(join(tmpdir(), 'reto21-private-')),
     RETO21_ACCOUNTS_FILE: join(tmpdir(), `reto21-no-accounts-${port}.json`)

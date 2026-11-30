@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transpileModule, ModuleKind, ScriptTarget } from 'typescript';
 
-const source = readFileSync(new URL('../src/receipt-input.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../apps/web/src/receipt-input.ts', import.meta.url), 'utf8');
 const compiled = transpileModule(source, { compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 } }).outputText;
 const { updateReceiptQuantity, receiptInputErrors, reviewPriorReceiptCounts, receiptPayloadLines } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const sent = [{ productId: 'kit-alimentario', quantity: 10 }];

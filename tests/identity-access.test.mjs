@@ -1,3 +1,4 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
@@ -6,12 +7,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { cleanUsernameState } from '../server/clean-start.mjs';
-import { openStore } from '../server/database.mjs';
-import { activateAdministrator, findInvitation, registerIdentity } from '../server/communities.mjs';
-import { execute, view } from '../server/model.mjs';
-import { aliasFor, publicIdentity, selectLoginContext } from '../server/identity-access.mjs';
-import { administrativeList, administrativeMetadata, districtGeometry, resolveAdministrativeArea } from '../server/administrative-territory.mjs';
+import { cleanUsernameState } from '../apps/api/src/clean-start.mjs';
+import { openStore } from '../apps/api/src/database.mjs';
+import { activateAdministrator, findInvitation, registerIdentity } from '../apps/api/src/communities.mjs';
+import { execute, view } from '../apps/api/src/model.mjs';
+import { aliasFor, publicIdentity, selectLoginContext } from '../apps/api/src/identity-access.mjs';
+import { administrativeList, administrativeMetadata, districtGeometry, resolveAdministrativeArea } from '../apps/api/src/administrative-territory.mjs';
 
 const password = 'Cuenta-sintetica-por-usuario-2026!';
 const area = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
@@ -58,7 +59,7 @@ test('invitación reserva un usuario, respeta destinatario, caducidad y evita un
     const invited = f.person('INVITADA', 'COM', invite.invitationToken);
     assert.equal(f.screen(invited).admissions[0].state, 'INVITED');
     assert.throws(() => f.run(invited, 'ACCEPT_INVITATION', { token: invite.invitationToken }), e => e.status === 410);
-    f.run(invited, 'SUBMIT_COMMUNITY', profile);
+    f.run(invited, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea: piuraArea });
     const existing = f.person('existente', 'COM'), other = f.person('existente', 'ONG');
     const bound = f.run(f.admin, 'INVITE_COMMUNITY', { username: 'existente' });
     assert.equal(findInvitation(f.store.read(), bound.invitationToken).targetUserId, existing);
@@ -75,12 +76,12 @@ test('varios accesos conservan identidad y contraseña sin conceder permisos ope
   try {
     const person = f.person('personal'), originalCredential = f.store.credential(person);
     assert.throws(() => f.run(person, 'ADD_LOGIN_ACCESS', { accessType: 'ADMIN', username: 'super_extra' }), e => e.status === 403);
-    assert.throws(() => f.run(person, 'SUBMIT_NGO', { name: 'ONG sintética', zone: 'Localidad de prueba', contact: '+51912345678' }), e => e.status === 409);
+    assert.throws(() => f.run(person, 'SUBMIT_NGO', { administrativeArea: piuraArea, name: 'ONG sintética', zone: 'Localidad de prueba', contact: '+51912345678' }), e => e.status === 409);
     f.run(person, 'ADD_LOGIN_ACCESS', { accessType: 'ONG', username: 'personal_ong' });
     assert.equal(f.store.user(person).role, 'PENDING');
     f.store.update(d => selectLoginContext(d, d.users.find(u => u.id === person), 'ONG'));
     assert.equal(f.screen(person).user.accessType, 'ONG');
-    const requested = f.run(person, 'SUBMIT_NGO', { name: 'ONG sintética', zone: 'Localidad de prueba', contact: '+51912345678' });
+    const requested = f.run(person, 'SUBMIT_NGO', { administrativeArea: piuraArea, name: 'ONG sintética', zone: 'Localidad de prueba', contact: '+51912345678' });
     f.run(f.admin, 'REVIEW_NGO', { id: requested.id, approve: true });
     assert.equal(f.screen(person).user.role, 'ONG');
     assert.deepEqual(f.store.credential(person), originalCredential);
@@ -94,7 +95,7 @@ test('varios accesos conservan identidad y contraseña sin conceder permisos ope
 test('baja lógica conserva usuario e historia, revoca sesiones y bloquea al responsable hasta su relevo', () => {
   const f = fixture();
   try {
-    const owner = f.person('representante'), submitted = f.run(owner, 'SUBMIT_COMMUNITY', profile);
+    const owner = f.person('representante'), submitted = f.run(owner, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea: piuraArea });
     f.run(f.admin, 'REVIEW_ADMISSION', { id: submitted.id, approve: true });
     assert.throws(() => f.run(f.admin, 'SET_ACCOUNT_STATE', { id: owner, version: 1, state: 'DELETED', reason: 'Prueba de protección' }), e => e.status === 409);
     assert.throws(() => f.run(f.admin, 'SET_ACCOUNT_STATE', { id: f.admin, version: 1, state: 'SUSPENDED', reason: 'Prueba de protección' }), e => [403, 409].includes(e.status));
@@ -114,12 +115,12 @@ test('baja lógica conserva usuario e historia, revoca sesiones y bloquea al res
 });
 
 test('catálogo INEI conserva códigos, jerarquía y geometrías originales verificables', () => {
-  const catalog = JSON.parse(readFileSync(new URL('../server/data/peru/catalog.json', import.meta.url), 'utf8'));
+  const catalog = JSON.parse(readFileSync(new URL('../apps/api/src/data/peru/catalog.json', import.meta.url), 'utf8'));
   assert.deepEqual(catalog.metadata.counts, { departments: 25, provinces: 196, districts: 1890 });
   assert.equal(new Set(catalog.districts.map(d => d.code)).size, 1890);
   for (const row of catalog.districts) { assert.match(row.code, /^\d{6}$/); assert.equal(row.code.slice(0, 4), row.provinceCode); assert.equal(row.code.slice(0, 2), row.departmentCode); }
   for (const file of catalog.metadata.geometryFiles) {
-    const buffer = readFileSync(new URL('../server/data/peru/' + file.file, import.meta.url));
+    const buffer = readFileSync(new URL('../apps/api/src/data/peru/' + file.file, import.meta.url));
     assert.equal(createHash('sha256').update(buffer).digest('hex'), file.sha256);
     const features = JSON.parse(gunzipSync(buffer)); assert.equal(Object.keys(features).length, file.districts);
   }
@@ -136,7 +137,7 @@ test('territorio valida padres y versión, permite localidad desconocida y disti
     for (const administrativeArea of [undefined, { ...area, countryCode: 'XX' }, { ...area, provinceCode: '1501' }, { ...area, districtName: 'Inventado' }]) assert.throws(() => f.run(person, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea }), e => e.status === 422);
     assert.throws(() => f.run(person, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea: { ...area, catalogVersion: 'anterior' } }), e => e.status === 409);
     assert.deepEqual(f.store.read(), before);
-    const admitted = f.run(person, 'SUBMIT_COMMUNITY', profile); f.run(f.admin, 'REVIEW_ADMISSION', { id: admitted.id, approve: true });
+    const admitted = f.run(person, 'SUBMIT_COMMUNITY', { ...profile, administrativeArea: piuraArea }); f.run(f.admin, 'REVIEW_ADMISSION', { id: admitted.id, approve: true });
     const commune = f.screen(person).communes[0];
     assert.equal(commune.locality, ''); assert.equal(commune.zone, 'CASTILLA'); assert.equal(commune.population, null);
     assert.equal(commune.administrativeArea.pointWithinReference, true);
@@ -162,7 +163,7 @@ test('esquema 4 migra a 5 preservando filas y credenciales, y respalda antes de 
   const before = store.read(), credentials = store.accounts(); store.close();
   const raw = new DatabaseSync(join(dir, 'state.sqlite'));
   raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE; DROP TABLE responderInvitations; DROP TABLE brigadeAdmissions; DROP TABLE brigadeMemberships; DROP TABLE supervisionAccesses; DROP TABLE loginAliases;');
-  const schema = readFileSync(new URL('../server/schema.sql', import.meta.url), 'utf8');
+  const schema = readFileSync(new URL('../apps/api/src/schema.sql', import.meta.url), 'utf8');
   for (const table of ['users', 'credentials']) {
     const definition = schema.match(new RegExp(`CREATE TABLE ${table} \\([\\s\\S]*?\\) STRICT;`))[0].replace('VIRTUAL UNIQUE', 'VIRTUAL NOT NULL UNIQUE').replace('email TEXT UNIQUE', 'email TEXT NOT NULL UNIQUE');
     raw.exec(definition.replace(`CREATE TABLE ${table}`, `CREATE TABLE ${table}_v4`));

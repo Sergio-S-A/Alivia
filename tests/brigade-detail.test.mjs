@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
-import { suggestedRoute } from '../server/model.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
+import { suggestedRoute } from '../apps/api/src/model.mjs';
 
-const { brigadeStatus, brigadeCargo, brigadeTaskLabel, needsAccessCheck } = await import(clientModuleUrl(new URL('../src/dispatch-guidance.ts', import.meta.url)));
+const { brigadeStatus, brigadeCargo, brigadeTaskLabel, needsAccessCheck } = await import(clientModuleUrl(new URL('../apps/web/src/dispatch-guidance.ts', import.meta.url)));
 const workspace = (f, id) => { const d = f.store.read(), user = d.users.find(row => row.id === f.brigade); return projectWorkspace(d, user, workspaceLocation(`/brigada/despachos/${id}`, user), 'test'); };
 
 test('Brigada: retiro en cero conserva carga original y motivo, sin preparación pendiente ni custodia', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const id = f.authorize(f.accept(f.request(f.create(), 8)));
     f.run(f.brigade, 'WITHDRAW', { id, lines: [{ productId: 'frazada', quantity: 0 }], reason: 'Pinchazo de llanta de prueba' });
@@ -28,7 +28,7 @@ test('Brigada: retiro en cero conserva carga original y motivo, sin preparación
 });
 
 test('Brigada: pausa, retiro parcial, llegada y conteo mantienen etapas y custodia distintas', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const id = f.authorize(f.accept(f.request(f.create(), 8)));
     f.run(f.brigade, 'DISPATCH_INCIDENT', { id, kind: 'INTERRUPCION', reason: 'Pausa temporal de prueba', location: 'Almacén' });
@@ -64,8 +64,8 @@ test('Brigada: acceso vencido vuelve a requerir comprobación y una vista de con
 
 test('Brigada: el detalle presenta el motivo, cantidades y resultado sin ejecutar acciones al consultar', async () => {
   const { createServer } = await import('vite'), { createElement } = await import('react'), { renderToPipeableStream } = await import('react-dom/server');
-  const f = emergencyFixture(), previousLocation = globalThis.location, previousWindow = globalThis.window;
-  const vite = await createServer({ configFile: false, root: fileURLToPath(new URL('..', import.meta.url)), resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  const f = operationalFixture(), previousLocation = globalThis.location, previousWindow = globalThis.window;
+  const vite = await createServer({ configFile: false, root: fileURLToPath(new URL('../apps/web/', import.meta.url)), resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
   try {
     const id = f.authorize(f.accept(f.request(f.create(), 8)));
     f.run(f.brigade, 'WITHDRAW', { id, lines: [{ productId: 'frazada', quantity: 0 }], reason: 'Pinchazo visible en la ficha' });

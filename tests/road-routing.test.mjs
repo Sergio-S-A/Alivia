@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { shortestRoadRoute } from '../server/road-routing.mjs';
-import { calculateRoadRoute, cachedRoadRoute } from '../server/route-service.mjs';
+import { shortestRoadRoute } from '../apps/api/src/road-routing.mjs';
+import { calculateRoadRoute, cachedRoadRoute } from '../apps/api/src/route-service.mjs';
 
 test('ruteo pondera longitud, respeta sentido y excluye vías bloqueadas', () => {
   const graph = { nodes: ['a','b','c','d'].map((id, index) => ({ id, position: [-5.2, -80.6 + index * .001] })), edges: [

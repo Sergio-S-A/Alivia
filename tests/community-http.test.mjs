@@ -1,3 +1,4 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -5,13 +6,13 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { cleanState } from '../server/clean-start.mjs';
+import { cleanState } from '../apps/api/src/clean-start.mjs';
 
 test('HTTP: primer uso, alta, sesión vigente, delegación, revocación e idempotencia sin emergencia', async t => {
   const { state, token } = cleanState('admin@example.test'), dir = mkdtempSync(join(tmpdir(), 'alivia-community-http-'));
   writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
   const port = 5700 + Math.floor(Math.random() * 300), base = `http://127.0.0.1:${port}`;
-  const server = spawn(process.execPath, ['server/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], { cwd: resolve('.'), env: { ...process.env, RETO21_MODE: 'operation', RETO21_DATA_DIR: dir, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((done, reject) => { const timeout = setTimeout(() => reject(Error('Servidor no inició')), 15000); server.stdout.on('data', b => { if (String(b).includes('Prototipo local:')) { clearTimeout(timeout); done(); } }); server.on('exit', () => { clearTimeout(timeout); reject(Error('Servidor terminó')); }); });
   t.after(async () => { const stopped = new Promise(done => server.once('exit', done)); server.kill('SIGTERM'); await stopped; });
   async function call(path, payload, cookie, key) {
@@ -19,16 +20,16 @@ test('HTTP: primer uso, alta, sesión vigente, delegación, revocación e idempo
     return { status: response.status, body: response.status === 304 ? null : await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0], etag: response.headers.get('etag') };
   }
   const password = 'Credencial-personal-sintetica!';
-  assert.deepEqual((await call('/demo-accounts')).body, []);
+  assert.equal((await call('/demo-accounts')).status, 404);
   assert.equal((await call('/register', { email: 'early@example.test', name: 'Prueba', password })).status, 409);
   const admin = await call('/setup', { token, name: 'Admin de prueba', password }); assert.equal(admin.status, 201);
   assert.equal((await call('/setup', { token, name: 'Otro', password })).status, 410);
   const rep = await call('/register', { name: 'Representante', email: 'rep@example.test', password }); assert.equal(rep.status, 201);
   const action = (cookie, type, payload, key = randomUUID()) => call('/action', { type, payload }, cookie, key);
   const denied = await action(rep.cookie, 'INVITE_COMMUNITY', { email: 'otro@example.test' }); assert.equal(denied.status, 403);
-  const invalidPopulation = await action(rep.cookie, 'SUBMIT_COMMUNITY', { name: 'Comunidad HTTP', zone: 'Localidad de prueba', population: -5, position: [-5, -80], reference: 'Referencia de prueba', locationConfirmed: true });
+  const invalidPopulation = await action(rep.cookie, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, name: 'Comunidad HTTP', zone: 'Localidad de prueba', population: -5, position: [-5, -80], reference: 'Referencia de prueba', locationConfirmed: true });
   assert.equal(invalidPopulation.status, 422); assert.deepEqual(Object.keys(invalidPopulation.body.fields), ['population']);
-  const admission = await action(rep.cookie, 'SUBMIT_COMMUNITY', { name: 'Comunidad HTTP', zone: 'Localidad de prueba', population: null, position: [-5, -80], reference: 'Referencia de prueba', locationConfirmed: true });
+  const admission = await action(rep.cookie, 'SUBMIT_COMMUNITY', { administrativeArea: piuraArea, name: 'Comunidad HTTP', zone: 'Localidad de prueba', population: null, position: [-5, -80], reference: 'Referencia de prueba', locationConfirmed: true });
   const outcomes = await Promise.all([1, 2].map(() => action(admin.cookie, 'REVIEW_ADMISSION', { id: admission.body.id, approve: true })));
   assert.deepEqual(outcomes.map(r => r.status).sort(), [200, 409]);
   const dashboard = await call('/workspace?screen=%2Fcomuna%2Fdashboard', undefined, rep.cookie);

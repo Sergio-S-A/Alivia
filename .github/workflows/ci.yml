@@ -2,9 +2,10 @@ name: Validar Alivía
 
 on:
   push:
-    branches: [main, desarrollo]
+    branches: [main, desarrollo, 'v2/**']
   pull_request:
-    branches: [main, desarrollo]
+    branches: [main, desarrollo, 'v2/**']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,11 +13,28 @@ permissions:
 jobs:
   verificar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: alivia_test
+          POSTGRES_USER: alivia
+          POSTGRES_PASSWORD: alivia_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alivia -d alivia_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      ALIVIA_TEST_DATABASE_URL: postgresql://alivia:alivia_test@127.0.0.1:5432/alivia_test
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -25,6 +43,10 @@ jobs:
       - name: Preparar verificación de PDF y cartografía
         run: sudo apt-get update && sudo apt-get install -y poppler-utils python3
       - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
       - run: npm run build
+      - run: npm run check:postgres
       - run: npm test
-      - run: node scripts/check-f1-documentation.mjs
+      - run: npm run check:docs

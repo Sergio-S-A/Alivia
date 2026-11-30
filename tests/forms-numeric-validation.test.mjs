@@ -4,17 +4,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fileURLToPath } from 'node:url';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
 
 const { sanitizeNonNegativeInteger, sanitizeCoordinate } = await import(
-  clientModuleUrl(new URL('../src/numeric-input.ts', import.meta.url))
+  clientModuleUrl(new URL('../apps/web/src/numeric-input.ts', import.meta.url))
 );
 const { ADMIN_LOGIN_PATH, guidedAccess, isLoginRoute, sessionMatchesGuidedAccess } = await import(
-  clientModuleUrl(new URL('../src/landing/guided-access.ts', import.meta.url))
+  clientModuleUrl(new URL('../apps/web/src/landing/guided-access.ts', import.meta.url))
 );
 const { composeSituationValue, parseSituationValue } = await import(
-  clientModuleUrl(new URL('../src/situation-selection.ts', import.meta.url))
+  clientModuleUrl(new URL('../apps/web/src/situation-selection.ts', import.meta.url))
 );
 
 test('sanitizeNonNegativeInteger bloquea negativos, letras, decimales y símbolos silenciosamente', () => {
@@ -82,11 +82,11 @@ test('situation-selection mantiene presets intactos y solo agrega texto libre cu
 
 test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin Actualizar y con pie integrado de borrador', async () => {
   const { createServer } = await import('vite');
-  const f = emergencyFixture();
+  const f = operationalFixture();
   const previousLocation = globalThis.location;
   const vite = await createServer({
     configFile: false,
-    root: fileURLToPath(new URL('..', import.meta.url)),
+    root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
     resolve: {
       alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }],
     },

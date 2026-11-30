@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
 
 function screen(f, query = '') {
   const state = f.store.read(), user = state.users.find(u => u.id === f.representative);
@@ -14,7 +14,7 @@ function arrive(f, dispatch) {
 }
 
 test('recepciones filtra antes de paginar y conserva conteos fuera de la página visible', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const event = f.create(), pending = f.authorize(f.accept(f.request(event, 1)));
     arrive(f, pending);
@@ -37,15 +37,15 @@ test('recepciones filtra antes de paginar y conserva conteos fuera de la página
   } finally { f.store.close(); }
 });
 
-test('conteo parcial permanece por confirmar y las pestañas respetan el evento elegido', () => {
-  const f = emergencyFixture();
+test('conteo parcial permanece por confirmar y las pestañas incluyen traslados de distintos registros históricos', () => {
+  const f = operationalFixture();
   try {
     const event = f.create(), other = f.create(), partial = f.authorize(f.accept(f.request(event, 4)));
     arrive(f, partial);
     f.run(f.representative, 'RECEIVE', { id: partial, final: false, version: 0, observation: '', lines: [{ productId: 'frazada', conforming: 1, damaged: 0, wrong: 0, missing: 0, reason: '' }] });
     f.authorize(f.accept(f.request(other, 1)));
     const result = screen(f, `?emergency=${event}&receiptSection=pending`);
-    assert.deepEqual(result.workspace.receiptGroups, { pending: 1, expected: 0, completed: 0 });
+    assert.deepEqual(result.workspace.receiptGroups, { pending: 1, expected: 1, completed: 0 });
     assert.deepEqual(result.dispatches.map(x => x.id), [partial]);
     assert.equal(result.receipts[0].final, false);
     assert.equal(result.receipts[0].lines[0].conforming, 1);
@@ -53,7 +53,7 @@ test('conteo parcial permanece por confirmar y las pestañas respetan el evento 
 });
 
 test('retiro cancelado no se presenta como entrega esperada ni como recepción conforme', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const event = f.create(), dispatch = f.authorize(f.accept(f.request(event, 2)));
     f.run(f.brigade, 'WITHDRAW', { id: dispatch, lines: [{ productId: 'frazada', quantity: 0 }], reason: 'Retiro cancelado en la prueba.' });

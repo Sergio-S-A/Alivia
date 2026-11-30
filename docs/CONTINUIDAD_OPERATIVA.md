@@ -1,6 +1,6 @@
 # Usabilidad y continuidad operativa
 
-La fase 3 mantiene los permisos y confirmaciones de la operación web. El conteo final de recepción se ingresa explícitamente. Se puede escribir cero y conciliar las diferencias. La solicitud separa los borradores por cuenta, comunidad, instalación y evento. Los lugares de entrega tienen una lista textual y un mapa bajo demanda.
+El trabajo con conectividad intermitente mantiene los permisos y las confirmaciones de la operación web. El conteo final de recepción se ingresa explícitamente. Se puede escribir cero y conciliar las diferencias. La solicitud separa los borradores por cuenta, comunidad, instalación y evento. Los lugares de entrega tienen una lista textual y un mapa bajo demanda.
 
 | Disponibilidad | Operaciones y datos |
 |---|---|

@@ -5,19 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
-import { projectWorkspace, workspaceLocation } from '../server/workspace.mjs';
-import { staticAsset } from '../server/static-assets.mjs';
+import { operationalFixture } from './helpers/operational-fixture.mjs';
+import { projectWorkspace, workspaceLocation } from '../apps/api/src/workspace.mjs';
+import { staticAsset } from '../apps/api/src/static-assets.mjs';
 
 const { communityRequestStages } = await import(
-  clientModuleUrl(new URL('../src/request-progress.ts', import.meta.url))
+  clientModuleUrl(new URL('../apps/web/src/request-progress.ts', import.meta.url))
 );
 const { roleActivationLinks, workspaceContexts } = await import(
-  clientModuleUrl(new URL('../src/workspace-contexts.ts', import.meta.url))
+  clientModuleUrl(new URL('../apps/web/src/workspace-contexts.ts', import.meta.url))
 );
 
 test('communityRequestStages refleja exactamente las 5 etapas del ciclo de ayuda en Comunidad', () => {
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const event = f.create();
     const requestId = f.request(event, 4);
@@ -80,7 +80,7 @@ test('communityRequestStages refleja exactamente las 5 etapas del ciclo de ayuda
 });
 
 test('manifest.webmanifest es válido y todos los íconos PWA existen en public/', () => {
-  const publicDir = fileURLToPath(new URL('../public', import.meta.url));
+  const publicDir = fileURLToPath(new URL('../apps/web/public', import.meta.url));
   const manifestPath = `${publicDir}/manifest.webmanifest`;
   assert.ok(existsSync(manifestPath));
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -94,7 +94,7 @@ test('manifest.webmanifest es válido y todos los íconos PWA existen en public/
 });
 
 test('metadatos Open Graph y vista previa para enlaces compartidos están completos y resuelven URLs absolutas', () => {
-  const rootDir = fileURLToPath(new URL('..', import.meta.url));
+  const rootDir = fileURLToPath(new URL('../apps/web/', import.meta.url));
   const previewPath = `${rootDir}public/og-preview.jpg`;
   assert.ok(existsSync(previewPath), 'Falta public/og-preview.jpg');
   const previewStat = statSync(previewPath);
@@ -124,12 +124,12 @@ test('metadatos Open Graph y vista previa para enlaces compartidos están comple
 
 test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos reflejan el flujo pulido', async () => {
   const { createServer } = await import('vite');
-  const f = emergencyFixture();
+  const f = operationalFixture();
   const previousLocation = globalThis.location;
   const previousWindow = globalThis.window;
   const vite = await createServer({
     configFile: false,
-    root: fileURLToPath(new URL('..', import.meta.url)),
+    root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
     resolve: {
       alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }],
     },
@@ -386,9 +386,9 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
 });
 
 test('login unificado entra por rol principal, soporta cambio de rol principal y mantiene aislado a Superadmin', async () => {
-  const { registerIdentity } = await import('../server/communities.mjs');
-  const { executeIdentity, resolvePrimaryAccessType } = await import('../server/identity-access.mjs');
-  const f = emergencyFixture();
+  const { registerIdentity } = await import('../apps/api/src/communities.mjs');
+  const { executeIdentity, resolvePrimaryAccessType } = await import('../apps/api/src/identity-access.mjs');
+  const f = operationalFixture();
   try {
     const enrolled = f.store.enroll(d => registerIdentity(d, {
       name: 'Persona Dual',
@@ -426,8 +426,8 @@ test('login unificado entra por rol principal, soporta cambio de rol principal y
 });
 
 test('directorio de usuarios de Superadmin filtra y pagina en el servidor (10 por página) para soportar cientos o miles de cuentas y excluye Defensa Civil', async () => {
-  const { registerIdentity } = await import('../server/communities.mjs');
-  const f = emergencyFixture();
+  const { registerIdentity } = await import('../apps/api/src/communities.mjs');
+  const f = operationalFixture();
   try {
     for (let i = 1; i <= 42; i++) {
       const created = f.store.enroll(d =>
@@ -496,17 +496,17 @@ test('directorio de usuarios de Superadmin filtra y pagina en el servidor (10 po
 
 test('pending invitations keep shareToken to reopen QR across community, NGO, and brigade and clear it on revoke, accept, or expiry', async () => {
   const { createServer } = await import('vite');
-  const { registerIdentity } = await import('../server/communities.mjs');
+  const { registerIdentity } = await import('../apps/api/src/communities.mjs');
   const vite = await createServer({
     configFile: false,
-    root: fileURLToPath(new URL('..', import.meta.url)),
+    root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
     resolve: {
       alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }],
     },
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: 'custom',
   });
-  const f = emergencyFixture();
+  const f = operationalFixture();
   try {
     const comInvite = f.run(f.admin, 'INVITE_COMMUNITY', { username: 'nueva.com.qr' });
     const ngoInvite = f.run(f.admin, 'INVITE_NGO', { username: 'nueva.ong.qr' });
@@ -595,9 +595,9 @@ test('prepareCleanProduction initializes an empty operational database with only
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const { prepareCleanProduction, DEFAULT_PRODUCTION_ADMIN } = await import('../server/production-bootstrap.mjs');
-  const { openStore } = await import('../server/database.mjs');
-  const { validPassword, passwordRecord } = await import('../server/auth.mjs');
+  const { prepareCleanProduction, DEFAULT_PRODUCTION_ADMIN } = await import('../apps/api/src/production-bootstrap.mjs');
+  const { openStore } = await import('../apps/api/src/database.mjs');
+  const { validPassword, passwordRecord } = await import('../apps/api/src/auth.mjs');
 
   const root = mkdtempSync(join(tmpdir(), 'alivia-clean-prod-'));
   const dir = join(root, 'prod');
@@ -646,9 +646,9 @@ test('prepareCleanProduction initializes an empty operational database with only
     assert.deepEqual(prepareCleanProduction(dir, { replacePublicDemo: true }), { created: false, users: 1 });
 
     // Replaces a legacy synthetic public demo database when replacePublicDemo is true
-    const { preparePublicDemo } = await import('../server/public-demo.mjs');
+    const { preparePublicDemo } = await import('../apps/api/src/public-demo.mjs');
     const legacyDemoDir = join(root, 'legacy-demo');
-    assert.deepEqual(preparePublicDemo(legacyDemoDir), { created: true, users: 12 });
+    assert.deepEqual(preparePublicDemo(legacyDemoDir), { created: true, users: 11 });
     assert.deepEqual(prepareCleanProduction(legacyDemoDir, { replacePublicDemo: true }), { created: true, users: 1 });
     const replacedStore = openStore(legacyDemoDir, { allowCreate: false });
     try {

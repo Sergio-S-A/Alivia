@@ -1,12 +1,10 @@
+import { piuraArea } from './helpers/operation-inputs.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
-import { pointWithinGeometry } from '../shared/territory-point.mjs';
-import { districtGeometry, resolveAdministrativeArea, administrativeMetadata } from '../server/administrative-territory.mjs';
-import { emergencyFixture } from './helpers/emergency-fixture.mjs';
+import { pointWithinGeometry } from '../packages/contracts/src/territory-point.mjs';
+import { districtGeometry, resolveAdministrativeArea } from '../apps/api/src/administrative-territory.mjs';
 import { clientModuleUrl } from './helpers/client-module.mjs';
-const { accountResponsibilities } = await import(clientModuleUrl(new URL('../src/account-responsibilities.ts', import.meta.url)));
+const { accountResponsibilities } = await import(clientModuleUrl(new URL('../apps/web/src/account-responsibilities.ts', import.meta.url)));
 
 test('relevo reúne todas las organizaciones de una persona y no las de otro usuario', () => {
   const data = { communes: [{ id: 'c1', name: 'Comunidad 1' }, { id: 'c2', name: 'Comunidad 2' }], ngos: [{ id: 'n', name: 'ONG 1' }], brigades: [{ id: 'b', name: 'Brigada 1' }],
@@ -42,17 +40,9 @@ test('comprobación territorial respeta huecos e islas sin convertir geometría 
   assert.equal(pointWithinGeometry({ type: 'Point', coordinates: [-80.5, -5.5] }, [-5.5, -80.5]), null);
 });
 
-test('punto censal de Castilla procede de la captura INEI y concuerda con el mismo límite usado por servidor y cliente', () => {
-  const census = JSON.parse(gunzipSync(readFileSync(new URL('../docs/geography/territory/inei-2017/page-00000.json.gz', import.meta.url))));
-  const place = census.features.find(f => f.attributes.codccpp === '2001040001');
-  assert.equal(place.attributes.arnombre, 'CASTILLA');
-  const point = [place.geometry.y, place.geometry.x];
-  const area = { countryCode: 'PE', departmentCode: '20', provinceCode: '2001', districtCode: '200104', catalogVersion: administrativeMetadata.version };
-  for (const position of [point, [-5.19, -80.63]]) {
-    assert.equal(pointWithinGeometry(districtGeometry('200104').features[0].geometry, position), resolveAdministrativeArea(area, position).pointWithinReference);
-  }
-  assert.equal(resolveAdministrativeArea(area, point).pointWithinReference, true);
-  const f = emergencyFixture();
-  try { assert.deepEqual(f.store.read().communes[0].position, point); assert.equal(f.store.read().communes[0].administrativeArea.pointWithinReference, true); }
-  finally { f.store.close(); }
+test('el catálogo de Piura proyecta la ubicación en el mismo límite en servidor y cliente', () => {
+  const point = [-5.201467209999976, -80.62278888999998];
+  const shape = districtGeometry('200104').features[0].geometry;
+  assert.equal(pointWithinGeometry(shape, point), true);
+  assert.equal(resolveAdministrativeArea(piuraArea, point).pointWithinReference, true);
 });
