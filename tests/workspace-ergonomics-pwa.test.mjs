@@ -145,8 +145,10 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     const { default: Login } = await vite.ssrLoadModule('/src/landing/Login.tsx');
     const { default: ProfilePage } = await vite.ssrLoadModule('/src/ProfilePage.tsx');
     const { CommunityProfile } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
-    const { RequestsPage } = await vite.ssrLoadModule('/src/ComunaPages.tsx');
+    const { RequestsPage, ReceiptsPage } = await vite.ssrLoadModule('/src/ComunaPages.tsx');
     const { ReceiptDetail } = await vite.ssrLoadModule('/src/ReceptionForm.tsx');
+    const { InvitationShareCard } = await vite.ssrLoadModule('/src/InvitationShareCard.tsx');
+    const { hasEmergencyPicker } = await vite.ssrLoadModule('/src/emergency-context.ts');
     const {
       communityPermissionLabels,
       communityRolePresets,
@@ -329,6 +331,38 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     assert.match(receptionistHtml, /Foto de evidencia y observación/);
     assert.doesNotMatch(receptionistHtml, /receipt-attachments/);
 
+    // Recepciones hides Emergencia: Todas picker
+    assert.equal(hasEmergencyPicker(comHomeData, '/comuna/recepciones'), false);
+    const receiptsPageHtml = renderToStaticMarkup(
+      createElement(
+        WorkspaceRefreshContext.Provider,
+        {
+          value: {
+            refresh: () => {},
+            refreshing: false,
+            checkedAt: new Date(),
+            unavailable: false,
+            emergencyLabel: 'Todas',
+            emergencyFilter: createElement('div', null, 'Selector de emergencia'),
+          },
+        },
+        createElement(ReceiptsPage, { data: comHomeData, command: async () => ({ message: '' }), busy: false }),
+      ),
+    );
+    assert.doesNotMatch(receiptsPageHtml, /heading-emergency|Emergencia:/);
+
+    // Invitation QR card renders crisp inline SVG QR + download + copy actions
+    const inviteQrHtml = renderToStaticMarkup(
+      createElement(InvitationShareCard, {
+        link: 'https://alivia-demo-gratis.onrender.com/invitacion#token-demo-123',
+        onCreateAnother: () => {},
+      }),
+    );
+    assert.match(inviteQrHtml, /class="invitation-qr-svg"/);
+    assert.match(inviteQrHtml, /<path d="M/);
+    assert.match(inviteQrHtml, /Descargar QR/);
+    assert.match(inviteQrHtml, /Copiar enlace/);
+
     const dualData = {
       ...comHomeData,
       identityAccessVersion: 1,
@@ -386,6 +420,74 @@ test('login unificado entra por rol principal, soporta cambio de rol principal y
     });
     selected = f.store.selectPrimaryLoginContext(userId);
     assert.equal(selected.identity.accessType, 'ONG');
+  } finally {
+    f.store.close();
+  }
+});
+
+test('directorio de usuarios de Superadmin filtra y pagina en el servidor (20 por página) para soportar cientos o miles de cuentas', async () => {
+  const { registerIdentity } = await import('../server/communities.mjs');
+  const f = emergencyFixture();
+  try {
+    for (let i = 1; i <= 42; i++) {
+      const created = f.store.enroll(d =>
+        registerIdentity(d, {
+          name: `Usuario Escalabilidad ${String(i).padStart(2, '0')}`,
+          username: `usuario.escala.${i}`,
+          accessType: i % 2 === 0 ? 'ONG' : 'COM',
+          password: 'PasswordSeguro2026!',
+        }),
+      );
+      if (i <= 5) {
+        f.run(f.admin, 'SET_ACCOUNT_STATE', {
+          id: created.user.id,
+          version: 1,
+          state: 'SUSPENDED',
+          reason: 'Prueba de filtro por estado',
+        });
+      }
+    }
+
+    const d = f.store.read();
+    const admin = d.users.find(u => u.id === f.admin);
+
+    const page1 = projectWorkspace(d, admin, workspaceLocation('/admin/usuarios', admin), 'test');
+    assert.equal(page1.accounts.length, 20);
+    assert.equal(page1.workspace.pagination.accounts.page, 1);
+    assert.equal(page1.workspace.pagination.accounts.pageSize, 20);
+    assert.ok(page1.workspace.pagination.accounts.total >= 42);
+    assert.ok(page1.workspace.pagination.accounts.totalPages >= 3);
+
+    const lastPageNum = page1.workspace.pagination.accounts.totalPages;
+    const lastPage = projectWorkspace(
+      d,
+      admin,
+      workspaceLocation(`/admin/usuarios?accountsPage=${lastPageNum}`, admin),
+      'test',
+    );
+    assert.equal(lastPage.workspace.pagination.accounts.page, lastPageNum);
+    assert.equal(
+      lastPage.accounts.length,
+      page1.workspace.pagination.accounts.total - (lastPageNum - 1) * 20,
+    );
+
+    const suspended = projectWorkspace(
+      d,
+      admin,
+      workspaceLocation('/admin/usuarios?accountState=SUSPENDED', admin),
+      'test',
+    );
+    assert.equal(suspended.accounts.length, 5);
+    assert.equal(suspended.workspace.pagination.accounts.total, 5);
+
+    const searched = projectWorkspace(
+      d,
+      admin,
+      workspaceLocation('/admin/usuarios?q=escala.42&access=ONG', admin),
+      'test',
+    );
+    assert.equal(searched.accounts.length, 1);
+    assert.equal(searched.accounts[0].name, 'Usuario Escalabilidad 42');
   } finally {
     f.store.close();
   }

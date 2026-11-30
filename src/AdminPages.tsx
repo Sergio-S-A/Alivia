@@ -4,6 +4,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Admission, Commune, PageProps, User } from './types';
 import { InviteForm, InvitationsList } from './CommunityPages';
+import { ListPagination } from './ListPagination';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { Alert, Badge, ConfirmDialog, DetailDialog, ErrorBox, Header, Meta, Panel, date, tabKeys } from './ui';
 
@@ -80,12 +81,17 @@ export function AdminCommunities(p: PageProps) {
 
 function RegisteredCommunities(p: PageProps) {
   const [selected, setSelected] = useState<Commune | null>(null), [detailId, setDetailId] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
+  const safePage = Math.min(page, Math.max(1, Math.ceil(p.data.communes.length / pageSize)));
+  const visible = p.data.communes.slice((safePage - 1) * pageSize, safePage * pageSize);
   const detail = p.data.communes.find(c => c.id === detailId);
   const representative = (id: string) => p.data.team?.find(m => m.communeId === id && m.active && m.role === 'REPRESENTATIVE')?.person;
   return <>
-    <Panel>{!p.data.communes.length && <p className="empty-inline">Aún no hay comunidades registradas.</p>}{p.data.communes.map(community => <AdminRecord key={community.id} name={community.name}
+    <Panel>{!p.data.communes.length && <p className="empty-inline">Aún no hay comunidades registradas.</p>}{visible.map(community => <AdminRecord key={community.id} name={community.name}
       facts={[["Ubicación", territory(community)], ["Población", community.population], ["Representante", representative(community.id)?.name]]}
       onDetails={() => setDetailId(community.id)} actions={<button className="btn secondary" disabled={p.busy} onClick={() => setSelected(community)}>Cambiar representante</button>}/>)}</Panel>
+    <ListPagination page={safePage} totalItems={p.data.communes.length} pageSize={pageSize} onPageChange={setPage} itemLabel="comunidades"/>
     {detail && <AdminDetails title={detail.name} className="admin-community-dialog" close={() => setDetailId('')}><CommunityDetails community={detail} person={representative(detail.id)} data={p.data}/></AdminDetails>}
     {selected && <DetailDialog className="form-dialog" label={`Cambiar representante de ${selected.name}`} busy={p.busy} onClose={() => setSelected(null)}>
       <div className="dialog-title"><h2>Cambiar representante</h2><button className="icon-btn" aria-label="Cerrar cambio de representante" disabled={p.busy} onClick={() => setSelected(null)}><X size={20}/></button></div><RepresentativeChange {...p} commune={selected} done={() => setSelected(null)}/>

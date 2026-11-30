@@ -1,5 +1,6 @@
-.admin-account-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.45fr) minmax(0,.55fr);gap:16px;align-items:end;margin:0 0 18px}
+.admin-account-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.45fr) minmax(0,.55fr);gap:16px;align-items:end;margin:0 0 12px}
 .admin-account-filters label{margin:0}.admin-account-filters input,.admin-account-filters select{min-height:44px}
+.admin-account-summary{margin:0 0 12px;font-size:13.5px;color:var(--muted);font-weight:500}
 .admin-workspace .attention-list{display:flex;flex-wrap:wrap;gap:8px;border-left:0}.admin-workspace .attention-row{flex:0 1 auto;max-width:100%;border:1px solid #dfc98e;border-radius:6px}
 .admin-account-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 16px;border-bottom:1px solid var(--border)}.admin-account-row:last-child{border-bottom:0}
 .admin-account-main{display:grid;flex:1 1 280px;justify-items:start;gap:4px;min-width:0;min-height:44px;padding:0;border:0;background:transparent;color:var(--text);text-align:left}.admin-account-main>strong{display:flex;align-items:center;gap:6px;font-size:15px;overflow-wrap:anywhere}.admin-account-main:hover>strong{text-decoration:underline}.admin-account-main svg{flex-shrink:0;color:var(--primary-dark)}.admin-account-main small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}

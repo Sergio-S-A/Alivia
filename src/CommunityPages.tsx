@@ -1,6 +1,6 @@
 import './community.css';
 import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
-import { Plus, Copy, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
+import { Plus, Check, X, PackageCheck, ClipboardList, ChevronRight } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
 import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, WorkspaceRefreshContext } from './ui';
@@ -8,6 +8,8 @@ import { post } from './api';
 import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
+import { InvitationShareCard } from './InvitationShareCard';
+import { ListPagination } from './ListPagination';
 import { RequestList } from './ComunaPages';
 import {
   communityPermissionLabels,
@@ -28,14 +30,13 @@ function PermissionFields({ value, onChange, allowed }: { value: CommunityPermis
   return <RolePresetSelector value={value} onChange={onChange} allowed={allowed} presets={communityRolePresets} labels={communityPermissionLabels}/>;
 }
 export function InviteForm(p: PageProps & { kind: 'COMMUNITY' | 'MEMBER' | 'REPRESENTATIVE'; communeId?: string }) {
-  const [email, setEmail] = useState(''), [reason, setReason] = useState(''), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [link, setLink] = useState(''), [copied, setCopied] = useState(false), [error, setError] = useState<unknown>();
-  const linkRef = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState(''), [reason, setReason] = useState(''), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [link, setLink] = useState(''), [error, setError] = useState<unknown>();
   return <div className="invite-form"><ErrorBox error={error}/>{!link && <form onSubmit={async e => {
-    e.preventDefault(); if (p.busy) return; setError(null); setCopied(false);
-    try { const result = await p.command(p.kind === 'COMMUNITY' ? 'INVITE_COMMUNITY' : p.kind === 'REPRESENTATIVE' ? 'INVITE_REPRESENTATIVE' : 'INVITE_MEMBER', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.kind === 'MEMBER' ? { permissions } : p.kind === 'REPRESENTATIVE' ? { communeId: p.communeId, reason } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); setEmail(''); requestAnimationFrame(() => { linkRef.current?.focus(); linkRef.current?.scrollIntoView({ block: 'nearest' }); }); }
+    e.preventDefault(); if (p.busy) return; setError(null);
+    try { const result = await p.command(p.kind === 'COMMUNITY' ? 'INVITE_COMMUNITY' : p.kind === 'REPRESENTATIVE' ? 'INVITE_REPRESENTATIVE' : 'INVITE_MEMBER', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.kind === 'MEMBER' ? { permissions } : p.kind === 'REPRESENTATIVE' ? { communeId: p.communeId, reason } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); setEmail(''); }
     catch (e) { setError(e); }
-  }}>{p.data.identityAccessVersion ? <UsernameField label={p.kind === 'MEMBER' ? 'Usuario del integrante' : 'Usuario de acceso Comunidad'} value={email} change={setEmail} error={error}/> : <label>{p.kind === 'MEMBER' ? 'Correo personal del integrante' : 'Correo de la persona invitada'}<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)}/></label>}{p.kind === 'REPRESENTATIVE' && <label>Motivo del relevo<textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000}/></label>}{p.kind === 'MEMBER' && <PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/>}<button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}</button></form>}
-    {link && <div className="invitation-result" role="status"><strong>Invitación lista para compartir</strong><p>Copia y comparte el enlace. Vence en 72 horas.</p><label>Enlace de invitación<input ref={linkRef} readOnly value={link} onFocus={e => e.target.select()}/></label><div className="invitation-actions"><button type="button" className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { linkRef.current?.focus(); linkRef.current?.select(); } }}>{copied ? <Check size={17}/> : <Copy size={17}/>} {copied ? 'Copiado' : 'Copiar enlace'}</button><button type="button" className="btn text" onClick={() => { setLink(''); setCopied(false); }}>Crear otra invitación</button></div></div>}
+  }}>{p.data.identityAccessVersion ? <UsernameField label={p.kind === 'MEMBER' ? 'Usuario del integrante' : 'Usuario de acceso Comunidad'} value={email} change={setEmail} error={error}/> : <label>{p.kind === 'MEMBER' ? 'Correo personal del integrante' : 'Correo de la persona invitada'}<input type="email" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)}/></label>}{p.kind === 'REPRESENTATIVE' && <label>Motivo del relevo<textarea required value={reason} onChange={e => setReason(e.target.value)} maxLength={2000}/></label>}{p.kind === 'MEMBER' && <PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/>}<button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace y QR'}</button></form>}
+    {link && <InvitationShareCard link={link} onCreateAnother={() => setLink('')}/>}
   </div>;
 }
 export function InvitationsList(p: PageProps & { includeClosed?: boolean }) {
@@ -323,15 +324,19 @@ export function TeamPage(p: PageProps) {
   const [dialog, setDialog] = useState<'invite' | 'pending' | null>(null);
   const [editor, setEditor] = useState<Membership | null>(null), [remove, setRemove] = useState<Membership | null>(null), [permissions, setPermissions] = useState<CommunityPermission[]>([]), [error, setError] = useState<unknown>();
   const [result, setResult] = useState<{ id: string; message: string; removed?: Membership; index?: number }>();
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   const team = p.data.team?.filter(m => m.active) ?? [];
   const pending = p.data.invitations?.filter(i => !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()) ?? [];
   const rows = [...team];
   if (result?.removed && !team.some(m => m.id === result.id)) rows.splice(Math.min(result.index ?? rows.length, rows.length), 0, result.removed);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
   if (!can(p, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo">Tu acceso permite consultar la comunidad y realizar las tareas que te delegaron.</Empty></>;
   const localCommand: PageProps['command'] = (type, payload, options) => p.command(type, payload, { ...options, feedback: 'local' });
   return <><Header title="Equipo" action={<button className="btn primary" disabled={p.busy} onClick={() => setDialog('invite')}><Plus size={17}/>Invitar integrante</button>}/>
     {pending.length > 0 && <button className="btn secondary pending-invitations" onClick={() => setDialog('pending')}>Invitaciones pendientes · {pending.length}</button>}
-    <section className="community-team-list" aria-label="Integrantes">{rows.map(member => {
+    <section className="community-team-list" aria-label="Integrantes">{visibleRows.map(member => {
       const roleInfo = !member.active
         ? { title: 'Acceso retirado', summary: '' }
         : member.role === 'REPRESENTATIVE'
@@ -343,6 +348,7 @@ export function TeamPage(p: PageProps) {
       <CommunityResult message={result?.id === member.id ? result.message : undefined}/>
     </article>;
     })}</section>
+    <ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="integrantes"/>
     {dialog && <CommunityDialog title={dialog === 'invite' ? 'Invitar integrante' : 'Invitaciones pendientes'} busy={p.busy} close={() => setDialog(null)}>{dialog === 'invite' ? <InviteForm {...p} command={localCommand} kind="MEMBER"/> : <InvitationsList {...p} command={localCommand}/>}</CommunityDialog>}
     {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} busy={p.busy} label="Guardar cambios" onClose={() => setEditor(null)} onConfirm={async () => { setError(null); try { const saved = await localCommand('UPDATE_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><PermissionFields value={permissions} onChange={setPermissions} allowed={p.data.user.permissions ?? []}/></ConfirmDialog>}
     {remove && <ConfirmDialog title="Retirar acceso" resultFocus="local" busy={p.busy} danger label="Retirar acceso" onClose={() => setRemove(null)} onConfirm={async () => { setError(null); try { const index = team.findIndex(m => m.id === remove.id); const saved = await localCommand('UPDATE_MEMBER', { id: remove.id, version: remove.version, active: false, permissions: [] }); setResult({ id: remove.id, message: saved.message, removed: { ...remove, active: false }, index }); setRemove(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p><strong>{remove.person?.name}</strong> dejará de operar en esta comunidad. Sus registros anteriores se conservarán.</p></ConfirmDialog>}

@@ -93,6 +93,7 @@ export function RequestDetail({ data, command, busy, id, embedded = false, conci
 }
 export function ReceiptsPage({ data }: PageProps) {
   const [section, setSection] = useWorkspaceFilter('receiptSection', 'pending'), tabsId = useId();
+  const workspace = useContext(WorkspaceRefreshContext);
   const groups = data.workspace.receiptGroups ?? { pending: 0, expected: 0, completed: 0 };
   const labels = { pending: 'Por confirmar', expected: 'Esperadas', completed: 'Finalizadas' };
   const current = Object.hasOwn(labels, section) ? section as keyof typeof labels : 'pending';
@@ -102,7 +103,11 @@ export function ReceiptsPage({ data }: PageProps) {
     const next = groups.expected > 0 ? 'expected' : groups.completed > 0 ? 'completed' : null;
     if (next && next !== current) setSection(next);
   }, [groups.pending, groups.expected, groups.completed, current, setSection]);
-  return <><Header title="Recepciones"/><div className="community-receipt-tabs" role="tablist" aria-label="Entregas" onKeyDown={tabKeys}>{Object.entries(labels).map(([key, label]) => <button key={key} id={`${tabsId}-${key}`} role="tab" aria-selected={current === key} aria-controls={`${tabsId}-content`} tabIndex={current === key ? 0 : -1} onClick={() => setSection(key)}>{label}<span>{groups[key as keyof typeof groups]}</span></button>)}</div>
+  return <>
+    <WorkspaceRefreshContext.Provider value={workspace && { ...workspace, emergencyFilter: undefined, emergencyLabel: undefined }}>
+      <Header title="Recepciones"/>
+    </WorkspaceRefreshContext.Provider>
+    <div className="community-receipt-tabs" role="tablist" aria-label="Entregas" onKeyDown={tabKeys}>{Object.entries(labels).map(([key, label]) => <button key={key} id={`${tabsId}-${key}`} role="tab" aria-selected={current === key} aria-controls={`${tabsId}-content`} tabIndex={current === key ? 0 : -1} onClick={() => setSection(key)}>{label}<span>{groups[key as keyof typeof groups]}</span></button>)}</div>
     <section role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${current}`}>{data.dispatches.length ? <ReceiptList data={data} rows={data.dispatches}/> : <Empty title={current === 'pending' ? 'Sin entregas por confirmar' : current === 'expected' ? 'Sin entregas esperadas' : 'Sin recepciones finalizadas'}/>}</section>
   </>;
 }

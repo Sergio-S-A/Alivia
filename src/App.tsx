@@ -1,7 +1,7 @@
 import { PageBoundary, PageLoadError, PageRecovery } from './PageRecovery';
 import { deferredPage } from './deferred-page';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Boxes, Building2, ClipboardList, FileText, HandHeart, LayoutDashboard, Loader2, LogOut, Map, Menu, PackageCheck, Plus, Truck, UserCircle, Users, X, AlertCircle } from 'lucide-react';
+import { Boxes, Building2, ClipboardList, FileText, HandHeart, LayoutDashboard, Loader2, LogOut, Map, Menu, PackageCheck, Plus, Truck, UserCircle, Users, X } from 'lucide-react';
 import type { CommandResult, Data, PageProps, Role, User } from './types';
 import { canRetryCommand, commandStorage, readPending, prepareCommand, clearPending, completePending, recoveredDestination, type CommandContext, type PendingCommand } from './command-recovery';
 import { api, ApiError, post } from './api';
@@ -86,7 +86,12 @@ function guidedLoginPathFor(path: string) {
   return role === 'admin' ? ADMIN_LOGIN_PATH : '/';
 }
 const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> = {
-  ADMIN: [{ path: '/admin/usuarios', label: 'Usuarios', icon: Users }, { path: '/admin/emergencias', label: 'Simulacros', icon: AlertCircle }],
+  ADMIN: [
+    { path: '/admin/usuarios', label: 'Usuarios', icon: Users },
+    { path: '/admin/comunidades', label: 'Comunidades', icon: Building2 },
+    { path: '/admin/ong', label: 'ONG', icon: HandHeart },
+    { path: '/admin/brigadas', label: 'Brigadas', icon: Truck },
+  ],
   PENDING: [{ path: '/cuenta/dashboard', label: 'Mi cuenta', icon: Building2 }],
   COM: [{ path: '/comuna/dashboard', label: 'Inicio', icon: LayoutDashboard }, { path: '/comuna/solicitudes', label: 'Solicitudes', icon: ClipboardList }, { path: '/comuna/recepciones', label: 'Recepciones', icon: PackageCheck }, { path: '/comuna/centros', label: 'Puntos de ayuda', icon: Map }, { path: '/comuna/equipo', label: 'Equipo', icon: Users }, { path: '/comuna/perfil', label: 'Perfil', icon: UserCircle }],
   ONG: [{ path: '/ong/dashboard', label: 'Inicio', icon: LayoutDashboard }, { path: '/ong/solicitudes', label: 'Solicitudes', icon: HandHeart }, { path: '/ong/despachos', label: 'Seguimiento', icon: Truck }, { path: '/ong/inventario', label: 'Inventario', icon: Boxes }, { path: '/ong/equipo', label: 'Equipo', icon: Users }, { path: '/ong/perfil', label: 'Perfil', icon: UserCircle }],
@@ -97,7 +102,16 @@ function Sidebar({ data, path, open, close, logout, command, busy }: { data: Dat
   const user = data.user;
   const [contextError, setContextError] = useState<unknown>();
   const contexts = workspaceContexts(data);
-  const entries = nav[user.role].filter(item => (data.emergencyAccessVersion || !item.path.endsWith('/emergencias')) && (data.responderAccessVersion || !['/admin/brigadas', '/brigada/organizacion', '/brigada/perfil', '/brigada/equipo'].includes(item.path)) && (item.path !== '/brigada/equipo' || user.brigadePermissions?.includes('members')) && (item.path !== '/admin/usuarios' || data.identityAccessVersion) && (data.communityAccessVersion || !['/comuna/comunidad', '/comuna/perfil', '/comuna/centros', '/comuna/equipo'].includes(item.path)) && (item.path !== '/comuna/equipo' || !data.communityAccessVersion || user.permissions?.includes('members')) && (data.ngoAccessVersion || !['/admin/ong', '/ong/organizacion', '/ong/perfil', '/ong/almacenes', '/ong/equipo'].includes(item.path)) && (item.path !== '/ong/equipo' || !data.ngoAccessVersion || user.ngoPermissions?.includes('members')));
+  const entries = nav[user.role].filter(item =>
+    (data.emergencyAccessVersion || !item.path.endsWith('/emergencias')) &&
+    (data.responderAccessVersion || !['/admin/brigadas', '/brigada/organizacion', '/brigada/perfil', '/brigada/equipo'].includes(item.path)) &&
+    (item.path !== '/brigada/equipo' || user.brigadePermissions?.includes('members')) &&
+    (item.path !== '/admin/usuarios' || data.identityAccessVersion) &&
+    (data.communityAccessVersion || !['/admin/comunidades', '/comuna/comunidad', '/comuna/perfil', '/comuna/centros', '/comuna/equipo'].includes(item.path)) &&
+    (item.path !== '/comuna/equipo' || !data.communityAccessVersion || user.permissions?.includes('members')) &&
+    (data.ngoAccessVersion || !['/admin/ong', '/ong/organizacion', '/ong/perfil', '/ong/almacenes', '/ong/equipo'].includes(item.path)) &&
+    (item.path !== '/ong/equipo' || !data.ngoAccessVersion || user.ngoPermissions?.includes('members')),
+  );
   return <><div className={`sidebar-scrim ${open ? 'visible' : ''}`} onClick={close}/>
     <aside id="navigation-panel" className={`sidebar ${open ? 'open' : ''}`} aria-label="Navegación principal" role={open ? 'dialog' : undefined} aria-modal={open || undefined}>
       <div className="sidebar-brand"><AliviaLogo/><button className="icon-btn mobile-close" onClick={close} aria-label="Cerrar menú"><X size={20}/></button></div>
@@ -107,7 +121,7 @@ function Sidebar({ data, path, open, close, logout, command, busy }: { data: Dat
         const count = item.path === '/comuna/recepciones' ? data.workspace.summary.pendingReceipts : 0;
         const to = user.role === 'DC' ? defensaNavigationLink(data, item.path.endsWith('/dashboard') ? 'home' : 'reports', window.location.search) : item.path;
         const nested = !item.path.endsWith('/dashboard') && path.startsWith(`${item.path}/`);
-        const accountSection = item.path === '/admin/usuarios' && ['/admin/dashboard', '/admin/comunidades', '/admin/ong', '/admin/brigadas'].includes(path);
+        const accountSection = item.path === '/admin/usuarios' && path === '/admin/dashboard';
         const supportSection = item.path === '/ong/solicitudes' && /^\/ong\/(?:propuestas|asignaciones)(?:\/|$)/.test(path);
         const active = path === item.path || nested || accountSection || supportSection;
         return <Link key={item.path} to={to} className={`nav-item${active ? ' active' : ''}`}
@@ -145,8 +159,10 @@ function MobileBottomNav({ data, path }: { data: Data; path: string }) {
       { path: '/defensa-civil/dashboard', label: 'Inicio', icon: LayoutDashboard },
       { path: '/defensa-civil/informes', label: 'Reportes', icon: FileText },
     ] : role === 'ADMIN' ? [
-      ...(data.identityAccessVersion ? [{ path: '/admin/usuarios', label: 'Usuarios', icon: Users, match: (p: string) => ['/admin/usuarios', '/admin/dashboard', '/admin/comunidades', '/admin/ong', '/admin/brigadas'].includes(p) }] : []),
-      ...(data.emergencyAccessVersion ? [{ path: '/admin/emergencias', label: 'Simulacros', icon: AlertCircle }] : []),
+      ...(data.identityAccessVersion ? [{ path: '/admin/usuarios', label: 'Usuarios', icon: Users, match: (p: string) => p === '/admin/usuarios' || p === '/admin/dashboard' }] : []),
+      ...(data.communityAccessVersion ? [{ path: '/admin/comunidades', label: 'Comunidades', icon: Building2 }] : []),
+      ...(data.ngoAccessVersion ? [{ path: '/admin/ong', label: 'ONG', icon: HandHeart }] : []),
+      ...(data.responderAccessVersion ? [{ path: '/admin/brigadas', label: 'Brigadas', icon: Truck }] : []),
     ] : [];
   if (items.length < 2) return null;
   return <nav className="mobile-bottom-nav" aria-label="Accesos rápidos">
@@ -289,6 +305,7 @@ export default function App() {
       return;
     }
     if (current === '/comuna/comunidad') { navigate(`/comuna/perfil${window.location.search}${window.location.hash}`, true); return; }
+    if (current === '/admin/emergencias' || current.startsWith('/admin/emergencias/')) { navigate('/admin/usuarios', true); return; }
     if (publicAccessPaths.includes(current) || isPublicTransparencyPath(current)) { setLoading(false); return; }
     const version = ++refreshVersion.current;
     setRefreshing(true);

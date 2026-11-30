@@ -5,7 +5,7 @@ import { useWorkspaceFilter } from './WorkspaceControls';
 import './community.css';
 import './ngo.css';
 import { lazy, Suspense, useRef, useState } from 'react';
-import { Check, Copy, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import type { NGO, NgoAdmission, NgoMembership, NgoPermission, PageProps, Warehouse } from './types';
 import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys } from './ui';
 import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './CommunityForms';
@@ -15,6 +15,8 @@ import { describeMemberRole, ngoRolePresets, RolePresetSelector } from './team-r
 import { AccountStatus, UsernameField } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog as NgoDialog, CommunityResult as NgoResult } from './CommunityFeedback';
+import { InvitationShareCard } from './InvitationShareCard';
+import { ListPagination } from './ListPagination';
 const WarehouseMap = lazy(() => import('./LocationPicker'));
 const localNgoCommand = (p: PageProps): PageProps['command'] => (type, payload, options) => p.command(type, payload, { ...options, feedback: 'local' });
 
@@ -59,13 +61,12 @@ function NgoPermissionFields({ value, change, allowed }: { value: NgoPermission[
   return <RolePresetSelector value={value} onChange={change} allowed={allowed} presets={ngoRolePresets} labels={ngoPermissionLabels}/>;
 }
 export function NgoInviteForm(p: PageProps & { member?: boolean }) {
-  const [email, setEmail] = useState(''), [permissions, setPermissions] = useState<NgoPermission[]>([]), [error, setError] = useState<unknown>(), [link, setLink] = useState(''), [copied, setCopied] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  if (link) return <div className="invitation-result" role="status"><strong>Invitación lista para compartir</strong><p>Comparte el enlace con la persona invitada. Vence en 72 horas.</p><label>Enlace de invitación<input ref={input} readOnly value={link} onFocus={event => event.target.select()}/></label><button className="btn secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { input.current?.focus(); input.current?.select(); } }}>{copied ? <Check size={17}/> : <Copy size={17}/>} {copied ? 'Copiado' : 'Copiar enlace'}</button></div>;
-  return <form className="community-form" onSubmit={async event => { event.preventDefault(); if (p.busy) return; try { const result = await p.command(p.member ? 'INVITE_NGO_MEMBER' : 'INVITE_NGO', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.member ? { permissions } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); requestAnimationFrame(() => input.current?.focus()); } catch (error) { setError(error); } }}>
+  const [email, setEmail] = useState(''), [permissions, setPermissions] = useState<NgoPermission[]>([]), [error, setError] = useState<unknown>(), [link, setLink] = useState('');
+  if (link) return <InvitationShareCard link={link} onCreateAnother={() => { setLink(''); setEmail(''); }}/>;
+  return <form className="community-form" onSubmit={async event => { event.preventDefault(); if (p.busy) return; try { const result = await p.command(p.member ? 'INVITE_NGO_MEMBER' : 'INVITE_NGO', { ...(p.data.identityAccessVersion ? { username: email } : { email }), ...(p.member ? { permissions } : {}) }); setLink(`${window.location.origin}/invitacion#${result.invitationToken}`); } catch (error) { setError(error); } }}>
     <ErrorBox error={error}/>{p.data.identityAccessVersion ? <UsernameField label="Usuario de acceso ONG" value={email} change={setEmail} error={error}/> : <label>Correo personal de la persona invitada<input type="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)}/><FieldError error={error} field="email"/></label>}
     {p.member && <NgoPermissionFields value={permissions} change={setPermissions} allowed={p.data.user.ngoPermissions ?? []}/>}
-    <button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}</button>
+    <button className="btn primary" disabled={p.busy}>{p.busy ? 'Generando enlace…' : 'Generar enlace y QR'}</button>
   </form>;
 }
 function NgoInvitations(p: PageProps & { history?: boolean }) {
@@ -80,15 +81,19 @@ export function NgoTeam(p: PageProps) {
   const [dialog, setDialog] = useState<'invite' | 'pending'>();
   const [editor, setEditor] = useState<NgoMembership | null>(null), [removed, setRemoved] = useState<NgoMembership | null>(null), [permissions, setPermissions] = useState<NgoPermission[]>([]), [error, setError] = useState<unknown>();
   const [result, setResult] = useState<{ id: string; message: string; removed?: NgoMembership; index?: number }>();
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   if (!canNgo(p.data, 'members')) return <><Header title="Equipo"/><Empty title="No tienes permiso para gestionar el equipo"/></>;
   const members = p.data.ngoTeam?.filter(m => m.active) ?? [];
   const rows = [...members];
   if (result?.removed && !members.some(m => m.id === result.id)) rows.splice(Math.min(result.index ?? rows.length, rows.length), 0, result.removed);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)));
+  const visibleRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize);
   const pending = p.data.ngoInvitations?.filter(i => !i.acceptedAt && !i.revokedAt && Date.parse(i.expiresAt) > Date.now()) ?? [];
   const command = localNgoCommand(p);
   return <><Header title="Equipo" action={<button className="btn primary" disabled={p.busy} onClick={() => setDialog('invite')}><Plus size={17}/>Invitar integrante</button>}/>
     {pending.length > 0 && <button className="btn secondary pending-invitations" onClick={() => setDialog('pending')}>Invitaciones pendientes · {pending.length}</button>}
-    <section className="community-team-list" aria-label="Integrantes de la ONG">{rows.map(member => {
+    <section className="community-team-list" aria-label="Integrantes de la ONG">{visibleRows.map(member => {
       const roleInfo = !member.active
         ? { title: 'Acceso retirado', summary: '' }
         : member.role === 'RESPONSIBLE'
@@ -98,6 +103,7 @@ export function NgoTeam(p: PageProps) {
       {member.active && member.role !== 'RESPONSIBLE' && member.userId !== p.data.user.id && member.permissions.every(permission => p.data.user.ngoPermissions?.includes(permission)) && <div className="record-actions"><button className="btn secondary" disabled={p.busy} onClick={() => { setEditor(structuredClone(member)); setPermissions([...member.permissions]); setError(undefined); }}>Rol y permisos</button><button className="btn danger" disabled={p.busy} onClick={() => { setRemoved(structuredClone(member)); setError(undefined); }}>Retirar acceso</button></div>}
     </div><NgoResult message={result?.id === member.id ? result.message : undefined}/></article>;
     })}</section>
+    <ListPagination page={safePage} totalItems={rows.length} pageSize={pageSize} onPageChange={setPage} itemLabel="integrantes"/>
     {dialog && <NgoDialog title={dialog === 'invite' ? 'Invitar integrante' : 'Invitaciones pendientes'} busy={p.busy} close={() => setDialog(undefined)}>{dialog === 'invite' ? <NgoInviteForm {...p} command={command} member/> : <NgoInvitations {...p} command={command}/>}</NgoDialog>}
     {editor && <ConfirmDialog title={`Rol y permisos de ${editor.person?.name}`} resultFocus="local" showCancel={false} label="Guardar cambios" busy={p.busy} onClose={() => setEditor(null)} onConfirm={async () => { setError(undefined); try { const saved = await command('UPDATE_NGO_MEMBER', { id: editor.id, version: editor.version, active: true, permissions }); setResult({ id: editor.id, message: saved.message }); setEditor(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><NgoPermissionFields value={permissions} change={setPermissions} allowed={p.data.user.ngoPermissions ?? []}/></ConfirmDialog>}
     {removed && <ConfirmDialog title="Retirar acceso a la ONG" resultFocus="local" label="Retirar acceso" busy={p.busy} danger onClose={() => setRemoved(null)} onConfirm={async () => { setError(undefined); try { const saved = await command('UPDATE_NGO_MEMBER', { id: removed.id, version: removed.version, active: false, permissions: [] }); setResult({ id: removed.id, message: saved.message, removed: { ...removed, active: false }, index: members.findIndex(m => m.id === removed.id) }); setRemoved(null); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p>{removed.person?.name} dejará de operar en esta ONG. Sus registros anteriores se conservan.</p></ConfirmDialog>}
@@ -133,9 +139,13 @@ export function AdminNgos(p: PageProps) {
   const tab = ['pending', 'registered', 'invitations', 'history'].includes(chosenTab) ? chosenTab : 'pending';
   const [invite, setInvite] = useState(false), [rejected, setRejected] = useState<NgoAdmission | null>(null), [selected, setSelected] = useState<NGO | null>(null);
   const [detailId, setDetailId] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState<unknown>();
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   const pending = p.data.ngoAdmissions?.filter(a => a.state === 'PENDING') ?? [];
   const history = p.data.ngoAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
   const rows = tab === 'pending' ? pending : history;
+  const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(p.data.ngos.length / pageSize)));
+  const visibleNgos = p.data.ngos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
   const organization = tab === 'registered' ? p.data.ngos.find(n => n.id === detailId) : undefined;
   const admission = tab !== 'registered' ? p.data.ngoAdmissions?.find(a => a.id === detailId) : undefined;
   const profile = organization ?? admission?.profile;
@@ -152,10 +162,11 @@ export function AdminNgos(p: PageProps) {
   return <><Header title="ONG" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar ONG</button>}/><ErrorBox error={error} reveal={!profile}/>
     <AdminAccessNavigation active="ong"/><div className="tabs registration-tabs" role="tablist" aria-label="ONG" onKeyDown={tabKeys}>{[['pending', 'Por revisar'], ['registered', 'Registradas'], ['invitations', 'Invitaciones'], ['history', 'Historial']].map(([value, label]) => <button key={value} id={`ngo-registration-tab-${value}`} role="tab" aria-controls="ngo-registration-content" aria-selected={value === tab} tabIndex={value === tab ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{value === 'pending' && pending.length > 0 && <span>{pending.length}</span>}</button>)}</div>
     <section role="tabpanel" id="ngo-registration-content" aria-labelledby={`ngo-registration-tab-${tab}`}>
-      {tab === 'invitations' ? <Panel><NgoInvitations {...p} history/></Panel> : tab === 'registered' ? <Panel>
+      {tab === 'invitations' ? <Panel><NgoInvitations {...p} history/></Panel> : tab === 'registered' ? <><Panel>
         {!p.data.ngos.length && <p className="empty-inline">Aún no hay ONG registradas.</p>}
-        {p.data.ngos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", ngo.zone], ["Contacto", ngo.contact], ["Responsable", responsible(ngo.id)?.name]]}
+        {visibleNgos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", ngo.zone], ["Contacto", ngo.contact], ["Responsable", responsible(ngo.id)?.name]]}
           onDetails={() => showDetails(ngo.id)} actions={<button className="btn secondary" disabled={p.busy} onClick={() => setSelected(ngo)}>Cambiar responsable</button>}/>)}</Panel>
+        <ListPagination page={safeNgoPage} totalItems={p.data.ngos.length} pageSize={pageSize} onPageChange={setPage} itemLabel="ONG"/></>
       : <Panel>{!rows.length && <p className="empty-inline">{tab === 'pending' ? 'No hay registros por revisar.' : 'No hay registros revisados.'}</p>}
         {rows.map(record => <AdminRecord key={record.id} name={record.profile?.name ?? 'Registro de ONG'} status={tab !== 'pending' && <Badge state={record.state === 'APPROVED' ? 'APROBADA' : 'RECHAZADA'}/>}
           facts={[["Localidad", record.profile?.zone], ["Contacto", record.profile?.contact], ["Solicitante", record.applicant.name]]} detailLabel={tab === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}

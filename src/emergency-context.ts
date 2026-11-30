@@ -12,7 +12,7 @@ export function emergencyContextLabel(data: Data) {
 export function hasEmergencyPicker(data: Data, path: string) {
   if (path === '/ong/dashboard' && !new URL(data.workspace.screen, 'http://workspace.local').searchParams.has('map') &&
     data.ngoAccessVersion && !canNgo(data, 'contributions') && !canNgo(data, 'deliveries')) return false;
-  return Boolean(data.emergencyAccessVersion && !['ADMIN', 'PENDING'].includes(data.user.role) && /\/(dashboard|solicitudes|propuestas|asignaciones|despachos|recepciones|disponibles|mapa|brechas|entregas|informes)$/.test(path));
+  return Boolean(data.emergencyAccessVersion && !['ADMIN', 'PENDING'].includes(data.user.role) && /\/(dashboard|solicitudes|propuestas|asignaciones|despachos|disponibles|mapa|brechas|entregas|informes)$/.test(path));
 }
 export function requestInContext(data: Data, request: Pick<Request, 'emergencyId'>) {
   if (!data.emergencyAccessVersion) return request.emergencyId == null || request.emergencyId === data.activeEmergencyId;

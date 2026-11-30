@@ -220,6 +220,21 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   }
   if (path.endsWith('/dashboard') && !dcOverview && !search.has('map')) data.geographicScenarios = [];
   if (path.endsWith('/informes') && search.get('tipo') !== 'finales') data.reports = [];
+  if (user.role === 'ADMIN' && (path === '/admin/usuarios' || path === '/admin/dashboard')) {
+    const accountState = search.get('accountState');
+    const access = search.get('access');
+    const q = (search.get('q') || '').trim().toLocaleLowerCase('es');
+    const filteredAccounts = (data.accounts ?? []).filter(
+      person =>
+        (!accountState || accountState === 'all' || person.accountState === accountState) &&
+        (!access || person.accesses.some(a => a.accessType === access)) &&
+        (!q ||
+          `${person.name} ${person.accesses.map(a => a.username).join(' ')}`
+            .toLocaleLowerCase('es')
+            .includes(q)),
+    );
+    data.accounts = paginate('accounts', filteredAccounts);
+  }
   if (path.endsWith('/emergencias') && search.get('tab') !== 'coordination') data.emergencies = paginate('emergencies', data.emergencies.filter(e => (!search.get('state') || e.state === search.get('state')) && (!search.get('hazard') || e.hazardType === search.get('hazard')) && (!search.get('coordinator') || e.coordinator?.userId === search.get('coordinator')) && (!search.get('q') || e.name.toLowerCase().includes(search.get('q').toLowerCase()))).slice().reverse());
   const simulationId = path.match(/^\/admin\/emergencias\/([^/]+)$/)?.[1];
   const simulation = simulationProgress(scope, user, scope.emergencies.find(e => e.id === simulationId));
