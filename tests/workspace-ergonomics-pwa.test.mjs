@@ -642,8 +642,22 @@ test('prepareCleanProduction initializes an empty operational database with only
       store.close();
     }
 
-    // Re-running does not wipe existing database
-    assert.deepEqual(prepareCleanProduction(dir), { created: false, users: 1 });
+    // Re-running does not wipe existing real database even when replacePublicDemo is true
+    assert.deepEqual(prepareCleanProduction(dir, { replacePublicDemo: true }), { created: false, users: 1 });
+
+    // Replaces a legacy synthetic public demo database when replacePublicDemo is true
+    const { preparePublicDemo } = await import('../server/public-demo.mjs');
+    const legacyDemoDir = join(root, 'legacy-demo');
+    assert.deepEqual(preparePublicDemo(legacyDemoDir), { created: true, users: 12 });
+    assert.deepEqual(prepareCleanProduction(legacyDemoDir, { replacePublicDemo: true }), { created: true, users: 1 });
+    const replacedStore = openStore(legacyDemoDir, { allowCreate: false });
+    try {
+      assert.equal(replacedStore.read().users.length, 1);
+      assert.equal(replacedStore.read().trainingWorkspace, false);
+      assert.equal(replacedStore.read().audit.length, 0);
+    } finally {
+      replacedStore.close();
+    }
 
     // Custom credentials work too
     const customDir = join(root, 'custom');

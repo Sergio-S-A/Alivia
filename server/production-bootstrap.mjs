@@ -20,13 +20,23 @@ export function prepareCleanProduction(directory, options = {}) {
     if (!existsSync(join(target, 'state.sqlite'))) {
       throw new Error('El directorio de datos existe pero no contiene una base SQLite válida.');
     }
+    let isLegacyPublicDemo = false;
+    let existingUsers = 0;
     const existing = new DatabaseSync(join(target, 'state.sqlite'), { readOnly: true });
     try {
-      const users = existing.prepare('SELECT count(*) AS users FROM users').get().users;
-      return { created: false, users };
+      const settings = existing
+        .prepare("SELECT key, value FROM settings WHERE key IN ('publicDemoVersion', 'trainingWorkspace')")
+        .all();
+      const markers = Object.fromEntries(settings.map(({ key, value }) => [key, JSON.parse(value)]));
+      isLegacyPublicDemo = markers.publicDemoVersion === 1 && markers.trainingWorkspace === true;
+      existingUsers = existing.prepare('SELECT count(*) AS users FROM users').get().users;
     } finally {
       existing.close();
     }
+    if (!isLegacyPublicDemo || !options.replacePublicDemo) {
+      return { created: false, users: existingUsers };
+    }
+    rmSync(target, { recursive: true, force: true });
   }
 
   const username = options.username ?? process.env.RETO21_ADMIN_USERNAME ?? DEFAULT_PRODUCTION_ADMIN.username;

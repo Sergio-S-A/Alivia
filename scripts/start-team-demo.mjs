@@ -37,6 +37,7 @@ Object.assign(process.env, {
   PUBLIC_ORIGIN: origin,
   RETO21_MODE: 'operation',
   RETO21_PUBLIC_DEMO: 'true',
+  RETO21_LOCAL_TEAM_DEMO: 'true',
   RETO21_DATA_DIR: fileURLToPath(new URL('../.local/team-demo', import.meta.url)),
 });
 console.log(`Demostración sintética: ${origin}/login`);
