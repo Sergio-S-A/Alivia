@@ -57,6 +57,7 @@ export async function logisticsScope(db, actor) {
       db,
       `SELECT a.*,d.id AS dispatch_id,COALESCE((SELECT jsonb_agg(
       jsonb_build_object('productId',l.product_id,'quantity',l.quantity,'released',l.released,
+        'directQuantity',l.direct_quantity,
         'effectiveQuantity',greatest(l.quantity-l.released-coalesce(p.quantity,0),0)) ORDER BY l.product_id)
       FROM logistics.assignment_lines l LEFT JOIN logistics.receipts x ON x.dispatch_id=d.id
       LEFT JOIN logistics.replacements p ON p.receipt_id=x.id AND p.product_id=l.product_id

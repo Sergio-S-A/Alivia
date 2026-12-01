@@ -5,8 +5,9 @@ import { WorkspacePagination } from './WorkspaceControls';
 import { ReservationActions, InventoryActions, DispatchActions } from './StabilizationActions';
 import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
+import ExpiryDateInput from './ExpiryDateInput';
 import { useEffect, useState } from 'react';
-import { Plus, ArrowRight } from 'lucide-react';
+import { Plus, ArrowRight, Search } from 'lucide-react';
 import type { PageProps, Line } from './types';
 import { Header, Panel, Empty, Alert, ErrorBox, FieldError, Badge, Table, Cell, LineTable, LineItems, Link, ActionLink, ConfirmDialog, Timeline, date, productName, unit, communeName, navigate } from './ui';
 import Missing from './Missing';
@@ -153,8 +154,9 @@ export function AssignmentDetail({ data, command, busy, id, embedded = false }: 
       setError(error);
     }
   }
+  const hasDirectLines = assignment.lines.some(line => (line.directQuantity ?? 0) > 0);
   return <>{!embedded && <Header title={`Solicitud ${request.code}`} description={communeName(data, request.communeId)} back="/ong/asignaciones" action={<NgoStatus state={assignment.state}/>}/>}
-    <section className="ngo-contribution"><div className="ngo-cargo-heading"><h2>{!assignment.preparedAt && !dispatch?.withdrawnAt ? 'Preparar aporte' : 'Aporte confirmado'}</h2><span>{data.warehouses.find(w => w.id === assignment.warehouseId)?.name}</span></div><LineItems data={data} lines={assignment.lines}/></section>
+    <section className="ngo-contribution"><div className="ngo-cargo-heading"><h2>{!assignment.preparedAt && !dispatch?.withdrawnAt ? 'Preparar aporte' : 'Aporte confirmado'}</h2><span>{data.warehouses.find(w => w.id === assignment.warehouseId)?.name}</span></div>{hasDirectLines && <p className="ngo-direct-badge">Incluye aporte directo sin reserva previa · se valida al retirar y recibir.</p>}<LineItems data={data} lines={assignment.lines}/></section>
     {!review && <ErrorBox error={error}/>}<ReservationActions data={data} command={command} busy={busy} assignment={assignment}/>
     {assignmentNeedsPreparation(assignment) && !dispatch?.withdrawnAt && canNgo(data, 'deliveries') && <section className="ngo-preparation">
       <div className="ngo-operation-actions"><button id="operation-primary" className="btn primary" disabled={busy || Boolean(assignment.issues?.length)} onClick={() => { setError(undefined); setReview(structuredClone({ signature, lines: assignment.lines, version: assignment.preparationVersion ?? 0 })); }}>Dejar disponible para recojo</button></div>
@@ -227,31 +229,268 @@ export function InventoryPage(p: PageProps) {
     {entry && <NgoDialog title="Registrar ingreso" busy={p.busy} close={() => setEntry(false)}><StockEntry {...p} embedded cancel={() => setEntry(false)} saved={text => { setMessage(text); setEntry(false); }}/></NgoDialog>}
   </div>;
 }
+interface StockChecklistItem {
+  selected: boolean;
+  quantity: string;
+  expiry: string;
+}
+
 export function StockEntry({ data, command, busy, embedded = false, cancel, saved }: PageProps & { embedded?: boolean; cancel?: () => void; saved?: (message: string) => void }) {
   const activeWarehouses = data.warehouses.filter(w => w.active !== false);
-  const draftKey = `${data.user.id}:stock-entry${data.ngoAccessVersion ? ':' + data.user.entityId : ''}`;
-  const [draft, setDraft, clear, warning] = useDraft(draftKey, { productId: '', quantity: '', warehouseId: activeWarehouses.length === 1 ? activeWarehouses[0].id : '', batch: '', expiry: '' });
-  const [review, setReview] = useState<{ productId: string; warehouseId: string; quantity: number; batch: string; expiry: string | null }>(), [error, setError] = useState<unknown>();
-  const product = data.products.find(p => p.id === draft.productId);
+  const draftKey = `${data.user.id}:stock-entry-batch${data.ngoAccessVersion ? ':' + data.user.entityId : ''}`;
+  const [draft, setDraft, clear, warning] = useDraft<{
+    warehouseId: string;
+    items: Record<string, StockChecklistItem>;
+  }>(draftKey, {
+    warehouseId: activeWarehouses.length === 1 ? activeWarehouses[0].id : '',
+    items: {},
+  });
+  const [query, setQuery] = useState('');
+  const [review, setReview] = useState<{
+    warehouseId: string;
+    items: { productId: string; quantity: number; expiry: string | null }[];
+  }>();
+  const [error, setError] = useState<unknown>();
+
+  const selectedEntries = data.products
+    .map(product => ({ product, item: draft.items[product.id] }))
+    .filter(entry => entry.item?.selected);
+  const filteredProducts = query.trim()
+    ? data.products.filter(p =>
+        `${p.name} ${p.unit} ${p.category ?? ''}`
+          .toLocaleLowerCase('es')
+          .includes(query.trim().toLocaleLowerCase('es')),
+      )
+    : data.products;
   const changed = Boolean(review && (!activeWarehouses.some(w => w.id === review.warehouseId) || !canNgo(data, 'inventory')));
+
+  function toggleProduct(productId: string) {
+    setError(undefined);
+    setDraft(previous => {
+      const current = previous.items[productId];
+      const nextSelected = !current?.selected;
+      return {
+        ...previous,
+        items: {
+          ...previous.items,
+          [productId]: {
+            selected: nextSelected,
+            quantity: current?.quantity || (nextSelected ? '1' : ''),
+            expiry: current?.expiry ?? '',
+          },
+        },
+      };
+    });
+  }
+
+  function updateItem(productId: string, patch: Partial<StockChecklistItem>) {
+    setError(undefined);
+    setDraft(previous => ({
+      ...previous,
+      items: {
+        ...previous.items,
+        [productId]: {
+          selected: true,
+          quantity: previous.items[productId]?.quantity ?? '',
+          expiry: previous.items[productId]?.expiry ?? '',
+          ...patch,
+        },
+      },
+    }));
+  }
+
+  function handleReview(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (!selectedEntries.length) {
+      setError(new Error('Marca al menos un producto para guardar en el almacén.'));
+      return;
+    }
+    if (!draft.warehouseId) {
+      setError(new Error('Selecciona el almacén donde guardarás los productos.'));
+      return;
+    }
+    const prepared: { productId: string; quantity: number; expiry: string | null }[] = [];
+    for (const { product, item } of selectedEntries) {
+      const quantity = Number(item?.quantity);
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        setError(new Error(`Indica una cantidad válida para ${product.name}.`));
+        return;
+      }
+      if (product.expires && !item?.expiry) {
+        setError(new Error(`Indica una fecha de vencimiento futura para ${product.name}.`));
+        return;
+      }
+      prepared.push({
+        productId: product.id,
+        quantity,
+        expiry: product.expires ? item!.expiry : null,
+      });
+    }
+    setError(undefined);
+    setReview({ warehouseId: draft.warehouseId, items: prepared });
+  }
+
   async function save() {
     if (!review || busy || changed) return;
-    try { const result = await command('ADD_STOCK', review, { draftKeys: [`alivia:draft:${draftKey}`], ...(embedded ? { feedback: 'local' as const } : {}) }); clear(); if (saved) saved(result.message); else navigate('/ong/inventario'); }
-    catch (error) { setError(error); }
+    try {
+      const result = await command('ADD_STOCK_BATCH', review, {
+        draftKeys: [`alivia:draft:${draftKey}`],
+        ...(embedded ? { feedback: 'local' as const } : {}),
+      });
+      clear();
+      setReview(undefined);
+      if (saved) saved(result.message);
+      else navigate('/ong/inventario');
+    } catch (err) {
+      setError(err);
+    }
   }
-  if (!canNgo(data, 'inventory')) return <div className={embedded ? undefined : 'focused-form-shell'}><Header title="Registrar ingreso" back="/ong/inventario"/><Alert>No tienes permiso para registrar ingresos.</Alert></div>;
-  if (!activeWarehouses.length) return <div className={embedded ? undefined : 'focused-form-shell'}>{!embedded && <Header title="Registrar ingreso" back="/ong/inventario"/>}<Empty title="Primero registra un almacén" action={<Link className="btn primary" to="/ong/almacenes">Ir a almacenes</Link>}/></div>;
-  const content = <>{!embedded && <Header title="Registrar ingreso" back="/ong/inventario"/>}{warning && <Alert tone="warning">{warning}</Alert>}<ErrorBox error={error}/>
-    {review ? <div className="ngo-stock-review"><p><strong>{review.quantity} {unit(data, review.productId)} · {productName(data, review.productId)}</strong></p><p>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</p>{review.batch && <p>Lote: {review.batch}</p>}{review.expiry && <p>Vencimiento: {review.expiry}</p>}{changed && <Alert tone="warning">El almacén ya no está disponible. Vuelve a revisar el ingreso.</Alert>}<div className="form-actions"><button className="btn secondary" disabled={busy} onClick={() => { setReview(undefined); setError(undefined); }}>Volver a editar</button><button className="btn primary" disabled={busy || changed} onClick={save}>{busy ? 'Guardando…' : 'Registrar ingreso'}</button></div></div>
-    : <form className="community-form ngo-stock-entry" onSubmit={event => { event.preventDefault(); if (busy || !product) return; setError(undefined); setReview(structuredClone({ productId: product.id, warehouseId: draft.warehouseId, quantity: Number(draft.quantity), batch: draft.batch, expiry: product.expires ? draft.expiry : null })); }}>
-      <label>Producto<select required value={draft.productId} disabled={busy} onChange={event => setDraft({ ...draft, productId: event.target.value })}><option value="">Selecciona un producto</option>{data.products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>
-      <label>Cantidad{product ? ` (${product.unit})` : ''}<IntegerInput required min={1} disabled={busy} value={draft.quantity} onValueChange={quantity => setDraft({ ...draft, quantity })} aria-label="Cantidad de ingreso"/><FieldError error={error} field="quantity"/></label>
-      <label>Almacén<select required disabled={busy} value={draft.warehouseId} onChange={event => setDraft({ ...draft, warehouseId: event.target.value })}><option value="">Selecciona un almacén</option>{draft.warehouseId && !activeWarehouses.some(w => w.id === draft.warehouseId) && <option value={draft.warehouseId} disabled>Almacén no disponible</option>}{activeWarehouses.map(warehouse => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select><FieldError error={error} field="warehouseId"/></label>
-      <label>Lote (opcional)<input maxLength={200} disabled={busy} value={draft.batch} onChange={event => setDraft({ ...draft, batch: event.target.value })}/></label>
-      {product?.expires && <label>Fecha de vencimiento<input type="date" required disabled={busy} min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} value={draft.expiry} onChange={event => setDraft({ ...draft, expiry: event.target.value })}/><FieldError error={error} field="expiry"/></label>}
-      <div className="form-actions">{cancel ? <button type="button" className="btn secondary" disabled={busy} onClick={cancel}>Cancelar</button> : <Link className="btn secondary" to="/ong/inventario">Salir</Link>}<button className="btn primary" disabled={busy}>Revisar ingreso</button></div>
-    </form>}
-  </>;
+
+  if (!canNgo(data, 'inventory')) return <div className={embedded ? undefined : 'focused-form-shell'}><Header title="Guardar en almacén" back="/ong/inventario"/><Alert>No tienes permiso para registrar ingresos.</Alert></div>;
+  if (!activeWarehouses.length) return <div className={embedded ? undefined : 'focused-form-shell'}>{!embedded && <Header title="Guardar en almacén" back="/ong/inventario"/>}<Empty title="Primero registra un almacén" action={<Link className="btn primary" to="/ong/almacenes">Ir a almacenes</Link>}/></div>;
+
+  const content = (
+    <>
+      {!embedded && <Header title="Guardar en almacén" back="/ong/inventario" />}
+      {warning && <Alert tone="warning">{warning}</Alert>}
+      <ErrorBox error={error} />
+      {review ? (
+        <div className="ngo-stock-review">
+          <p className="ngo-stock-review-warehouse">
+            Almacén: <strong>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</strong>
+          </p>
+          <ul className="ngo-stock-review-list">
+            {review.items.map(item => (
+              <li key={item.productId}>
+                <strong>{item.quantity} {unit(data, item.productId)}</strong> · {productName(data, item.productId)}
+                {item.expiry && <small>Vence: {item.expiry.split('-').reverse().join('/')}</small>}
+              </li>
+            ))}
+          </ul>
+          {changed && <Alert tone="warning">El almacén ya no está disponible. Vuelve a revisar el ingreso.</Alert>}
+          <div className="form-actions">
+            <button type="button" className="btn secondary" disabled={busy} onClick={() => { setReview(undefined); setError(undefined); }}>
+              Volver a editar
+            </button>
+            <button type="button" className="btn primary" disabled={busy || changed} onClick={save}>
+              {busy ? 'Guardando…' : 'Guardar en almacén'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="community-form ngo-stock-entry" onSubmit={handleReview}>
+          <section className="ngo-checklist-section" aria-label="Productos a ingresar">
+            <div className="ngo-checklist-header">
+              <h3>1. Marca los productos</h3>
+              <span className="ngo-checklist-count">
+                {selectedEntries.length} {selectedEntries.length === 1 ? 'marcado' : 'marcados'}
+              </span>
+            </div>
+            <label className="ngo-checklist-search">
+              <Search size={15} aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                disabled={busy}
+                onChange={event => setQuery(event.target.value)}
+                placeholder="Buscar producto…"
+                aria-label="Buscar producto"
+              />
+            </label>
+            <ul className="ngo-checklist">
+              {filteredProducts.map(product => {
+                const item = draft.items[product.id];
+                const checked = Boolean(item?.selected);
+                return (
+                  <li key={product.id} className={`ngo-check-row${checked ? ' is-selected' : ''}`}>
+                    <div className="ngo-check-main">
+                      <label className="ngo-check-toggle">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={busy}
+                          onChange={() => toggleProduct(product.id)}
+                        />
+                        <span>
+                          <strong>{product.name}</strong>
+                          <small>{product.unit}</small>
+                        </span>
+                      </label>
+                      {checked && (
+                        <div className="ngo-check-qty">
+                          <IntegerInput
+                            required
+                            min={1}
+                            disabled={busy}
+                            value={item?.quantity ?? ''}
+                            placeholder="Cant."
+                            aria-label={`Cantidad de ${product.name}`}
+                            onValueChange={quantity => updateItem(product.id, { quantity })}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {checked && product.expires && (
+                      <div className="ngo-check-expiry">
+                        <span className="ngo-check-expiry-label">Vencimiento</span>
+                        <ExpiryDateInput
+                          disabled={busy}
+                          label={`Vencimiento de ${product.name}`}
+                          value={item?.expiry ?? ''}
+                          onChange={expiry => updateItem(product.id, { expiry })}
+                        />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+              {filteredProducts.length === 0 && (
+                <li className="ngo-check-empty">Sin coincidencias para «{query}».</li>
+              )}
+            </ul>
+          </section>
+
+          <section className="ngo-general-section" aria-label="Datos generales">
+            <h3>2. Datos generales</h3>
+            <label>
+              Almacén de destino
+              <select
+                required
+                disabled={busy}
+                value={draft.warehouseId}
+                onChange={event => setDraft({ ...draft, warehouseId: event.target.value })}
+              >
+                <option value="">Selecciona un almacén</option>
+                {draft.warehouseId && !activeWarehouses.some(w => w.id === draft.warehouseId) && (
+                  <option value={draft.warehouseId} disabled>Almacén no disponible</option>
+                )}
+                {activeWarehouses.map(warehouse => (
+                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
+                ))}
+              </select>
+              <FieldError error={error} field="warehouseId" />
+            </label>
+          </section>
+
+          <div className="form-actions">
+            {cancel ? (
+              <button type="button" className="btn secondary" disabled={busy} onClick={cancel}>
+                Cancelar
+              </button>
+            ) : (
+              <Link className="btn secondary" to="/ong/inventario">
+                Salir
+              </Link>
+            )}
+            <button className="btn primary" disabled={busy || selectedEntries.length === 0}>
+              Revisar y guardar{selectedEntries.length > 0 ? ` (${selectedEntries.length})` : ''}
+            </button>
+          </div>
+        </form>
+      )}
+    </>
+  );
   return embedded ? content : <div className="focused-form-shell">{content}</div>;
 }
 export function ProductDetail({ data, command, busy, id }: PageProps & { id: string }) {
@@ -264,10 +503,11 @@ export function ProductDetail({ data, command, busy, id }: PageProps & { id: str
   const effectiveDirection: 'add' | 'subtract' = direction === 'subtract' && freeStock > 0 ? 'subtract' : 'add';
   const currentLot = options.find(l => l.id === adjustment?.lotId);
   const changedAdjustment = Boolean(adjustment && (!currentLot || currentLot.physical !== adjustment.physical || currentLot.reserved !== adjustment.reserved || (currentLot.version ?? 1) !== adjustment.version));
+  const warehouseLabel = (warehouseId: string) => data.warehouses.find(w => w.id === warehouseId)?.name ?? 'Almacén';
   if (!product || !s) return <Missing/>;
   async function adjust() { if (!adjustment || busy || changedAdjustment) return; try { await command('ADJUST_STOCK', { id: adjustment.lotId, delta: adjustment.delta, reason: adjustment.reason, version: adjustment.version }, { feedback: 'local' }); setConfirm(false); setAdjusting(false); setAmount(''); setDirection('add'); setReason(''); setError(null); setSavedAdjustment('Ajuste registrado.'); } catch (e) { setError(e); } }
-  return <><Header title={product.name} description={product.unit} back="/ong/inventario" action={canNgo(data, 'inventory') && lots.length > 0 && <button className="btn secondary" aria-expanded={adjusting} aria-controls="stock-adjustment" onClick={() => setAdjusting(!adjusting)}>{adjusting ? 'Cerrar ajuste' : 'Ajustar stock'}</button>}/><ErrorBox error={!adjusting && !confirm ? error : undefined}/><NgoResult message={savedAdjustment}/>{adjusting && canNgo(data, 'inventory') && <NgoDialog title="Ajustar cantidad del lote" busy={busy} close={() => setAdjusting(false)}><ErrorBox error={confirm ? undefined : error}/><form id="stock-adjustment" className="community-form" onSubmit={e => { e.preventDefault(); const lot = options.find(l => l.id === lotId); if (!lot || !amount) return; const signedDelta = effectiveDirection === 'subtract' ? -Number(amount) : Number(amount); setError(undefined); setAdjustment({ lotId, delta: signedDelta, reason, physical: lot.physical, reserved: lot.reserved, version: lot.version ?? lots.find(l => l.id === lotId)?.version ?? 1 }); setConfirm(true); }}><p className="field-hint">Elige si deseas sumar unidades al lote o descontar por merma o daño.</p><div className="form-grid"><label className="full">Lote afectado<select autoFocus value={lotId} onChange={e => { setLotId(e.target.value); setAmount(''); }}>{options.map(l => <option value={l.id} key={l.id}>{l.batch} · físico {l.physical} / reservado {l.reserved}</option>)}</select></label><label>Tipo de ajuste<select value={effectiveDirection} onChange={e => { setDirection(e.target.value === 'subtract' ? 'subtract' : 'add'); setAmount(''); }}><option value="add">Sumar al lote</option><option value="subtract" disabled={freeStock === 0}>{freeStock === 0 ? 'Restar (sin stock libre)' : `Restar por merma o daño (máx. ${freeStock})`}</option></select></label><label>Cantidad ({product.unit})<IntegerInput aria-label={`Cantidad (${product.unit})`} required min={1} max={effectiveDirection === 'subtract' ? freeStock : 1_000_000_000} value={amount} onValueChange={setAmount} placeholder="Ej.: 5"/><FieldError error={error} field="delta"/></label><label className="full">Motivo del ajuste<textarea required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} rows={2}/><FieldError error={error} field="reason"/></label></div><Alert>Nunca puedes descontar por debajo del stock reservado ni dejar un lote en negativo.</Alert><div className="form-actions"><button className="btn secondary" type="button" onClick={() => setAdjusting(false)}>Cancelar ajuste</button><button className="btn primary" disabled={busy}>Revisar ajuste</button></div></form></NgoDialog>}<dl className="ngo-stock-summary"><div><dt>Disponible</dt><dd>{s.available}</dd></div><div><dt>Reservado</dt><dd>{s.reserved}</dd></div><div><dt>Físico utilizable</dt><dd>{s.physical}</dd></div></dl>    {canNgo(data, 'inventory') && <button className="btn secondary ngo-manage-lots" onClick={() => setManaging(true)}>Gestionar lotes y tope</button>}{managing && <NgoDialog title="Gestionar inventario" busy={busy} close={() => setManaging(false)}><InventoryActions data={data} command={command} busy={busy} productId={id}/></NgoDialog>}<Panel title="Lotes y almacenes" subtitle={`Tope por solicitud: ${s.cap === null ? 'sin tope adicional' : `${s.cap} ${product.unit}`}.`}>{lots.length ? <Table columns={['Lote / almacén', 'Vencimiento', 'Condición', 'Físico en lote', 'Reservado']}>{lots.map(l => <tr key={l.id}><Cell label="Lote / almacén"><strong>{l.batch === 'Sin lote' || !l.batch ? 'Sin referencia de lote' : l.batch}</strong><small>{data.warehouses.find(w => w.id === l.warehouseId)?.name}</small></Cell><Cell label="Vencimiento">{l.expiry ?? 'No aplica'}</Cell><Cell label="Condición"><Badge state={l.expiry && l.expiry <= (data.presentationNow ?? new Date().toISOString()).slice(0, 10) ? 'VENCIDO' : l.condition}/></Cell><Cell label="Físico en lote" className="numeric">{l.physical}</Cell><Cell label="Reservado" className="numeric">{l.reserved}</Cell></tr>)}</Table> : <Empty title="Este producto aún no tiene lotes" action={<Link to="/ong/inventario/ingresos/nuevo" className="btn secondary">Registrar ingreso</Link>}/>}<WorkspacePagination data={data} collection="lots"/></Panel>
+  return <><Header title={product.name} description={product.unit} back="/ong/inventario" action={canNgo(data, 'inventory') && lots.length > 0 && <button className="btn secondary" aria-expanded={adjusting} aria-controls="stock-adjustment" onClick={() => setAdjusting(!adjusting)}>{adjusting ? 'Cerrar ajuste' : 'Ajustar stock'}</button>}/><ErrorBox error={!adjusting && !confirm ? error : undefined}/><NgoResult message={savedAdjustment}/>{adjusting && canNgo(data, 'inventory') && <NgoDialog title="Ajustar existencias" busy={busy} close={() => setAdjusting(false)}><ErrorBox error={confirm ? undefined : error}/><form id="stock-adjustment" className="community-form" onSubmit={e => { e.preventDefault(); const lot = options.find(l => l.id === lotId); if (!lot || !amount) return; const signedDelta = effectiveDirection === 'subtract' ? -Number(amount) : Number(amount); setError(undefined); setAdjustment({ lotId, delta: signedDelta, reason, physical: lot.physical, reserved: lot.reserved, version: lot.version ?? lots.find(l => l.id === lotId)?.version ?? 1 }); setConfirm(true); }}><p className="field-hint">Suma unidades o descuenta por merma o daño.</p><div className="form-grid"><label className="full">Almacén / registro<select autoFocus value={lotId} onChange={e => { setLotId(e.target.value); setAmount(''); }}>{options.map(l => <option value={l.id} key={l.id}>{warehouseLabel(l.warehouseId)}{l.expiry ? ` · vence ${l.expiry}` : ''} · físico {l.physical} / reservado {l.reserved}</option>)}</select></label><label>Tipo de ajuste<select value={effectiveDirection} onChange={e => { setDirection(e.target.value === 'subtract' ? 'subtract' : 'add'); setAmount(''); }}><option value="add">Sumar existencias</option><option value="subtract" disabled={freeStock === 0}>{freeStock === 0 ? 'Restar (sin stock libre)' : `Restar por merma o daño (máx. ${freeStock})`}</option></select></label><label>Cantidad ({product.unit})<IntegerInput aria-label={`Cantidad (${product.unit})`} required min={1} max={effectiveDirection === 'subtract' ? freeStock : 1_000_000_000} value={amount} onValueChange={setAmount} placeholder="Ej.: 5"/><FieldError error={error} field="delta"/></label><label className="full">Motivo del ajuste<textarea required maxLength={2000} value={reason} onChange={e => setReason(e.target.value)} rows={2}/><FieldError error={error} field="reason"/></label></div><Alert>Nunca puedes descontar por debajo del stock reservado ni quedar en negativo.</Alert><div className="form-actions"><button className="btn secondary" type="button" onClick={() => setAdjusting(false)}>Cancelar</button><button className="btn primary" disabled={busy}>Revisar ajuste</button></div></form></NgoDialog>}<dl className="ngo-stock-summary"><div><dt>Disponible</dt><dd>{s.available}</dd></div><div><dt>Reservado</dt><dd>{s.reserved}</dd></div><div><dt>Físico utilizable</dt><dd>{s.physical}</dd></div></dl>    {canNgo(data, 'inventory') && <button className="btn secondary ngo-manage-lots" onClick={() => setManaging(true)}>Gestionar existencias y tope</button>}{managing && <NgoDialog title="Gestionar inventario" busy={busy} close={() => setManaging(false)}><InventoryActions data={data} command={command} busy={busy} productId={id}/></NgoDialog>}<Panel title="Existencias por almacén" subtitle={`Tope por solicitud: ${s.cap === null ? 'sin tope adicional' : `${s.cap} ${product.unit}`}.`}>{lots.length ? <Table columns={['Almacén', 'Vencimiento', 'Condición', 'Físico', 'Reservado']}>{lots.map(l => <tr key={l.id}><Cell label="Almacén"><strong>{warehouseLabel(l.warehouseId)}</strong></Cell><Cell label="Vencimiento">{l.expiry ? l.expiry.split('-').reverse().join('/') : 'No aplica'}</Cell><Cell label="Condición"><Badge state={l.expiry && l.expiry <= (data.presentationNow ?? new Date().toISOString()).slice(0, 10) ? 'VENCIDO' : l.condition}/></Cell><Cell label="Físico" className="numeric">{l.physical}</Cell><Cell label="Reservado" className="numeric">{l.reserved}</Cell></tr>)}</Table> : <Empty title="Sin existencias registradas" action={<Link to="/ong/inventario/ingresos/nuevo" className="btn secondary">Guardar en almacén</Link>}/>}<WorkspacePagination data={data} collection="lots"/></Panel>
     <button type="button" className="btn secondary" onClick={() => setMovementsOpen(true)}>Ver movimientos</button>{movementsOpen && <NgoDialog title="Movimientos del producto" close={() => setMovementsOpen(false)}><section><Timeline data={data} events={data.movements}/><WorkspacePagination data={data} collection="movements"/></section></NgoDialog>}
-    {confirm && <ConfirmDialog title="Confirmar ajuste de inventario" label="Guardar ajuste" resultFocus="local" confirmDisabled={changedAdjustment} busy={busy} onClose={() => setConfirm(false)} onConfirm={adjust}><ErrorBox error={error}/>{changedAdjustment && <Alert tone="warning">El lote cambió. Vuelve a revisar el ajuste; tus datos se conservan.</Alert>}<p>{product.name} · Lote {options.find(l => l.id === adjustment?.lotId)?.batch}</p><p>Ajuste: <strong>{adjustment && adjustment.delta > 0 ? `+${adjustment.delta}` : adjustment?.delta ?? 0} {product.unit}</strong></p><p>Motivo: {adjustment?.reason}</p></ConfirmDialog>}
+    {confirm && <ConfirmDialog title="Confirmar ajuste de inventario" label="Guardar ajuste" resultFocus="local" confirmDisabled={changedAdjustment} busy={busy} onClose={() => setConfirm(false)} onConfirm={adjust}><ErrorBox error={error}/>{changedAdjustment && <Alert tone="warning">Las existencias cambiaron. Vuelve a revisar el ajuste; tus datos se conservan.</Alert>}<p>{product.name} · {currentLot ? warehouseLabel(currentLot.warehouseId) : 'Almacén'}</p><p>Ajuste: <strong>{adjustment && adjustment.delta > 0 ? `+${adjustment.delta}` : adjustment?.delta ?? 0} {product.unit}</strong></p><p>Motivo: {adjustment?.reason}</p></ConfirmDialog>}
   </>;
 }

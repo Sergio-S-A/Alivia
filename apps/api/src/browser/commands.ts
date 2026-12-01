@@ -439,6 +439,19 @@ export async function browserCommand(
         );
       return result(saved, 'Ingreso registrado. Inventario actualizado.');
     }
+    case 'ADD_STOCK_BATCH': {
+      const input = browserInput(c.addStockBatch, {
+        warehouseId: payload.warehouseId,
+        items: payload.items,
+      });
+      const saved = await inventory.addLots(db, actor, input);
+      return result(
+        saved,
+        saved.count === 1
+          ? 'Producto guardado en el almacén.'
+          : `${saved.count} productos guardados en el almacén.`,
+      );
+    }
     case 'SET_CAP':
       return result(
         await inventory.setCap(
@@ -489,7 +502,8 @@ export async function browserCommand(
         'Inventario actualizado.',
       );
     }
-    case 'COMMIT_SUPPORT':
+    case 'COMMIT_SUPPORT': {
+      const allowDirect = Boolean(payload.allowDirect);
       return result(
         await inventory.commit(
           db,
@@ -499,10 +513,14 @@ export async function browserCommand(
             version,
             warehouseId: payload.warehouseId,
             lines: lines(payload.lines),
+            allowDirect,
           }),
         ),
-        'Aporte confirmado y reservado.',
+        allowDirect
+          ? 'Aporte confirmado. Se validará en el retiro y la recepción.'
+          : 'Aporte confirmado y reservado.',
       );
+    }
     case 'PREPARE_DELIVERY':
       return result(
         await inventory.prepareAssignment(

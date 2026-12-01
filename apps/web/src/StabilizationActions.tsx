@@ -80,8 +80,8 @@ export function InventoryActions(p: PageProps & { productId: string }) {
   };
   return <Panel title="Revisión de inventario">{Boolean(p.data.stock.find(s => s.productId === p.productId)?.unusableReserved) && <Alert tone="warning">Reservado en lotes no utilizables: {p.data.stock.find(s => s.productId === p.productId)?.unusableReserved}. Resuelve los aportes afectados.</Alert>}
     <ActionForm {...p} title="Cambiar tope por solicitud" type="SET_CAP" payload={{ productId: p.productId }} fields={[{ name: 'cap', label: 'Tope (vacío elimina el límite)', kind: 'number', min: 1, initial: String(p.data.stock.find(s => s.productId === p.productId)?.cap ?? '') }]}/>
-    {lots.length > 0 && <ActionForm {...p} command={markLotCommand} title="Registrar condición o recuento del lote" type="MARK_LOT" draftScope={p.productId} fields={[
-      { name: 'id', label: 'Lote y almacén', kind: 'select', options: lots.map(l => ({ id: l.id, name: `${l.batch || 'Sin código de lote'} · ${p.data.warehouses.find(w => w.id === l.warehouseId)?.name}` })) },
+    {lots.length > 0 && <ActionForm {...p} command={markLotCommand} title="Registrar condición o recuento" type="MARK_LOT" draftScope={p.productId} fields={[
+      { name: 'id', label: 'Almacén / registro', kind: 'select', options: lots.map(l => ({ id: l.id, name: `${p.data.warehouses.find(w => w.id === l.warehouseId)?.name ?? 'Almacén'}${l.expiry ? ` · vence ${l.expiry}` : ''} · físico ${l.physical}` })) },
       { name: 'condition', label: 'Condición comprobada', kind: 'select', initial: '', options: ['APTO', 'CUARENTENA', 'DANADO', 'VENCIDO'].map(id => ({ id, name: ({ APTO: 'Utilizable', CUARENTENA: 'En cuarentena', DANADO: 'Dañado', VENCIDO: 'Vencido' } as Record<string, string>)[id] })) },
       { name: 'physical', label: 'Recuento físico (vacío conserva cantidad)', kind: 'number', optional: true },
     ]}/>}

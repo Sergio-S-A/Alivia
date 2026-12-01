@@ -252,6 +252,7 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
       '0004_web_contract.sql',
       '0005_imported_profiles.sql',
       '0006_stabilization.sql',
+      '0007_preprod_refinements.sql',
     ],
   );
   await assert.rejects(

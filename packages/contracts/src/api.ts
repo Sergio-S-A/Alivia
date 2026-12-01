@@ -167,12 +167,29 @@ export const createRequest = z.strictObject({
   duplicateReason: reason.optional(),
 });
 export const amendRequest = z.strictObject({ ...requestFields, version, reason });
+export const MAX_LINE_CONTRIBUTION = 5_000;
+export function maxAllowedContribution(requested: number, pending: number) {
+  if (pending <= 0) return 0;
+  const margin = Math.max(5, Math.ceil(requested * 0.25));
+  return Math.min(MAX_LINE_CONTRIBUTION, pending + margin);
+}
 export const addStock = z.strictObject({
   warehouseId: uuid,
   productId,
   quantity: positive,
   batch: text(200).default('Sin lote'),
   expiry: z.iso.date().nullable().default(null),
+});
+export const addStockBatch = z.strictObject({
+  warehouseId: uuid,
+  items: distinctProducts(
+    z.strictObject({
+      productId,
+      quantity: positive,
+      expiry: z.iso.date().nullable().default(null),
+    }),
+    1,
+  ),
 });
 export const lotCondition = z.enum(['APTO', 'CUARENTENA', 'DANADO', 'VENCIDO']);
 export const editStock = z.strictObject({
@@ -183,7 +200,12 @@ export const editStock = z.strictObject({
   reason,
 });
 export const stockCap = z.strictObject({ productId, maxQuantity: positive.nullable(), reason });
-export const commitSupport = z.strictObject({ version, warehouseId: uuid, lines });
+export const commitSupport = z.strictObject({
+  version,
+  warehouseId: uuid,
+  lines,
+  allowDirect: z.boolean().default(false),
+});
 export const prepare = z.strictObject({ version, confirmed: z.literal(true) });
 export const reservation = z.strictObject({
   version,

@@ -1,11 +1,13 @@
 import type { z } from 'zod';
-import type {
-  addStock,
-  commitSupport,
-  editStock,
-  prepare,
-  reservation,
-  stockCap,
+import {
+  maxAllowedContribution,
+  type addStock,
+  type addStockBatch,
+  type commitSupport,
+  type editStock,
+  type prepare,
+  type reservation,
+  type stockCap,
 } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
 import { need, type Actor } from '../identity/permissions.ts';
@@ -26,6 +28,7 @@ export interface AssignmentLine {
   product_id: string;
   quantity: number;
   released: number;
+  direct_quantity: number;
 }
 interface AvailableLot {
   id: string;
@@ -65,6 +68,22 @@ export async function addLot(db: PoolClient, actor: Actor, input: z.infer<typeof
     data: { productId: input.productId, quantity: input.quantity },
   });
   return row;
+}
+
+export async function addLots(db: PoolClient, actor: Actor, input: z.infer<typeof addStockBatch>) {
+  const created: { id: string; version: number }[] = [];
+  for (const item of input.items) {
+    created.push(
+      await addLot(db, actor, {
+        warehouseId: input.warehouseId,
+        productId: item.productId,
+        quantity: item.quantity,
+        batch: 'Sin lote',
+        expiry: item.expiry,
+      }),
+    );
+  }
+  return { id: created[0].id, count: created.length };
 }
 
 export async function updateLot(
@@ -172,7 +191,7 @@ export async function lockAssignment(db: PoolClient, id: string) {
 export async function assignmentLines(db: Queryable, id: string) {
   return (
     await db.query<AssignmentLine>(
-      'SELECT product_id,quantity,released FROM logistics.assignment_lines WHERE assignment_id=$1 ORDER BY product_id',
+      'SELECT product_id,quantity,released,direct_quantity FROM logistics.assignment_lines WHERE assignment_id=$1 ORDER BY product_id',
       [id],
     )
   ).rows;
@@ -183,6 +202,7 @@ async function reserveLots(
   assignment: { id: string; warehouse_id: string },
   productId: string,
   quantity: number,
+  allowPartial = false,
 ) {
   const { rows } = await db.query<AvailableLot>(
     `SELECT id,physical-reserved AS available FROM logistics.lots
@@ -190,9 +210,11 @@ async function reserveLots(
     ORDER BY expiry NULLS LAST,created_at,id FOR UPDATE`,
     [assignment.warehouse_id, productId],
   );
-  if (rows.reduce((n, lot) => n + lot.available, 0) < quantity)
+  const totalAvailable = rows.reduce((n, lot) => n + lot.available, 0);
+  if (!allowPartial && totalAvailable < quantity)
     fail(409, 'No hay stock apto suficiente en el almacén.');
-  let pending = quantity;
+  let pending = Math.min(quantity, totalAvailable);
+  const reserved = pending;
   for (const lot of rows) {
     if (!pending) break;
     const take = Math.min(pending, lot.available);
@@ -204,6 +226,7 @@ async function reserveLots(
     );
     pending -= take;
   }
+  return reserved;
 }
 
 async function reserveReplacement(
@@ -270,7 +293,7 @@ export async function commit(
   db: PoolClient,
   actor: Actor,
   requestId: string,
-  input: z.infer<typeof commitSupport>,
+  input: z.input<typeof commitSupport>,
 ) {
   const ngoId = need(actor, 'ONG', 'contributions');
   const request = await requestRecord(db, requestId, true);
@@ -299,8 +322,13 @@ export async function commit(
   );
   for (const line of [...input.lines].sort((a, b) => a.productId.localeCompare(b.productId))) {
     const need = balance.find((row) => row.productId === line.productId);
-    if (!need || line.quantity > need.pending)
-      fail(409, 'La cantidad supera la necesidad pendiente.');
+    const maxAllowed = need ? maxAllowedContribution(need.requested, need.pending) : 0;
+    if (!need || need.pending <= 0) fail(409, 'Esta necesidad ya fue cubierta.');
+    if (line.quantity > maxAllowed)
+      fail(
+        409,
+        `La cantidad supera el límite permitido (${maxAllowed}) para evitar desbalance entre comunidades.`,
+      );
     await lockCap(db, ngoId, line.productId);
     const {
       rows: [cap],
@@ -321,13 +349,31 @@ export async function commit(
       VALUES ($1,$2,$3,$4,$5)`,
       [assignment.id, requestId, warehouse.id, line.productId, line.quantity],
     );
-    await reserveLots(db, assignment, line.productId, line.quantity);
-    await reserveReplacement(db, requestId, assignment.id, line.productId, line.quantity);
+    const reserved = await reserveLots(
+      db,
+      assignment,
+      line.productId,
+      line.quantity,
+      Boolean(input.allowDirect),
+    );
+    if (reserved < line.quantity) {
+      await db.query(
+        'UPDATE logistics.assignment_lines SET direct_quantity=$3 WHERE assignment_id=$1 AND product_id=$2',
+        [assignment.id, line.productId, line.quantity - reserved],
+      );
+    }
+    await reserveReplacement(
+      db,
+      requestId,
+      assignment.id,
+      line.productId,
+      Math.min(line.quantity, need.pending),
+    );
   }
   await audit(db, actor, 'APORTE_RESERVADO', assignment.id, {
     requestId,
     publicCategory: 'aportes',
-    data: { lines: input.lines },
+    data: { lines: input.lines, direct: Boolean(input.allowDirect) },
   });
   return { id: assignment.id, version: assignment.version };
 }
@@ -358,7 +404,7 @@ export async function ensureReservation(db: PoolClient, assignment: Assignment) 
         allocations
           .filter((a) => a.product_id === l.product_id)
           .reduce((n, a) => n + a.available, 0) !==
-        l.quantity - l.released,
+        Math.max(0, l.quantity - l.released - l.direct_quantity),
     )
   )
     fail(409, 'Revisa los lotes de la reserva antes de continuar.');
@@ -409,8 +455,12 @@ export async function resolveReservation(
   )
     fail(409, 'El aporte cambió o ya salió del almacén.');
   const allocations = await lockedAllocations(db, id);
+  const lines = await assignmentLines(db, id);
   const affected = allocations.filter((a) => input.mode === 'RELEASE' || !a.usable);
-  if (!affected.length) fail(409, 'La reserva no tiene lotes que requieran sustitución.');
+  const hasDirectToRelease =
+    input.mode === 'RELEASE' && lines.some((l) => l.quantity - l.released > 0);
+  if (!affected.length && !hasDirectToRelease)
+    fail(409, 'La reserva no tiene lotes que requieran sustitución.');
   for (const a of affected) {
     await db.query('UPDATE logistics.lots SET reserved=reserved-$2 WHERE id=$1', [
       a.lot_id,
@@ -421,13 +471,16 @@ export async function resolveReservation(
       [id, a.lot_id, a.available],
     );
   }
-  for (const line of await assignmentLines(db, id)) {
-    const quantity = affected
+  for (const line of lines) {
+    const allocatedQty = affected
       .filter((a) => a.product_id === line.product_id)
       .reduce((n, a) => n + a.available, 0);
-    if (!quantity) continue;
-    if (input.mode === 'RELEASE') await releaseCommitment(db, id, line.product_id, quantity);
-    else await reserveLots(db, assignment, line.product_id, quantity);
+    if (input.mode === 'RELEASE') {
+      const toRelease = line.quantity - line.released;
+      if (toRelease > 0) await releaseCommitment(db, id, line.product_id, toRelease);
+    } else if (allocatedQty > 0) {
+      await reserveLots(db, assignment, line.product_id, allocatedQty);
+    }
   }
   if (assignment.state === 'ASUMIDA' && input.mode === 'RELEASE') {
     await db.query(

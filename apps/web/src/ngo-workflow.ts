@@ -1,3 +1,4 @@
+import { maxAllowedContribution } from '@alivia/contracts/api';
 import type { Assignment, Data, Dispatch, Line, Proposal, Receipt } from './types';
 import { donationInputErrors } from './donation-stock';
 
@@ -37,9 +38,23 @@ export function ngoMapContext(data: Data, warehouseId?: string, dispatch?: Dispa
   return { warehouse, origin: currentPickup ? warehouse?.position : undefined, route: currentPickup ? dispatch?.route : dispatch?.routeAtWithdrawal };
 }
 
-export function supportMaximum(data: Data, requestId: string, productId: string, warehouseId: string) {
-  const need = data.requests.find(r => r.id === requestId)?.balance.find(l => l.productId === productId)?.unassigned ?? 0;
+export function supportBounds(data: Data, requestId: string, productId: string, warehouseId: string) {
+  const balance = data.requests.find(r => r.id === requestId)?.balance.find(l => l.productId === productId);
+  const requested = balance?.requested ?? 0;
+  const pending = balance?.unassigned ?? 0;
   const inventory = data.warehouseStock.find(s => s.warehouseId === warehouseId && s.productId === productId);
   const committed = data.assignments.filter(a => a.requestId === requestId).reduce((n, a) => n + (a.lines.find(l => l.productId === productId)?.effectiveQuantity ?? 0), 0);
-  return Math.max(0, Math.min(need, inventory?.available ?? 0, inventory?.cap == null ? Infinity : inventory.cap - committed));
+  const capRemaining = inventory?.cap == null ? Infinity : Math.max(0, inventory.cap - committed);
+  const maxAllowed = Math.max(0, Math.min(maxAllowedContribution(requested, pending), capRemaining));
+  return {
+    requested,
+    pending,
+    available: inventory?.available ?? 0,
+    maxAllowed,
+    recommended: Math.min(pending, maxAllowed),
+  };
+}
+
+export function supportMaximum(data: Data, requestId: string, productId: string, warehouseId: string) {
+  return supportBounds(data, requestId, productId, warehouseId).maxAllowed;
 }

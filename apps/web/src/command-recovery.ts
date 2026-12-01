@@ -101,5 +101,5 @@ export function recoveredDestination(type: string, result: { id?: string }, role
   if (type === 'COMMIT_SUPPORT' && result.id && role === 'ONG') return `/ong/asignaciones/${encodeURIComponent(result.id)}`;
   if (type === 'CLAIM_DELIVERY' && result.id && role === 'BRI') return `/brigada/despachos/${encodeURIComponent(result.id)}`;
   if (type === 'RECEIVE' && result.id && role === 'COM') return `/comuna/recepciones/${encodeURIComponent(result.id)}`;
-  if (type === 'ADD_STOCK' && role === 'ONG') return '/ong/inventario';
+  if ((type === 'ADD_STOCK' || type === 'ADD_STOCK_BATCH') && role === 'ONG') return '/ong/inventario';
 }

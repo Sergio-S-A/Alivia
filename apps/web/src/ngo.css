@@ -178,6 +178,45 @@
 .ngo-stock-info { min-width: 0; flex: 1; }
 .ngo-stock-info strong { display: block; font-size: 15px; }
 .ngo-stock-info small { display: block; font-size: 12px; color: var(--muted); }
+.ngo-support-note { color: var(--primary-dark) !important; font-weight: 500; margin-top: 2px; }
+.ngo-support-excess { color: #9a4a00 !important; font-weight: 600; margin-top: 2px; }
+.ngo-direct-badge { margin: 0; padding: 9px 14px; font-size: 13px; background: #eef7f5; color: var(--primary-dark); border-bottom: 1px solid var(--border); }
+.ngo-checklist-section, .ngo-general-section { display: grid; gap: 10px; }
+.ngo-checklist-section h3, .ngo-general-section h3 { margin: 0; font-size: 15px; color: var(--text); }
+.ngo-checklist-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ngo-checklist-count { font-size: 12px; font-weight: 600; color: var(--primary-dark); background: #eaf6f3; padding: 3px 10px; border-radius: 999px; }
+.ngo-checklist-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-height: 44px; }
+.ngo-checklist-search input { border: 0; padding: 8px 0; min-height: 40px; width: 100%; background: transparent; outline: none; }
+.ngo-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: min(46dvh, 380px); overflow-y: auto; }
+.ngo-check-row { border: 1px solid #dbe6eb; border-radius: 10px; padding: 10px 12px; background: var(--surface); display: grid; gap: 10px; transition: border-color .15s ease, background .15s ease; }
+.ngo-check-row.is-selected { border-color: var(--primary); background: #f4fbf9; }
+.ngo-check-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ngo-check-toggle { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 44px; cursor: pointer; margin: 0; }
+.ngo-check-toggle input[type="checkbox"] { width: 22px; height: 22px; flex-shrink: 0; accent-color: var(--primary); cursor: pointer; }
+.ngo-check-toggle span { min-width: 0; }
+.ngo-check-toggle strong { display: block; font-size: 15px; color: var(--text); }
+.ngo-check-toggle small { display: block; font-size: 12px; color: var(--muted); }
+.ngo-check-qty { width: 92px; flex-shrink: 0; }
+.ngo-check-qty input { width: 100%; min-height: 44px; text-align: center; font-weight: 600; font-size: 16px; }
+.ngo-check-expiry { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed #c8deda; }
+.ngo-check-expiry-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ngo-check-empty { text-align: center; padding: 18px; color: var(--muted); font-size: 14px; }
+.expiry-date-field { display: grid; gap: 6px; }
+.expiry-date-row { display: flex; align-items: stretch; gap: 8px; }
+.expiry-date-row > input[type="text"] { flex: 1; min-width: 0; min-height: 44px; font-variant-numeric: tabular-nums; background: var(--surface); color: var(--text); }
+.expiry-date-row > input.is-invalid { border-color: #c2410c; }
+.expiry-calendar-trigger { position: relative; flex-shrink: 0; }
+.expiry-calendar-btn { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 44px; border: 1px solid #b9d2ce; border-radius: 9px; background: var(--surface); color: var(--primary-dark); cursor: pointer; }
+.expiry-calendar-btn:hover { background: #eaf6f3; }
+.expiry-calendar-trigger > input[type="date"] { position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; height: 100%; }
+.expiry-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.expiry-presets > button { border: 1px solid #c5dcd7; background: var(--surface); color: var(--primary-dark); border-radius: 999px; padding: 5px 11px; min-height: 32px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.expiry-presets > button:hover { background: #e6f4f1; }
+.expiry-error { font-size: 12px; color: #b45309; font-weight: 600; }
+.ngo-stock-review-warehouse { margin: 0 0 10px; }
+.ngo-stock-review-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.ngo-stock-review-list > li { padding: 10px 12px; border: 1px solid #dbe6eb; border-radius: 9px; background: var(--surface); }
+.ngo-stock-review-list small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .ngo-need-cta { min-width: 184px; justify-content: center; }
 .ngo-locate-btn { justify-content: center !important; color: var(--muted); font-weight: 600; }
 @media (max-width: 760px) {
