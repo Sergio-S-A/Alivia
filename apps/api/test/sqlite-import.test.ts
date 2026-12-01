@@ -116,6 +116,14 @@ test('migra y verifica un respaldo poblado sin duplicar cuentas, saldos o eviden
     ]);
     assert.deepEqual(results.sort(), ['imported', 'verified']);
     assert.equal(await importPostgres(pool, plan, 'verify', importerStorage), 'verified');
+    const {
+      rows: [community],
+    } = await pool.query(
+      "SELECT population,locality FROM org.organizations WHERE kind='COM' AND name=$1",
+      ['Sector El Arenal'],
+    );
+    assert.equal(community?.population, 140);
+    assert.equal(community?.locality, 'Castilla');
     await assert.rejects(
       importPostgres(
         pool,

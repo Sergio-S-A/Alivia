@@ -18,7 +18,10 @@ export interface CommandStorage {
 const keyFor = (userId: string, operationId?: string) => `alivia:pending-command:${userId}${operationId ? ':' + operationId : ''}`;
 const retryAge = 7 * 24 * 60 * 60_000;
 
+let browserStorage: CommandStorage | undefined;
+export function configureCommandStorage(storage: CommandStorage) { browserStorage = storage; }
 export function commandStorage(): CommandStorage | null {
+  if (browserStorage) return browserStorage;
   try { return window.localStorage; } catch { return null; }
 }
 
@@ -47,6 +50,7 @@ export function canRetryCommand(pending: PendingCommand) {
 export async function prepareCommand(
   storage: CommandStorage | null, userId: string, type: string, payload: unknown,
   draftKeys: string[] = [], operationId?: string, context?: CommandContext, inMemory?: PendingCommand | null,
+  persistPayload = false,
 ): Promise<PendingCommand> {
   const serialized = JSON.stringify({ type, payload });
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized));
@@ -65,7 +69,10 @@ export async function prepareCommand(
     context: previous?.context ?? context, draftKeys: previous?.draftKeys ?? draftKeys,
   };
   let stored = false;
-  if (storage) try { storage.setItem(keyFor(userId, operationId), JSON.stringify(metadata)); stored = true; }
+  if (storage) try {
+    storage.setItem(keyFor(userId, operationId), JSON.stringify(persistPayload ? { ...metadata, payload } : metadata));
+    stored = true;
+  }
   catch { /* The key remains available in this tab for online recovery. */ }
   return { ...metadata, payload, stored };
 }

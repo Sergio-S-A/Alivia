@@ -139,6 +139,14 @@ export async function importPostgres(pool, plan, mode, storage) {
         if (table !== catalog && (await hasRows(db, table)))
           throw new ImportError('El destino contiene datos en ' + table + '. Usa una base nueva.');
       for (const [table, rows] of plan.rows) await insertRows(db, table, rows);
+      if (
+        (
+          await db.query(
+            "SELECT to_regprocedure('migration.restore_organization_profiles()') AS present",
+          )
+        ).rows[0].present
+      )
+        await db.query('SELECT migration.restore_organization_profiles()');
     }
     for (const [table, rows] of plan.rows) await verifyRows(db, table, rows);
     await verifyBalances(db, plan);
@@ -156,11 +164,19 @@ export async function importPostgres(pool, plan, mode, storage) {
       // Avoid a long idle interval in PostgreSQL while verifying several objects.
       await db.query('SELECT 1');
     }
-    if (!previous)
+    if (!previous) {
+      if (
+        plan.installationId &&
+        (await db.query("SELECT to_regclass('identity.installation') AS present")).rows[0].present
+      )
+        await db.query('UPDATE identity.installation SET id=$1 WHERE singleton', [
+          plan.installationId,
+        ]);
       await db.query(
         'INSERT INTO migration.sqlite_import (snapshot_sha256,mapping_version) VALUES ($1,$2)',
         [plan.summary.snapshotSha256, mappingVersion],
       );
+    }
     return previous ? 'verified' : 'imported';
   });
 }

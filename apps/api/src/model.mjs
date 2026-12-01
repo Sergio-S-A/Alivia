@@ -252,7 +252,21 @@ export function view(d, user) {
   base.communes = base.communes.map(c => withCommunityAssessment(d, c));
   if (user.role !== 'BRI') base.requests = base.requests.map(r => withRequestAssessment(d, r));
   base.ngos = d.ngos.filter(n => n.id === user.entityId || base.dispatches.some(x => x.ngoId === n.id) || base.availablePickups?.some(x => x.ngoId === n.id)).map(({ warehouseId, ...n }) => n);
-  base.brigades = user.role === 'ONG' ? d.brigades.filter(b => eligibleBrigade(d, b.id) || base.dispatches.some(x => x.brigadeId === b.id)) : user.role === 'BRI' ? d.brigades : d.brigades.filter(b => b.id === user.entityId || base.dispatches.some(x => x.brigadeId === b.id));
+  base.brigades = user.role === 'ONG' ? d.brigades.filter(b => eligibleBrigade(d, b.id) || base.dispatches.some(x => x.brigadeId === b.id)) : user.role === 'BRI' ? d.brigades.filter(b => b.id === user.entityId || b.active !== false || base.dispatches.some(x => x.brigadeId === b.id)) : d.brigades.filter(b => b.id === user.entityId || base.dispatches.some(x => x.brigadeId === b.id));
+  const redactUnlinked = (entry, linked) => linked ? entry : { ...entry, contact: undefined };
+  if (user.role === 'ONG') {
+    const linkedCommunes = new Set([...base.assignments.map(a => d.requests.find(r => r.id === a.requestId)?.communeId), ...base.dispatches.map(x => x.communeId)].filter(Boolean));
+    const linkedBrigades = new Set(base.dispatches.map(x => x.brigadeId));
+    base.communes = base.communes.map(c => redactUnlinked(c, linkedCommunes.has(c.id)));
+    base.brigades = base.brigades.map(b => redactUnlinked(b, linkedBrigades.has(b.id)));
+  } else if (user.role === 'BRI') {
+    const linkedCommunes = new Set(base.dispatches.map(x => x.communeId));
+    const linkedNgos = new Set(base.dispatches.map(x => x.ngoId));
+    const linkedBrigades = new Set([user.entityId, ...base.dispatches.map(x => x.brigadeId), ...base.dispatches.map(x => x.pendingHandoff?.brigadeId)].filter(Boolean));
+    base.communes = base.communes.map(c => redactUnlinked(c, linkedCommunes.has(c.id)));
+    base.ngos = base.ngos.map(n => redactUnlinked(n, linkedNgos.has(n.id)));
+    base.brigades = base.brigades.map(b => redactUnlinked(b, linkedBrigades.has(b.id)));
+  }
   return base;
 }
 function blockedRoads(d) {

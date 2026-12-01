@@ -4,15 +4,20 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg';
 export type { Pool, PoolClient };
 export type Queryable = Pool | PoolClient;
 
-export function connect(connectionString: string) {
-  return new pg.Pool({
+export function connect(connectionString: string, options?: { max?: number }) {
+  const pool = new pg.Pool({
     connectionString,
-    max: 12,
+    max: options?.max ?? 12,
+    idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5000,
-    statement_timeout: 15000,
+    statement_timeout: 10000,
     lock_timeout: 5000,
     idle_in_transaction_session_timeout: 15000,
   });
+  pool.on('error', (error) => {
+    console.error('[alivia:pg-pool]', error.message);
+  });
+  return pool;
 }
 
 export async function transaction<T>(
@@ -51,13 +56,15 @@ export async function required<T extends QueryResultRow>(
 
 export class ApiError extends Error {
   statusCode: number;
-  constructor(statusCode: number, message: string) {
+  readonly fields?: Record<string, string>;
+  constructor(statusCode: number, message: string, fields?: Record<string, string>) {
     super(message);
     this.statusCode = statusCode;
+    this.fields = fields;
   }
 }
-export function fail(status: number, message: string): never {
-  throw new ApiError(status, message);
+export function fail(status: number, message: string, fields?: Record<string, string>): never {
+  throw new ApiError(status, message, fields);
 }
 
 export async function readPage<T extends QueryResultRow>(

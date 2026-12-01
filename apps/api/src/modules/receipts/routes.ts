@@ -4,6 +4,7 @@ import { readPage, required, type Pool } from '../../infra/database.ts';
 import type { ObjectStorage } from '../../infra/storage.ts';
 import {
   authorizeReplacement,
+  confirmEvidenceUploads,
   receiveDispatch,
   reserveUpload,
   signedDownload,
@@ -70,7 +71,16 @@ export function receiptRoutes(http: Http, pool: Pool, storage?: ObjectStorage) {
       body: c.receive,
       response: c.result,
     },
-    ({ db, actor, params, body }) => receiveDispatch(db, actor, params.id, body, storage),
+    ({ db, actor, params, body }) => receiveDispatch(db, actor, params.id, body, storage, true),
+    ({ actor, params, body, req }) =>
+      confirmEvidenceUploads(
+        pool,
+        actor,
+        params.id,
+        body.evidenceIds,
+        storage,
+        typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : undefined,
+      ),
   );
   http.write(
     {

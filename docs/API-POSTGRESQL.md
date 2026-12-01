@@ -18,6 +18,12 @@ Conserva la misma clave privada para firmar invitaciones entre arranques. Para c
 
 Las migraciones SQL se ejecutan en orden, dentro de una transacción, con exclusión entre dos procesos y comprobación de sus huellas. La cuenta de base de datos que aplica migraciones necesita crear esquemas y tablas. La de ejecución necesita lectura y las mutaciones del dominio. Para la tabla de auditoría concede `SELECT`, `INSERT` y uso de su secuencia.
 
+## Abrir la aplicación web
+
+Ejecuta `npm run build` y arranca con `npm run web:postgres` usando la configuración anterior. Abre [Alivía](http://127.0.0.1:4191/). El servidor atiende la web y la API en el mismo origen. Las cuentas de revisión y las operaciones de prueba deben usar una base local independiente.
+
+Las bandejas de usuarios, solicitudes, lotes y recepciones muestran 10 filas por página. En PostgreSQL, las bandejas visibles se actualizan por HTTP cada 15 segundos mientras hay conexión. Rastreo y Transacciones permiten consultar las etapas y cantidades públicas sin iniciar sesión.
+
 ## Recorrer la operación
 
 1. En Scalar, ejecuta `POST /api/v2/auth/login`. El navegador conserva la cookie de sesión para las demás llamadas a esa misma instalación.
@@ -40,5 +46,7 @@ En local puedes iniciar `docker compose up --detach s3-local` y usar `http://127
 Para trasladar datos desde una instalación SQLite, consulta la [guía de migración y restauración](MIGRACION-SQLITE.md).
 
 `npm run test:postgres` requiere `ALIVIA_TEST_DATABASE_URL` de un PostgreSQL 16 local de pruebas con permiso de crear una base efímera. Agrega `ALIVIA_TEST_S3_ENDPOINT`, `ALIVIA_TEST_S3_BUCKET`, `ALIVIA_TEST_S3_ACCESS_KEY_ID` y `ALIVIA_TEST_S3_SECRET_ACCESS_KEY` para ejecutar la prueba del flujo de evidencias con el mismo almacén local. CI ejecuta PostgreSQL y S3, y exige cobertura de líneas del 85 % para los repositorios de dominio.
+
+`npm run test:web:components` comprueba el rastreo público. Con dos servicios locales cargados desde el mismo [fixture sintético](../apps/api/test/fixtures/sqlite-review.mjs), ejecuta `npm run test:web:postgres`. Indica la ruta a Chromium en `ALIVIA_CHROMIUM`, el origen PostgreSQL de pruebas en `ALIVIA_WEB_TEST_ORIGIN` (4196 por defecto) y la referencia SQLite en `ALIVIA_WEB_REFERENCE_ORIGIN` (4179 por defecto). La prueba escribe en la instancia PostgreSQL y requiere S3 local para la evidencia.
 
 Para comprobar Cloudflare R2, asigna esas cuatro variables de pruebas a un bucket privado de revisión. Da a su credencial acceso de lectura y escritura en ese bucket y permite desde `http://127.0.0.1:4191` las cargas `PUT` con `Content-Type`. Ejecuta `npm run test:r2`. La prueba exige el endpoint HTTPS oficial de R2. Comprueba CORS, carga, confirmación por huella SHA-256, descarga firmada y rechazo de una lectura sin firma. Escribe dos objetos pequeños con identificadores únicos en el bucket de revisión.

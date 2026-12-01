@@ -1,4 +1,5 @@
-FROM node:22-bookworm-slim AS manifests
+# Node version aligned with .nvmrc (22.23.3)
+FROM node:22.23.3-bookworm-slim AS manifests
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/web/package.json ./apps/web/package.json
@@ -15,15 +16,22 @@ COPY packages/contracts ./packages/contracts
 RUN npm run build
 
 FROM manifests AS runtime
-ENV NODE_ENV=production RETO21_MODE=operation HOST=0.0.0.0 PORT=8080 RETO21_DATA_DIR=/var/lib/alivia/operation RETO21_BOOTSTRAP_USERNAME=superadmin
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=8080 \
+    ALIVIA_API_HOST=0.0.0.0 \
+    ALIVIA_API_PORT=8080 \
+    ALIVIA_SERVE_WEB=true \
+    ALIVIA_TRUST_PROXY=true \
+    ALIVIA_DOCS_ENABLED=false
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/src ./apps/api/src
-COPY apps/web/public ./apps/web/public
+COPY apps/api/scripts ./apps/api/scripts
 COPY packages/contracts/src ./packages/contracts/src
-COPY scripts ./scripts
-RUN mkdir -p /var/lib/alivia /app/.local && chown -R node:node /var/lib/alivia /app/.local
+RUN rm -f apps/api/src/production-bootstrap.mjs
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
-CMD ["node", "scripts/start-deployment.mjs"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/v2/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+CMD ["node", "apps/api/src/server.ts"]

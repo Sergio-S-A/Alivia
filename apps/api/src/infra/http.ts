@@ -20,6 +20,11 @@ interface Definition<B, Q, P> {
   public?: boolean;
   status?: number;
   limit?: number;
+  rateLimit?: {
+    max: number;
+    timeWindow: string;
+    keyGenerator?: (req: FastifyRequest) => string;
+  };
   binary?: string;
 }
 interface CoreContext<B, Q, P> {
@@ -58,9 +63,11 @@ export function http(app: FastifyInstance, pool: Pool) {
     app.route({
       method: definition.method,
       url: '/api/v2' + definition.path,
-      ...(definition.limit
-        ? { config: { rateLimit: { max: definition.limit, timeWindow: '1 minute' } } }
-        : {}),
+      ...(definition.rateLimit
+        ? { config: { rateLimit: definition.rateLimit } }
+        : definition.limit
+          ? { config: { rateLimit: { max: definition.limit, timeWindow: '1 minute' } } }
+          : {}),
       schema: {
         tags: definition.tags,
         summary: definition.summary,
@@ -113,12 +120,17 @@ export function http(app: FastifyInstance, pool: Pool) {
   >(
     def: Definition<B, Q, P>,
     handler: (context: TransactionContext<B, Q, P>) => Promise<ObjectResult>,
+    beforeTx?: (context: CoreContext<B, Q, P> & { actor: Actor }) => Promise<void>,
   ) {
     route(
       def,
-      (ctx) =>
-        transaction(pool, async (db) => {
-          const token = ctx.req.cookies[sessionCookie];
+      async (ctx) => {
+        const token = ctx.req.cookies[sessionCookie];
+        if (beforeTx) {
+          const previewActor = await readSession(pool, token, false);
+          await beforeTx({ ...ctx, actor: previewActor });
+        }
+        return transaction(pool, async (db) => {
           const actor = await readSession(db, token, true);
           const current = actor.organizationId
             ? `${actor.role}:${actor.organizationId}`
@@ -134,7 +146,8 @@ export function http(app: FastifyInstance, pool: Pool) {
           return idempotent(db, actor, ctx.req.headers['x-request-id'] as string, input, () =>
             handler({ ...ctx, db, actor, token: token! }),
           );
-        }),
+        });
+      },
       true,
     );
   }

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import Fastify from 'fastify';
+import compress from '@fastify/compress';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
@@ -12,6 +13,7 @@ import {
 import { z } from 'zod';
 import * as c from '@alivia/contracts/api';
 import { ApiError, fail, type Pool } from './infra/database.ts';
+import type { TrustProxySetting } from './infra/config.ts';
 import { http } from './infra/http.ts';
 import type { ObjectStorage } from './infra/storage.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
@@ -23,6 +25,8 @@ import { dispatchRoutes } from './modules/dispatch/routes.ts';
 import { receiptRoutes } from './modules/receipts/routes.ts';
 import { transparencyRoutes } from './modules/transparency/routes.ts';
 import { requireAdmin } from './modules/identity/permissions.ts';
+import { browserRoutes } from './browser/routes.ts';
+import { browserAssets } from './browser/assets.ts';
 
 interface Options {
   pool: Pool;
@@ -31,10 +35,18 @@ interface Options {
   storage?: ObjectStorage;
   log?: boolean;
   review?: boolean;
+  webDirectory?: string;
+  setupToken?: string;
+  adminUsername?: string;
+  docsEnabled?: boolean;
+  trustProxy?: TrustProxySetting;
 }
 export async function buildApp(options: Options) {
   const { pool, storage, origin, invitationSecret } = options;
+  const docsEnabled = options.docsEnabled ?? process.env.NODE_ENV !== 'production';
+  const isHttpsOrigin = new URL(origin).protocol === 'https:';
   const app = Fastify({
+    trustProxy: options.trustProxy ?? false,
     logger: options.log
       ? {
           level: 'info',
@@ -47,40 +59,63 @@ export async function buildApp(options: Options) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   await app.register(cookie);
-  await app.register(rateLimit, { global: false });
-  await app.register(swagger, {
-    openapi: {
-      info: {
-        title: 'Alivía',
-        description: 'Contratos de coordinación y trazabilidad humanitaria.',
-        version: '2.0.0',
-      },
-      components: {
-        securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'alivia_session' } },
-      },
-    },
-    transform: jsonSchemaTransform,
+  await app.register(compress, { global: true, threshold: 1024 });
+  await app.register(rateLimit, {
+    global: true,
+    max: 240,
+    timeWindow: '1 minute',
+    hook: 'preHandler',
   });
-  await app.register(scalarApiReference, {
-    routePrefix: '/docs',
-    openApiDocumentEndpoints: { json: '/json', yaml: '/yaml' },
-    configuration: { title: 'Alivía', persistAuth: false },
-  });
+  if (docsEnabled) {
+    await app.register(swagger, {
+      openapi: {
+        info: {
+          title: 'Alivía',
+          description: 'Contratos de coordinación y trazabilidad humanitaria.',
+          version: '2.0.0',
+        },
+        components: {
+          securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'alivia_session' } },
+        },
+      },
+      transform: jsonSchemaTransform,
+    });
+    await app.register(scalarApiReference, {
+      routePrefix: '/docs',
+      openApiDocumentEndpoints: { json: '/json', yaml: '/yaml' },
+      configuration: { title: 'Alivía', persistAuth: false },
+    });
+  }
 
   app.addHook('onRequest', async (req, reply) => {
-    reply.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'no-referrer');
-    if (req.url.startsWith('/api/v2/')) reply.header('Cache-Control', 'no-store');
+    reply
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https') {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (req.url.startsWith('/api/')) {
+      reply.header('Cache-Control', 'no-store').header('X-Frame-Options', 'DENY');
+    }
     if (
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-      req.headers.origin &&
-      req.headers.origin !== origin
+      ((req.headers.origin && req.headers.origin !== origin) ||
+        req.headers['sec-fetch-site'] === 'cross-site')
     )
       fail(403, 'El origen de la consulta no está autorizado.');
   });
   app.setErrorHandler((error, req, reply) => {
-    const e = error as Error & { code?: string; statusCode?: number; validation?: unknown };
-    let status = e.statusCode ?? 500;
+    const e = error as Error & {
+      code?: string;
+      statusCode?: number;
+      status?: number;
+      validation?: unknown;
+      fields?: Record<string, string>;
+    };
+    let status = e.statusCode ?? e.status ?? 500;
     let message = e.message;
+    const fields = e.fields;
     if (e.validation) {
       status = 422;
       message = 'Revisa el formato, los campos y las cantidades del formulario.';
@@ -101,12 +136,22 @@ export async function buildApp(options: Options) {
       req.log.error({ code: e.code, name: e.name }, 'Fallo de la operación');
       if (!(e instanceof ApiError)) message = 'El servicio no pudo completar la operación.';
     }
-    void reply.status(status).send({ error: message, code: `HTTP_${status}` });
+    void reply.status(status).send({
+      error: message,
+      code: `HTTP_${status}`,
+      ...(status < 500 && fields && { fields }),
+    });
   });
-  app.setNotFoundHandler((_, reply) =>
-    reply.code(404).send({ error: 'Recurso no disponible.', code: 'HTTP_404' }),
-  );
-  app.get('/', { schema: { hide: true } }, (_, reply) => reply.redirect('/docs'));
+  if (options.webDirectory) app.setNotFoundHandler(browserAssets(options.webDirectory, origin));
+  else {
+    app.setNotFoundHandler((_, reply) =>
+      reply.code(404).send({ error: 'Recurso no disponible.', code: 'HTTP_404' }),
+    );
+    if (docsEnabled) {
+      app.get('/', { schema: { hide: true } }, (_, reply) => reply.redirect('/docs'));
+    }
+  }
+  browserRoutes(app, options);
 
   if (options.review) {
     const reviewFiles = [

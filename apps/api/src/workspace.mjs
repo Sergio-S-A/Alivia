@@ -155,7 +155,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   const product = path.match(/\/inventario\/productos\/([^/]+)$/)?.[1];
   if (product) {
     data.lots = data.lots.filter(l => l.productId === product);
-    lotOptions = data.lots.map(({ id, batch, warehouseId, physical, reserved }) => ({ id, batch, warehouseId, physical, reserved }));
+    lotOptions = data.lots.map(({ id, batch, warehouseId, physical, reserved, version }) => ({ id, batch, warehouseId, physical, reserved, version }));
     data.lots = paginate('lots', [...data.lots].reverse());
     data.movements = paginate('movements', [...data.movements.filter(a => typeof a.detail === 'object' && a.detail.productId === product)].reverse());
   }

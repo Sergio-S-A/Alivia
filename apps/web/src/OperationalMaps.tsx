@@ -13,16 +13,14 @@ export function OngNeedsMap({ data }: { data: Data }) {
   const communes = eligible.filter(c => !risk || c.risk === risk);
   const commune = communes.find(c => c.id === selected) ?? communes[0];
   const requests = active.filter(r => r.communeId === commune?.id);
-  const reviewIds = new Set(data.proposals.filter(p => p.state === 'PENDIENTE' || p.recoverable).map(p => p.requestId));
+  const reviewIds = new Set(requests.filter(r => r.balance.some(line => line.unassigned > 0)).map(r => r.id));
   const review = requests.filter(r => reviewIds.has(r.id)), tracking = requests.filter(r => !reviewIds.has(r.id));
   const scenario = data.geographicScenarios.find(s => s.destinationId === commune?.id);
   const controls = <details className="map-secondary-filter"><summary>Filtrar por riesgo territorial</summary><label>Nivel de riesgo<select value={risk} onChange={e => setRisk(e.target.value)}><option value="">Todos</option><option value="ALTO">Alto</option><option value="MEDIO">Medio</option><option value="BAJO">Bajo</option><option value="SIN_EVALUAR">Sin evaluar</option></select></label></details>;
   const selection = commune ? <><strong>{commune.name}</strong><span>{review.length} {review.length === 1 ? 'solicitud sin responder' : 'solicitudes sin responder'}</span><span className="ngo-priority">Prioridad {commune.priority.toLowerCase()}</span></> : risk ? <><strong>Sin solicitudes con este riesgo</strong><button className="btn text" onClick={() => setRisk('')}>Quitar filtro de riesgo</button></> : null;
   const row = (r: Data['requests'][number]) => {
-    const proposals = data.proposals.filter(p => p.requestId === r.id);
-    const proposal = proposals.find(p => p.state === 'PENDIENTE' || p.recoverable) ?? proposals.at(-1);
     const assignment = data.assignments.filter(a => a.requestId === r.id).at(-1);
-    const target = proposal && (proposal.state === 'PENDIENTE' || proposal.recoverable) ? `/ong/propuestas/${proposal.id}` : assignment ? `/ong/asignaciones/${assignment.id}` : proposal ? `/ong/propuestas/${proposal.id}` : '';
+    const target = reviewIds.has(r.id) ? `/ong/solicitudes/${r.id}` : assignment ? `/ong/asignaciones/${assignment.id}` : `/ong/solicitudes/${r.id}`;
     return <article className="map-need-row" key={r.id}><div className="map-need-heading"><button type="button" aria-label={`Ver detalle de ${r.code}`} aria-expanded={expanded === r.id} onClick={() => setExpanded(expanded === r.id ? '' : r.id)}><strong>{r.code}</strong><span>{r.lines.map(l => `${l.quantity} ${productName(data, l.productId)} · ${unit(data, l.productId)}`).join(' · ')}</span></button><Badge state={r.state}/></div>
       {target && <ActionLink to={target}>{reviewIds.has(r.id) && canNgo(data, 'contributions') ? 'Responder solicitud' : 'Ver solicitud'}</ActionLink>}
       {expanded === r.id && <div className="map-need-detail"><p>{r.situation}</p><Table columns={['Producto', 'Solicitado', 'Sin asignar', 'Conforme']}>{r.balance.map(l => <tr key={l.productId}><Cell label="Producto">{productName(data, l.productId)}<small>{unit(data, l.productId)}</small></Cell><Cell label="Solicitado">{l.requested}</Cell><Cell label="Sin asignar">{l.unassigned}</Cell><Cell label="Conforme">{l.received}</Cell></tr>)}</Table></div>}

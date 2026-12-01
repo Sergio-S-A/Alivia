@@ -2,6 +2,7 @@ import { formatDocumentDate as date } from './document-date.mjs';
 import { deliveryPlace } from './delivery-place.mjs';
 
 const context = d => d.trainingWorkspace ? 'SIMULACRO - datos de ensayo' : d.presentationYear ? 'Emergencia Piura 2017' : 'Registro de despacho';
+const safeCell = value => typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
 export async function manifest(d, dispatch, receipt) {
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
@@ -11,22 +12,22 @@ export async function manifest(d, dispatch, receipt) {
   sheet.columns = [{ width: 28 }, { width: 30 }, { width: 21 }, { width: 20 }];
   sheet.addRow(['MANIFIESTO DE DESPACHO']); sheet.mergeCells('A1:D1');
   sheet.addRow([context(d)]); sheet.mergeCells('A2:D2');
-  sheet.addRow(['Despacho', dispatch.code]);
-  sheet.addRow(['ONG de origen', d.ngos.find(n => n.id === dispatch.ngoId).name]);
-  sheet.addRow(['Acopio', d.warehouses.find(w => w.id === dispatch.warehouseId).name]);
+  sheet.addRow(['Despacho', safeCell(dispatch.code)]);
+  sheet.addRow(['ONG de origen', safeCell(d.ngos.find(n => n.id === dispatch.ngoId).name)]);
+  sheet.addRow(['Acopio', safeCell(d.warehouses.find(w => w.id === dispatch.warehouseId).name)]);
   const destination = deliveryPlace(d, dispatch);
-  const destinationRow = sheet.addRow(['Destino', `${destination.name}\n${destination.reference} · ${destination.position.join(', ')}`]);
+  const destinationRow = sheet.addRow(['Destino', safeCell(`${destination.name}\n${destination.reference} · ${destination.position.join(', ')}`)]);
   sheet.mergeCells(`B${destinationRow.number}:D${destinationRow.number}`); destinationRow.height = 55;
   destinationRow.alignment = { wrapText: true, vertical: 'middle' };
   sheet.addRow(['Retiro confirmado', date(dispatch.withdrawnAt)]);
-  sheet.addRow(['Responsable de traslado', d.brigades.find(b => b.id === dispatch.brigadeId).name]);
+  sheet.addRow(['Responsable de traslado', safeCell(d.brigades.find(b => b.id === dispatch.brigadeId).name)]);
   sheet.addRow([]);
   const header = sheet.addRow(['Producto', 'Unidad', 'Cantidad enviada', 'Despacho']);
   header.font = { bold: true, color: { argb: 'FFFFFFFF' } }; header.height = 26;
   header.eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF087F9C' } }; });
   for (const line of dispatch.lines) {
     const product = d.products.find(p => p.id === line.productId);
-    const row = sheet.addRow([product.name, product.unit, line.quantity, dispatch.code]); row.height = 26;
+    const row = sheet.addRow([safeCell(product.name), safeCell(product.unit), line.quantity, safeCell(dispatch.code)]); row.height = 26;
     row.getCell(3).numFmt = '0';
     row.eachCell(cell => { cell.alignment = { vertical: 'middle', wrapText: true }; if (row.number % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F7F9' } }; });
   }

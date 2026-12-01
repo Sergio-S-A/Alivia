@@ -4,27 +4,27 @@ import { transaction, readPage, type Pool } from '../../infra/database.ts';
 import type { Http } from '../../infra/http.ts';
 import {
   acceptInvitation,
+  authenticate,
   changeAccount,
   changeContext,
   changePrimary,
-  logIn,
   logOut,
   makeInvitation,
   previewInvite,
   readSession,
+  registerAccount,
   reopenInvitation,
   revokeInvitation,
   revokeSessions,
   sessionCookie,
   sessionMaxAge,
-  signUp,
 } from './repository.ts';
 import { requireAdmin } from './permissions.ts';
 
 export function identityRoutes(http: Http, pool: Pool, secret: string, secure: boolean) {
   const tags = ['Identidad'];
   const cookie = {
-    path: '/api/v2',
+    path: '/',
     httpOnly: true,
     secure,
     sameSite: 'strict' as const,
@@ -41,12 +41,20 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
       body: c.login,
       response: loginReply,
       public: true,
-      limit: 20,
+      rateLimit: {
+        max: 8,
+        timeWindow: '15 minutes',
+        keyGenerator: (req) => {
+          const user =
+            typeof (req.body as { username?: unknown } | undefined)?.username === 'string'
+              ? (req.body as { username: string }).username.trim().toLowerCase()
+              : '';
+          return `v2-login:${req.ip}:${user}`;
+        },
+      },
     },
     async ({ body, req, reply }) => {
-      const result = await transaction(pool, (client) =>
-        logIn(client, body, req.cookies[sessionCookie]),
-      );
+      const result = await authenticate(pool, body, req.cookies[sessionCookie]);
       reply.setCookie(sessionCookie, result.token, cookie);
       return { user: result.actor };
     },
@@ -64,7 +72,7 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
       limit: 10,
     },
     async ({ body, reply }) => {
-      const result = await transaction(pool, (client) => signUp(client, body));
+      const result = await registerAccount(pool, body);
       reply.setCookie(sessionCookie, result.token, cookie);
       return { user: result.actor };
     },
@@ -105,7 +113,11 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
       summary: 'Cerrar todas las sesiones de la cuenta',
       response: c.status,
     },
-    ({ db, actor }) => revokeSessions(db, actor),
+    async ({ db, actor, reply }) => {
+      const result = await revokeSessions(db, actor);
+      reply.clearCookie(sessionCookie, cookie);
+      return result;
+    },
   );
   // Selección de espacio por sesión, sin cambiar las demás sesiones de la cuenta.
   http.route(

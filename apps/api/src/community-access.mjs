@@ -1,7 +1,7 @@
 import { fail } from './domain-core.mjs';
 
 export const communityPermissions = ['requests', 'receipts', 'centers', 'members'];
-export const isOpenRequest = (d, request) => request.emergencyId == null || d.emergencies.some(e => e.id === request.emergencyId && e.state === 'ACTIVA');
+export const isOpenRequest = (d, request) => !request.historicalState && (request.emergencyId == null || d.emergencies.some(e => e.id === request.emergencyId && e.state === 'ACTIVA'));
 
 export function communityActor(d, user) {
   if (user.role !== 'COM') return user;

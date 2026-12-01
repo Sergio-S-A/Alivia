@@ -46,8 +46,8 @@ export async function reserveUpload(
   storage?: ObjectStorage,
 ) {
   configured(storage);
-  const { row } = await lockDispatch(db, id);
   await writableDispatch(db, actor, id);
+  const { row } = await lockDispatch(db, id);
   if (row.state !== 'LLEGADA_REGISTRADA')
     fail(409, 'La entrega aún no está disponible para recepción.');
   const pending = await db.query(
@@ -109,15 +109,45 @@ export async function signedDownload(
   return configured(storage).download(file);
 }
 
+export async function confirmEvidenceUploads(
+  db: Queryable,
+  actor: Actor,
+  id: string,
+  evidenceIds: string[],
+  storage?: ObjectStorage,
+  idempotencyKey?: string,
+) {
+  if (!evidenceIds.length) return;
+  if (idempotencyKey) {
+    const existing = await db.query('SELECT 1 FROM audit.idempotency WHERE key=$1 LIMIT 1', [
+      idempotencyKey,
+    ]);
+    if (existing.rowCount) return;
+  }
+  await writableDispatch(db, actor, id);
+  const uniqueIds = [...new Set(evidenceIds)];
+  if (uniqueIds.length !== evidenceIds.length) fail(422, 'Hay evidencias repetidas.');
+  const { rows: files } = await db.query<FileRow>(
+    `SELECT * FROM logistics.evidence_files
+      WHERE id=ANY($1) AND dispatch_id=$2 AND uploaded_by=$3 AND receipt_id IS NULL AND expires_at>now()
+      ORDER BY id`,
+    [uniqueIds, id, actor.id],
+  );
+  if (files.length !== uniqueIds.length)
+    fail(422, 'Selecciona evidencias autorizadas y vigentes de esta entrega.');
+  for (const file of files) await configured(storage).confirm(file);
+}
+
 export async function receiveDispatch(
   db: PoolClient,
   actor: Actor,
   id: string,
   input: z.infer<typeof receive>,
   storage?: ObjectStorage,
+  preconfirmed = false,
 ) {
-  const { row, assignment } = await lockDispatch(db, id);
   await writableDispatch(db, actor, id);
+  const { row, assignment } = await lockDispatch(db, id);
   if (row.state !== 'LLEGADA_REGISTRADA')
     fail(409, 'La brigada debe registrar la llegada primero.');
   if (
@@ -193,7 +223,9 @@ export async function receiveDispatch(
   );
   if (existingFiles.total + files.length > 8)
     fail(422, 'Registra hasta ocho evidencias por recepción.');
-  for (const file of files) await configured(storage).confirm(file);
+  if (!preconfirmed) {
+    for (const file of files) await configured(storage).confirm(file);
+  }
   if (files.length)
     await db.query('UPDATE logistics.evidence_files SET receipt_id=$2 WHERE id=ANY($1)', [
       evidenceIds,
@@ -255,13 +287,14 @@ export async function authorizeReplacement(
   id: string,
   input: z.infer<typeof replacement>,
 ) {
+  need(actor, 'COM', 'receipts');
   const initial = await required<ReceiptRow>(
     db,
     'SELECT id,dispatch_id,final,version FROM logistics.receipts WHERE id=$1',
     [id],
   );
-  const { assignment } = await lockDispatch(db, initial.dispatch_id);
   await writableDispatch(db, actor, initial.dispatch_id);
+  const { assignment } = await lockDispatch(db, initial.dispatch_id);
   requireOpenDemand(await requestRecord(db, assignment.request_id));
   const member = await required<{ responsible: boolean }>(
     db,

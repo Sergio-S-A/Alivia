@@ -84,6 +84,7 @@ export async function submitRequest(
     fail(
       409,
       'Ya hay solicitudes recientes de esos productos. Indica por qué es una necesidad adicional.',
+      { duplicateReason: 'Explica por qué necesitas presentar otra solicitud.' },
     );
   const row = await required<{ id: string; version: number; code: string }>(
     db,

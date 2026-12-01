@@ -1,12 +1,14 @@
 import { PageBoundary, PageLoadError, PageRecovery } from './PageRecovery';
 import { deferredPage } from './deferred-page';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { matchPath, useLocation } from 'react-router';
+import { clearOperationalAccount, flushOperationalStorage } from './operational-storage';
 import { Boxes, Building2, ClipboardList, HandHeart, LayoutDashboard, Loader2, LogOut, Map, Menu, PackageCheck, Plus, Truck, UserCircle, Users, X } from 'lucide-react';
 import type { CommandResult, Data, PageProps, Role, User } from './types';
 import { canRetryCommand, commandStorage, readPending, prepareCommand, clearPending, completePending, recoveredDestination, type CommandContext, type PendingCommand } from './command-recovery';
 import { api, ApiError, post } from './api';
 import { Alert, Empty, ErrorBox, Link, navigate, prefixes, WorkspaceRefreshContext } from './ui';
-import { cachedRead, clearReadCache, invalidateWorkspace } from './read-cache';
+import { readWorkspace, clearReadCache, invalidateWorkspace } from './workspace-query';
 import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 import Missing from './Missing';
@@ -213,22 +215,24 @@ function renderPage(path: string, p: PageProps) {
   const communityScreen = path === '/comuna/dashboard' || path === '/comuna/solicitudes/nueva';
   const communityKey = communityScreen ? `${p.data.user.id}:${p.data.user.entityId}:${p.data.communityAccessVersion ? '' : p.data.activeEmergencyId}` : undefined;
   if (Page) return <Page key={communityKey} {...p}/>;
-  const dynamic: [RegExp, (id: string) => React.ReactNode][] = [
-    [/^\/comuna\/solicitudes\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="solicitudes"/>], [/^\/comuna\/recepciones\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="recepciones"/>],
-    [/^\/ong\/solicitudes\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="solicitudes"/>], [/^\/ong\/asignaciones\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="asignaciones"/>], [/^\/ong\/despachos\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="despachos"/>], [/^\/ong\/inventario\/productos\/([^/]+)$/, id => <ProductDetail {...p} id={id}/>],
-    [/^\/brigada\/despachos\/([^/]+)$/, id => <OperationCase {...p} id={id} kind="despachos"/>]
+  const dynamic: [string, (id: string) => React.ReactNode][] = [
+    ['/comuna/solicitudes/:id', id => <OperationCase {...p} id={id} kind="solicitudes"/>], ['/comuna/recepciones/:id', id => <OperationCase {...p} id={id} kind="recepciones"/>],
+    ['/ong/solicitudes/:id', id => <OperationCase {...p} id={id} kind="solicitudes"/>], ['/ong/asignaciones/:id', id => <OperationCase {...p} id={id} kind="asignaciones"/>], ['/ong/despachos/:id', id => <OperationCase {...p} id={id} kind="despachos"/>], ['/ong/inventario/productos/:id', id => <ProductDetail {...p} id={id}/>],
+    ['/brigada/despachos/:id', id => <OperationCase {...p} id={id} kind="despachos"/>]
   ];
-  for (const [regex, component] of dynamic) { const match = path.match(regex); if (match) return component(match[1]); }
+  for (const [route, component] of dynamic) { const match = matchPath(route, path); if (match?.params.id) return component(match.params.id); }
   if (path === '/acceso-denegado') return <><div className="page-heading"><div className="eyebrow">Acceso restringido</div><h1>Este espacio pertenece a otro rol</h1></div><Empty title="Tu cuenta tiene un espacio propio" action={<Link className="btn primary" to={`${prefixes[p.data.user.role]}/dashboard`}>Volver al inicio</Link>}>Solo puedes acceder a las operaciones y registros autorizados para tu entidad.</Empty></>;
   return <Missing/>;
 }
 export default function App() {
-  const [path, setPath] = useState(window.location.pathname), [data, setData] = useState<Data | null>(null), [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null), [toast, setToast] = useState(''), [menu, setMenu] = useState(false);
+  const { pathname: path, search } = useLocation();
+  const previousPath = useRef(path);
+  const [data, setData] = useState<Data | null>(null), [loading, setLoading] = useState(true), [refreshing, setRefreshing] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null), [toast, setToast] = useState(''), [menu, setMenu] = useState(false);
   useEffect(() => { document.title = data ? `${sessionRole(data.user)} · Alivía` : 'Alivía'; }, [data?.user.role]);
   const inFlight = useRef(false), refreshVersion = useRef(0), pendingCommand = useRef<{ owner: string; command: PendingCommand } | null>(null);
   const recoveryCheck = useRef<symbol | null>(null);
   const sessionOwner = useRef<string | null>(null);
-  const [search, setSearch] = useState(window.location.search), [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const resultNotice = useRef<HTMLDivElement>(null), resultPath = useRef(''), resultVersion = useRef(0);
   const [recovery, setRecovery] = useState<PendingCommand | null>(null);
   const [recoveryState, setRecoveryState] = useState<'waiting' | 'checking' | 'missing'>('waiting');
@@ -246,7 +250,15 @@ export default function App() {
     window.addEventListener('offline', update);
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
-  useEffect(() => { const change = () => { const changed = window.location.pathname !== path; if (window.location.pathname !== resultPath.current) setToast(''); setPath(window.location.pathname); setSearch(window.location.search); setMenu(false); if (changed) { window.scrollTo(0, 0); requestAnimationFrame(() => document.getElementById('main')?.focus({ preventScroll: true })); } }; window.addEventListener('popstate', change); return () => window.removeEventListener('popstate', change); }, [path]);
+  useEffect(() => {
+    if (path !== resultPath.current) setToast('');
+    setMenu(false);
+    if (previousPath.current !== path) {
+      previousPath.current = path;
+      window.scrollTo(0, 0);
+      requestAnimationFrame(() => document.getElementById('main')?.focus({ preventScroll: true }));
+    }
+  }, [path, search]);
   useEffect(() => {
     if (!menu) return;
     const previous = document.activeElement as HTMLElement | null, overflow = document.body.style.overflow;
@@ -285,11 +297,12 @@ export default function App() {
         return;
       }
       const screen = current + window.location.search;
-      const [result] = await Promise.all([cachedRead<Data>(`/api/workspace?screen=${encodeURIComponent(screen)}`), preloadScreen(current)]);
+      const [result] = await Promise.all([readWorkspace<Data>(`/api/workspace?screen=${encodeURIComponent(screen)}`), preloadScreen(current)]);
       if (version === refreshVersion.current && screen === window.location.pathname + window.location.search) { setData(result); setCheckedAt(new Date()); setError(null); }
     } catch (e) {
       if (version !== refreshVersion.current) return;
       if (e instanceof ApiError && e.status === 401) {
+        try { sessionStorage.removeItem('alivia:invitation'); } catch { /* Optional storage cleanup. */ }
         clearReadCache(); setData(null); setError(null);
         const current = window.location.pathname;
         if (routeRole(current) || current === '/acceso-denegado') { setSessionNotice(true); navigate(guidedLoginPathFor(current), true); }
@@ -379,7 +392,8 @@ export default function App() {
   }, [userId, operationId, online]);
   async function command(type: string, payload: unknown, options?: { draftKeys?: string[]; emergencyContext?: string; feedback?: 'local' }) {
     if (!userId || !owner || !data) throw new ApiError('Inicia sesión para enviar.', 401);
-    if (!navigator.onLine) throw new ApiError('Sin conexión. Puedes conservar la edición y enviar al volver la red.', 0);
+    const canQueue = type === 'CREATE_REQUEST' || type === 'AMEND_REQUEST';
+    if (!navigator.onLine && !canQueue) throw new ApiError('Sin conexión. Puedes conservar la edición y enviar al volver la red.', 0);
     if (data.emergencyAccessVersion && data.workspace.screen !== window.location.pathname + window.location.search)
       throw new ApiError('La selección está actualizándose. Espera antes de enviar.', 409);
     if (inFlight.current || recoveryCheck.current) throw new ApiError('Espera a que termine el envío o su comprobación.', 409);
@@ -397,18 +411,22 @@ export default function App() {
       if (type === 'CREATE_REQUEST' && !options?.draftKeys) draftKeys.push(`${prefix}request:${data.activeEmergencyId}`);
       if (type === 'ADD_STOCK') draftKeys.push(`${prefix}stock-entry${data.ngoAccessVersion ? ':' + data.user.entityId : ''}`);
       if (type === 'RECEIVE') draftKeys.push(`${prefix}receipt:${input.id}:${input.version ?? 0}`);
-      try { pending = await prepareCommand(storage, userId, type, payload, draftKeys, operationId, context, previous); }
+      try { pending = await prepareCommand(storage, userId, type, payload, draftKeys, operationId, context, previous, canQueue); }
       catch (e) { throw new ApiError(e instanceof Error ? e.message : 'No se pudo preparar el envío.', 409); }
       pendingCommand.current = { owner, command: pending };
       setRecovery(pending);
       setRecoveryState('waiting');
       setRecoveryLink(undefined);
+      await flushOperationalStorage();
+      if (!navigator.onLine)
+        throw new ApiError('La solicitud quedó pendiente. Comprueba el envío al recuperar conexión.', 0);
       const originalContext = pending.context!;
       const result = await post<CommandResult>('/action', { type, payload }, {
         'X-Request-ID': pending.key, 'X-Workspace': originalContext.workspace,
         ...(operationId ? { 'X-Operation': operationId } : {}),
       });
       completePending(storage, userId, pending, operationId);
+      await flushOperationalStorage();
       pendingCommand.current = null;
       setRecovery(null);
       resultPath.current = type === 'RECEIVE' ? window.location.pathname
@@ -439,6 +457,15 @@ export default function App() {
     if (destination && pending.context?.screen === window.location.pathname + window.location.search &&
         window.location.pathname + window.location.search !== destination) navigate(destination);
   }
+  async function discardRecovery(pending: PendingCommand) {
+    if (!userId || inFlight.current) return;
+    clearPending(commandStorage(), userId, operationId, pending.key);
+    await flushOperationalStorage();
+    pendingCommand.current = null;
+    setRecovery(null);
+    setRecoveryState('waiting');
+    setError(null);
+  }
   const retryContext = recovery?.context?.workspace === workspace && recovery.context.screen === currentScreen;
   const canReplay = Boolean(recovery?.payload !== undefined && retryContext && recovery && canRetryCommand(recovery));
   const unavailable = !online || error instanceof ApiError && (error.status === 0 || error.status >= 500);
@@ -457,5 +484,5 @@ export default function App() {
   const switching = allowed && loadedPath !== path && path !== '/acceso-denegado' && refreshing;
   const activePath = switching ? loadedPath : path;
   const renderReady = allowed && (loadedPath === path || path === '/acceso-denegado' || switching);
-  return <EnvironmentProvider training={Boolean(data.trainingWorkspace)}><WorkspaceRefreshContext.Provider value={{ refresh, refreshing, checkedAt, unavailable }}><LocationProvider key={data.user.id} enabled={data.user.role !== 'COM'}><div className={`app-shell${data.user.role === 'ADMIN' ? ' admin-workspace' : data.user.role === 'ONG' ? ' ngo-workspace' : ''}`}><a href="#main" className="skip-link">Ir al contenido</a><Sidebar data={data} command={command} busy={busy} path={path} open={menu} close={() => setMenu(false)} logout={async () => { if (inFlight.current) return; try { await post('/logout', {}); refreshVersion.current++; setRefreshing(false); clearReadCache(); setData(null); setToast(''); pendingCommand.current = null; navigate('/'); } catch (e) { setError(e); } }}/><header className={`mobile-bar${data.trainingWorkspace ? ' practice-session' : ''}`} aria-label="Cuenta y navegación" inert={menu || undefined}><AliviaLogo/><SessionIdentity data={data}/><button className="mobile-menu btn secondary" onClick={() => setMenu(true)} aria-expanded={menu} aria-controls="navigation-panel"><Menu size={17} aria-hidden="true"/>Menú</button><EnvironmentNotice/></header><main inert={menu || undefined} id="main" tabIndex={-1} className="main-content">{toast && <div ref={resultNotice} tabIndex={-1} className="operation-result" role="status" data-result-version={resultVersion.current}><PackageCheck size={20}/><div><p>{toast}</p>{recoveryLink && <Link to={recoveryLink}>Consultar registro</Link>}</div><button className="icon-btn" aria-label="Cerrar resultado" onClick={() => setToast('')}><X size={18}/></button></div>}<ErrorBox error={error instanceof PageLoadError || !online ? null : error} reveal={false}/>{unavailable && <div className="continuity-notice" role="status">{!online ? 'Sin conexión. Puedes guardar borradores y enviar al reconectar.' : 'Sin respuesta del servidor. Los datos pueden estar desactualizados.'}{checkedAt && <> ({checkedAt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })})</>}</div>}{invited && data.user.role !== "PENDING" && <Suspense fallback={null}><InvitationAcceptance data={data} command={command} busy={busy}/></Suspense>}{recovery && !busy && <Alert tone="warning"><strong>{recoveryState === 'missing' ? 'Sin confirmación del servidor' : 'Envío pendiente de comprobar'}</strong><p>{recoveryState !== 'missing' ? 'Comprueba el resultado antes de volver a enviar.' : canReplay ? 'El envío no figura en el servidor. Puedes reintentarlo.' : recovery.context && canRetryCommand(recovery) ? 'Vuelve al formulario y reenvía el borrador.' : 'Envío en revisión. Conserva la referencia.'}{!recovery.stored && ' No cierres esta pestaña.'}</p><button className="btn secondary" disabled={!online || recoveryState === 'checking'} onClick={() => void checkRecovery(recovery)}>{recoveryState === 'checking' ? 'Comprobando…' : 'Comprobar resultado'}</button>{recoveryState === 'missing' && (canReplay ? <button className="btn secondary" disabled={!online} onClick={() => void resendRecovery(recovery).catch(setError)}>Reintentar envío</button> : recovery.context?.workspace === workspace && recovery.context.screen?.startsWith('/') && !recovery.context.screen.startsWith('//') && !retryContext && <Link className="btn secondary" to={recovery.context.screen}>Volver al formulario</Link>)}</Alert>}<div key={`${activePath}:${data.user.id}:${data.user.role}:${data.user.entityId}`} className={`workspace-stage${switching ? ' route-switching' : ''}`} aria-busy={refreshing}><PageBoundary path={activePath}><Suspense fallback={<PageLoading/>}>{error instanceof PageLoadError ? <PageRecovery/> : renderReady ? <>{renderPage(activePath, { data, command, busy, refreshError: error, refreshing })}<WorkspacePagination data={data}/></> : error instanceof ApiError && error.status === 404 ? <Missing/> : unavailable ? <Empty title="Pantalla no disponible" action={<button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar</button>}><Link to={data.workspace.screen}>Volver</Link></Empty> : <PageLoading/>}</Suspense></PageBoundary></div></main><MobileBottomNav data={data} path={path}/></div></LocationProvider></WorkspaceRefreshContext.Provider></EnvironmentProvider>;
+  return <EnvironmentProvider training={Boolean(data.trainingWorkspace)}><WorkspaceRefreshContext.Provider value={{ refresh, refreshing, checkedAt, unavailable }}><LocationProvider key={data.user.id} enabled={data.user.role !== 'COM'}><div className={`app-shell${data.user.role === 'ADMIN' ? ' admin-workspace' : data.user.role === 'ONG' ? ' ngo-workspace' : ''}`}><a href="#main" className="skip-link">Ir al contenido</a><Sidebar data={data} command={command} busy={busy} path={path} open={menu} close={() => setMenu(false)} logout={async () => { if (inFlight.current) return; try { await post('/logout', {}); await clearOperationalAccount(data.user.id).catch(() => {}); try { sessionStorage.removeItem('alivia:invitation'); } catch { /* Optional cleanup. */ } refreshVersion.current++; setRefreshing(false); clearReadCache(); setData(null); setToast(''); pendingCommand.current = null; navigate('/'); } catch (e) { setError(e); } }}/><header className={`mobile-bar${data.trainingWorkspace ? ' practice-session' : ''}`} aria-label="Cuenta y navegación" inert={menu || undefined}><AliviaLogo/><SessionIdentity data={data}/><button className="mobile-menu btn secondary" onClick={() => setMenu(true)} aria-expanded={menu} aria-controls="navigation-panel"><Menu size={17} aria-hidden="true"/>Menú</button><EnvironmentNotice/></header><main inert={menu || undefined} id="main" tabIndex={-1} className="main-content">{toast && <div ref={resultNotice} tabIndex={-1} className="operation-result" role="status" data-result-version={resultVersion.current}><PackageCheck size={20}/><div><p>{toast}</p>{recoveryLink && <Link to={recoveryLink}>Consultar registro</Link>}</div><button className="icon-btn" aria-label="Cerrar resultado" onClick={() => setToast('')}><X size={18}/></button></div>}<ErrorBox error={error instanceof PageLoadError || !online ? null : error} reveal={false}/>{unavailable && <div className="continuity-notice" role="status">{!online ? 'Sin conexión. Puedes guardar borradores y enviar al reconectar.' : 'Sin respuesta del servidor. Los datos pueden estar desactualizados.'}{checkedAt && <> ({checkedAt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })})</>}</div>}{invited && data.user.role !== "PENDING" && <Suspense fallback={null}><InvitationAcceptance data={data} command={command} busy={busy}/></Suspense>}{recovery && !busy && <Alert tone="warning"><strong>{recoveryState === 'missing' ? 'Sin confirmación del servidor' : 'Envío pendiente de comprobar'}</strong><p>{recoveryState !== 'missing' ? 'Comprueba el resultado antes de volver a enviar.' : canReplay ? 'El envío no figura en el servidor. Puedes reintentarlo.' : recovery.context && canRetryCommand(recovery) ? 'El envío no figura en el servidor. Puedes volver al formulario o descartar este envío pendiente.' : 'Envío en revisión o vencido. Puedes descartarlo para continuar.'}{!recovery.stored && ' No cierres esta pestaña.'}</p><button className="btn secondary" disabled={!online || recoveryState === 'checking'} onClick={() => void checkRecovery(recovery)}>{recoveryState === 'checking' ? 'Comprobando…' : 'Comprobar resultado'}</button>{recoveryState === 'missing' && (canReplay ? <button className="btn secondary" disabled={!online} onClick={() => void resendRecovery(recovery).catch(setError)}>Reintentar envío</button> : recovery.context?.workspace === workspace && recovery.context.screen?.startsWith('/') && !recovery.context.screen.startsWith('//') && !retryContext && <Link className="btn secondary" to={recovery.context.screen}>Volver al formulario</Link>)}{(recoveryState === 'missing' || !canRetryCommand(recovery)) && <button type="button" className="btn secondary" onClick={() => void discardRecovery(recovery)}>Descartar envío pendiente</button>}</Alert>}<div key={`${activePath}:${data.user.id}:${data.user.role}:${data.user.entityId}`} className={`workspace-stage${switching ? ' route-switching' : ''}`} aria-busy={refreshing}><PageBoundary path={activePath}><Suspense fallback={<PageLoading/>}>{error instanceof PageLoadError ? <PageRecovery/> : renderReady ? <>{renderPage(activePath, { data, command, busy, refreshError: error, refreshing })}<WorkspacePagination data={data}/></> : error instanceof ApiError && error.status === 404 ? <Missing/> : unavailable ? <Empty title="Pantalla no disponible" action={<button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar</button>}><Link to={data.workspace.screen}>Volver</Link></Empty> : <PageLoading/>}</Suspense></PageBoundary></div></main><MobileBottomNav data={data} path={path}/></div></LocationProvider></WorkspaceRefreshContext.Provider></EnvironmentProvider>;
 }

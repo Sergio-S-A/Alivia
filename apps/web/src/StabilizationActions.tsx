@@ -65,16 +65,22 @@ export function ReservationActions(p: PageProps & { assignment: Assignment }) {
   if (!canNgo(p.data, 'contributions')) return null;
   const a = p.assignment;
   if (!assignmentReservesStock(a)) return null;
+  const assignmentVersion = a.version ?? a.preparationVersion ?? 1;
   return <details className="details" open={Boolean(a.issues?.length)}><summary>Ajustar aporte confirmado</summary><Panel>{Boolean(a.issues?.length) && <Alert tone="warning">Hay lotes comprometidos que ya no son utilizables. Sustituye los lotes o libera el compromiso.</Alert>}
-    <ActionForm {...p} title="Sustituir lotes de la reserva" type="RESOLVE_RESERVATION" payload={{ id: a.id, mode: 'SUBSTITUTE' }}/>
-    <ActionForm {...p} title="Liberar reserva y cancelar salida pendiente" type="RESOLVE_RESERVATION" payload={{ id: a.id, mode: 'RELEASE' }}/></Panel></details>;
+    <ActionForm {...p} title="Sustituir lotes de la reserva" type="RESOLVE_RESERVATION" payload={{ id: a.id, version: assignmentVersion, mode: 'SUBSTITUTE' }}/>
+    <ActionForm {...p} title="Liberar reserva y cancelar salida pendiente" type="RESOLVE_RESERVATION" payload={{ id: a.id, version: assignmentVersion, mode: 'RELEASE' }}/></Panel></details>;
 }
 export function InventoryActions(p: PageProps & { productId: string }) {
   if (!canNgo(p.data, 'inventory')) return null;
   const lots = p.data.workspace.lotOptions;
+  const markLotCommand: PageProps['command'] = (type, payload, options) => {
+    const body = payload as Record<string, unknown>;
+    const selected = lots.find(l => l.id === body.id) ?? p.data.lots.find(l => l.id === body.id);
+    return p.command(type, { ...body, version: selected?.version ?? 1 }, options);
+  };
   return <Panel title="Revisión de inventario">{Boolean(p.data.stock.find(s => s.productId === p.productId)?.unusableReserved) && <Alert tone="warning">Reservado en lotes no utilizables: {p.data.stock.find(s => s.productId === p.productId)?.unusableReserved}. Resuelve los aportes afectados.</Alert>}
     <ActionForm {...p} title="Cambiar tope por solicitud" type="SET_CAP" payload={{ productId: p.productId }} fields={[{ name: 'cap', label: 'Tope (vacío elimina el límite)', kind: 'number', min: 1, initial: String(p.data.stock.find(s => s.productId === p.productId)?.cap ?? '') }]}/>
-    {lots.length > 0 && <ActionForm {...p} title="Registrar condición o recuento del lote" type="MARK_LOT" draftScope={p.productId} fields={[
+    {lots.length > 0 && <ActionForm {...p} command={markLotCommand} title="Registrar condición o recuento del lote" type="MARK_LOT" draftScope={p.productId} fields={[
       { name: 'id', label: 'Lote y almacén', kind: 'select', options: lots.map(l => ({ id: l.id, name: `${l.batch || 'Sin código de lote'} · ${p.data.warehouses.find(w => w.id === l.warehouseId)?.name}` })) },
       { name: 'condition', label: 'Condición comprobada', kind: 'select', initial: '', options: ['APTO', 'CUARENTENA', 'DANADO', 'VENCIDO'].map(id => ({ id, name: ({ APTO: 'Utilizable', CUARENTENA: 'En cuarentena', DANADO: 'Dañado', VENCIDO: 'Vencido' } as Record<string, string>)[id] })) },
       { name: 'physical', label: 'Recuento físico (vacío conserva cantidad)', kind: 'number', optional: true },
@@ -100,17 +106,17 @@ export function DispatchActions(p: PageProps & { dispatch: Dispatch; readOnly?: 
     {x.routeVerification && <Alert tone={x.routeVerification.available ? "info" : "warning"}>Verificación de Brigada: {x.routeVerification.available ? "recorrido reportado transitable" : "recorrido bloqueado"}. Fuente: {x.routeVerification.source}. El trazado del mapa es una referencia.</Alert>}{x.incidents?.map(i => <Alert key={i.id} tone="warning">{incidentLabels[i.kind] ?? i.kind}: {i.reason} · {i.location}</Alert>)}
     {!p.readOnly && !closed && p.data.user.role === 'ONG' && canNgo(p.data, 'deliveries') && <>
 
-      {x.pendingReturn && <><LineTable data={p.data} lines={x.pendingReturn.lines} label="Devuelto por verificar"/><ActionForm {...p} title="Aceptar devolución física en cuarentena" type="ACCEPT_RETURN" payload={{ id: x.id }}/></>}
-      {x.withdrawnAt && quantities.length > 0 && <ActionForm {...p} title="Conciliar pérdida física comprobada" type="RESOLVE_LOSS" payload={{ id: x.id }} fields={[location]} lines={quantities} quantityLimits={x.custody?.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>}
+      {x.pendingReturn && <><LineTable data={p.data} lines={x.pendingReturn.lines} label="Devuelto por verificar"/><ActionForm {...p} title="Aceptar devolución física en cuarentena" type="ACCEPT_RETURN" payload={{ id: x.id, version: x.version ?? 1 }}/></>}
+      {x.withdrawnAt && quantities.length > 0 && <ActionForm {...p} title="Conciliar pérdida física comprobada" type="RESOLVE_LOSS" payload={{ id: x.id, version: x.version ?? 1 }} fields={[location]} lines={quantities} quantityLimits={x.custody?.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>}
     </>}
     {!p.readOnly && !closed && p.data.user.role === 'BRI' && canBrigade(p.data, 'transfers') && <>
-      {x.pendingHandoff?.brigadeId === p.data.user.entityId ? <ActionForm {...p} title="Aceptar transferencia de custodia" type="ACCEPT_HANDOFF" payload={{ id: x.id }} fields={[location]}/> : <>
+      {x.pendingHandoff?.brigadeId === p.data.user.entityId ? <ActionForm {...p} title="Aceptar transferencia de custodia" type="ACCEPT_HANDOFF" payload={{ id: x.id, version: x.version ?? 1 }} fields={[location]}/> : <>
         {['AUTORIZADO', 'INTERRUMPIDO', 'EN_TRANSITO'].includes(x.state) && !(x.state === 'AUTORIZADO' && needsAccessCheck(x)) && <RouteVerification {...p}/>}
-        {!x.withdrawnAt && ['AUTORIZADO', 'INTERRUMPIDO'].includes(x.state) && (x.preparationPending ? <ActionForm {...p} title="Cancelar retiro y liberar la reserva" type="WITHDRAW" payload={{ id: x.id, lines: x.lines.map(l => ({ productId: l.productId, quantity: 0 })) }}/> : <ActionForm {...p} title="Registrar retiro parcial o cancelar retiro" type="WITHDRAW" payload={{ id: x.id }} lines={x.lines.map(l => ({ ...l }))} quantityLimits={x.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>)}
-        <ActionForm {...p} title="Registrar una incidencia temporal" type="DISPATCH_INCIDENT" payload={{ id: x.id }} fields={[{ name: 'kind', label: 'Qué ocurrió', kind: 'select', initial: '', options: ['RUTA_BLOQUEADA', 'INTERRUPCION', 'ENTREGA_FALLIDA'].map(id => ({ id, name: incidentLabels[id] })) }, location]}/>
-        {x.state === 'INTERRUMPIDO' && <ActionForm {...p} title="Reanudar traslado verificado" type="RESUME_DISPATCH" payload={{ id: x.id }} fields={[location]}/>}
-        {x.withdrawnAt && !x.pendingReturn && <ActionForm {...p} title="Registrar devolución pendiente de aceptación" type="REQUEST_RETURN" payload={{ id: x.id }} fields={[location]} lines={quantities} quantityLimits={x.custody?.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>}
-        {x.withdrawnAt && otherBrigades.length > 0 && !x.pendingHandoff && <ActionForm {...p} title="Ofrecer transferencia de custodia" type="OFFER_HANDOFF" payload={{ id: x.id }} fields={[{ name: 'brigadeId', label: 'Brigada receptora', kind: 'select', options: otherBrigades }, location]}/>}
+        {!x.withdrawnAt && ['AUTORIZADO', 'INTERRUMPIDO'].includes(x.state) && (x.preparationPending ? <ActionForm {...p} title="Cancelar retiro y liberar la reserva" type="WITHDRAW" payload={{ id: x.id, version: x.version ?? 1, lines: x.lines.map(l => ({ productId: l.productId, quantity: 0 })) }}/> : <ActionForm {...p} title="Registrar retiro parcial o cancelar retiro" type="WITHDRAW" payload={{ id: x.id, version: x.version ?? 1 }} lines={x.lines.map(l => ({ ...l }))} quantityLimits={x.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>)}
+        <ActionForm {...p} title="Registrar una incidencia temporal" type="DISPATCH_INCIDENT" payload={{ id: x.id, version: x.version ?? 1 }} fields={[{ name: 'kind', label: 'Qué ocurrió', kind: 'select', initial: '', options: ['RUTA_BLOQUEADA', 'INTERRUPCION', 'ENTREGA_FALLIDA'].map(id => ({ id, name: incidentLabels[id] })) }, location]}/>
+        {x.state === 'INTERRUMPIDO' && <ActionForm {...p} title="Reanudar traslado verificado" type="RESUME_DISPATCH" payload={{ id: x.id, version: x.version ?? 1 }} fields={[location]}/>}
+        {x.withdrawnAt && !x.pendingReturn && <ActionForm {...p} title="Registrar devolución pendiente de aceptación" type="REQUEST_RETURN" payload={{ id: x.id, version: x.version ?? 1 }} fields={[location]} lines={quantities} quantityLimits={x.custody?.lines.map(l => ({ productId: l.productId, max: l.quantity }))}/>}
+        {x.withdrawnAt && otherBrigades.length > 0 && !x.pendingHandoff && <ActionForm {...p} title="Ofrecer transferencia de custodia" type="OFFER_HANDOFF" payload={{ id: x.id, version: x.version ?? 1 }} fields={[{ name: 'brigadeId', label: 'Brigada receptora', kind: 'select', options: otherBrigades }, location]}/>}
         {x.pendingHandoff && <Alert>Transferencia pendiente. La brigada actual conserva la custodia hasta la aceptación.</Alert>}
       </>}
     </>}
@@ -119,7 +125,7 @@ export function DispatchActions(p: PageProps & { dispatch: Dispatch; readOnly?: 
 export function RouteVerification(p: PageProps & { dispatch: Dispatch; primary?: boolean; onSaved?: () => void }) {
   const [available, setAvailable] = useState(''), [source, setSource] = useState(''), [location, setLocation] = useState(p.dispatch.custody?.location ?? p.data.warehouses.find(w => w.id === p.dispatch.warehouseId)?.name ?? ''), [error, setError] = useState<unknown>(null);
   return <details className="details" open={p.primary || undefined} id={!p.dispatch.withdrawnAt && (needsAccessCheck(p.dispatch)) ? "operation-prerequisite" : undefined}><summary>Comprobar acceso</summary><ErrorBox error={error}/>
-    <form onSubmit={e => { e.preventDefault(); void p.command('VERIFY_ROUTE', { id: p.dispatch.id, available: available === 'yes', source, location }).then(() => { setError(null); p.onSaved?.(); }).catch(setError); }}>
+    <form onSubmit={e => { e.preventDefault(); void p.command('VERIFY_ROUTE', { id: p.dispatch.id, version: p.dispatch.version ?? 1, available: available === 'yes', source, location }).then(() => { setError(null); p.onSaved?.(); }).catch(setError); }}>
       <QuickChips label="Cómo lo comprobaste" options={['En campo', 'Llamada a comunidad', 'Reporte vecinal', 'Defensa Civil']} value={source} onSelect={setSource}/>
       <label>Fuente<input required placeholder="Toca arriba o escribe…" value={source} onChange={e => setSource(e.target.value)}/></label>
       <label>Ubicación<input required value={location} onChange={e => setLocation(e.target.value)}/></label>

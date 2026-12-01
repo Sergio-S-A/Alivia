@@ -17,7 +17,14 @@ import type {
   selectPrimaryRole,
 } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
-import { fail, required, type Queryable, type PoolClient } from '../../infra/database.ts';
+import {
+  fail,
+  required,
+  transaction,
+  type Pool,
+  type Queryable,
+  type PoolClient,
+} from '../../infra/database.ts';
 import {
   mayDelegate,
   rolePermissions,
@@ -57,6 +64,9 @@ interface InviteRow {
   accepted_by: string | null;
   revoked_at: Date | null;
   expires_at: Date;
+  succession: boolean;
+  succession_version: number | null;
+  succession_reason: string | null;
 }
 
 async function contexts(db: Queryable, userId: string) {
@@ -136,17 +146,28 @@ async function newSession(db: PoolClient, user: UserRow, previous?: string) {
   return { token, actor: sessionView(user, options, current) };
 }
 
+export interface PasswordCredentials {
+  salt: string;
+  passwordHash: string;
+}
+
+export async function hashPassword(password: string): Promise<PasswordCredentials> {
+  const salt = randomBytes(16).toString('hex');
+  const passwordHash = ((await derive(password, salt, 64)) as Buffer).toString('hex');
+  return { salt, passwordHash };
+}
+
 async function createUser(
   db: PoolClient,
   user: { name: string; username: string; password: string; role?: Role },
+  precomputed?: PasswordCredentials,
 ) {
   await lockUsername(db, user.username);
   const alias = await db.query('SELECT 1 FROM identity.login_aliases WHERE username=$1', [
     user.username,
   ]);
   if (alias.rowCount) fail(409, 'Ese usuario ya pertenece a una cuenta.');
-  const salt = randomBytes(16).toString('hex');
-  const passwordHash = ((await derive(user.password, salt, 64)) as Buffer).toString('hex');
+  const { salt, passwordHash } = precomputed ?? (await hashPassword(user.password));
   const row = await required<UserRow>(
     db,
     `INSERT INTO identity.users(name,username,admin,primary_role) VALUES ($1,$2,$3,$4)
@@ -164,13 +185,43 @@ async function createUser(
 export async function bootstrapAdministrator(
   db: PoolClient,
   user: { name: string; username: string; password: string },
+  precomputed?: PasswordCredentials,
 ) {
   await db.query('SELECT pg_advisory_xact_lock(16223302)');
   const { rows } = await db.query('SELECT 1 FROM identity.users WHERE admin LIMIT 1');
   if (rows.length) fail(409, 'La administración ya está provisionada.');
-  const account = await createUser(db, user);
+  const account = await createUser(db, user, precomputed);
   await audit(db, null, 'ADMIN_PROVISIONADO', account.id);
   return account.id;
+}
+
+export async function authenticate(pool: Pool, input: z.infer<typeof login>, previous?: string) {
+  const {
+    rows: [row],
+  } = await pool.query<UserRow & { salt: string; password_hash: string; state: string }>(
+    `SELECT u.id,u.name,u.username,u.admin,u.primary_role,u.state,c.salt,c.password_hash
+       FROM identity.users u JOIN identity.credentials c ON c.user_id=u.id
+       WHERE u.username=$1 OR u.id=(SELECT user_id FROM identity.login_aliases WHERE username=$1)`,
+    [input.username],
+  );
+  const candidate = (await derive(
+    input.password,
+    row?.salt ?? '00000000000000000000000000000000',
+    64,
+  )) as Buffer;
+  const stored = Buffer.from(row?.password_hash ?? '0'.repeat(128), 'hex');
+  if (!timingSafeEqual(candidate, stored) || !row || row.state !== 'ACTIVE')
+    fail(401, 'Usuario o contraseña incorrectos.');
+  return transaction(pool, async (db) => {
+    const {
+      rows: [live],
+    } = await db.query<UserRow & { state: string }>(
+      'SELECT id,name,username,admin,primary_role,state FROM identity.users WHERE id=$1 FOR SHARE',
+      [row.id],
+    );
+    if (!live || live.state !== 'ACTIVE') fail(401, 'Usuario o contraseña incorrectos.');
+    return newSession(db, live, previous);
+  });
 }
 
 export async function logIn(db: PoolClient, input: z.infer<typeof login>, previous?: string) {
@@ -283,7 +334,7 @@ export async function changeAccount(
   return { id: userId, version: account.version + 1 };
 }
 
-const signInvite = (secret: string, id: string) =>
+export const signInvite = (secret: string, id: string) =>
   createHmac('sha256', secret)
     .update('alivia:invitation:' + id)
     .digest('base64url');
@@ -342,12 +393,37 @@ export async function previewInvite(db: Queryable, value: string) {
   };
 }
 
+export async function browserInvitation(db: Queryable, value: string) {
+  const invite = await liveInvitation(db, value, false);
+  const {
+    rows: [recipient],
+  } = await db.query<{ id: string }>(
+    `SELECT id FROM identity.users WHERE username=$1
+    UNION SELECT user_id FROM identity.login_aliases WHERE username=$1`,
+    [invite.username],
+  );
+  return {
+    role: invite.kind,
+    username: invite.username,
+    organizationId: invite.organization_id,
+    targetUserId: recipient?.id ?? null,
+    succession: invite.succession,
+    expiresAt: invite.expires_at.toISOString(),
+  };
+}
+
 export async function makeInvitation(
   db: PoolClient,
   actor: Actor,
   input: z.infer<typeof invitation>,
   secret: string,
 ) {
+  let successionVersion: number | null = null;
+  if (input.succession) {
+    requireAdmin(actor);
+    if (!input.organizationId || input.permissions.length)
+      fail(422, 'El relevo requiere una organización y un motivo.');
+  }
   if (!input.organizationId) {
     requireAdmin(actor);
     if (input.permissions.length)
@@ -358,13 +434,14 @@ export async function makeInvitation(
       (actor.organizationId !== input.organizationId || !actor.permissions.includes('members'))
     )
       fail(403, 'Invitación fuera de tu equipo.');
-    const organization = await required<{ kind: Role; active: boolean }>(
+    const organization = await required<{ kind: Role; active: boolean; version: number }>(
       db,
-      'SELECT kind,active FROM org.organizations WHERE id=$1',
+      'SELECT kind,active,version FROM org.organizations WHERE id=$1',
       [input.organizationId],
     );
     if (!organization.active || organization.kind !== input.role)
       fail(422, 'Selecciona una organización activa del mismo tipo.');
+    if (input.succession) successionVersion = organization.version;
     mayDelegate(
       input.role,
       input.permissions,
@@ -382,8 +459,9 @@ export async function makeInvitation(
   const id = randomUUID(),
     token = signInvite(secret, id);
   await db.query(
-    `INSERT INTO identity.invitations (id,token_hash,username,kind,organization_id,permissions,issuer,expires_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,now()+interval '72 hours')`,
+    `INSERT INTO identity.invitations
+      (id,token_hash,username,kind,organization_id,permissions,issuer,expires_at,succession,succession_version,succession_reason)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,now()+interval '72 hours',$8,$9,$10)`,
     [
       id,
       hash(token),
@@ -392,6 +470,9 @@ export async function makeInvitation(
       input.organizationId ?? null,
       input.permissions,
       actor.id,
+      Boolean(input.succession),
+      successionVersion,
+      input.succession ?? null,
     ],
   );
   await audit(db, actor, 'INVITACION_CREADA', id, { organizationId: input.organizationId });
@@ -435,14 +516,47 @@ export async function revokeInvitation(db: PoolClient, actor: Actor, id: string)
 }
 
 async function applyInvite(db: PoolClient, user: UserRow, invite: InviteRow) {
-  if (user.admin || user.username !== invite.username)
-    fail(403, 'La invitación corresponde a otra cuenta.');
+  const alias =
+    user.username === invite.username ||
+    (
+      await db.query('SELECT 1 FROM identity.login_aliases WHERE user_id=$1 AND username=$2', [
+        user.id,
+        invite.username,
+      ])
+    ).rowCount;
+  if (user.admin || !alias) fail(403, 'La invitación corresponde a otra cuenta.');
+  if (invite.succession) {
+    const current = await required<{ version: number }>(
+      db,
+      'SELECT version FROM org.organizations WHERE id=$1 AND active FOR UPDATE',
+      [invite.organization_id],
+    );
+    if (current.version !== invite.succession_version)
+      fail(409, 'La organización cambió. Solicita una invitación de relevo vigente.');
+  }
   if (invite.organization_id)
     await db.query(
       `INSERT INTO org.memberships (organization_id,user_id,permissions)
     VALUES ($1,$2,$3) ON CONFLICT (organization_id,user_id) WHERE active DO NOTHING`,
       [invite.organization_id, user.id, invite.permissions],
     );
+  if (invite.succession) {
+    await db.query(
+      "UPDATE org.memberships SET responsible=false,permissions='{}',version=version+1 WHERE organization_id=$1 AND active AND responsible AND user_id<>$2",
+      [invite.organization_id, user.id],
+    );
+    await db.query(
+      'UPDATE org.memberships SET responsible=true,version=version+1 WHERE organization_id=$1 AND active AND user_id=$2',
+      [invite.organization_id, user.id],
+    );
+    await db.query('UPDATE org.organizations SET version=version+1 WHERE id=$1', [
+      invite.organization_id,
+    ]);
+    await audit(db, sessionView(user, []), 'RESPONSABLE_CAMBIADO', user.id, {
+      organizationId: invite.organization_id ?? undefined,
+      data: { reason: invite.succession_reason },
+    });
+  }
   await db.query('UPDATE identity.invitations SET accepted_by=$2 WHERE id=$1', [
     invite.id,
     user.id,
@@ -456,7 +570,60 @@ async function lockUsername(db: PoolClient, value: string) {
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,16223305))', [value]);
 }
 
-export async function signUp(db: PoolClient, input: z.infer<typeof register>) {
+export async function addBrowserAccess(db: PoolClient, actor: Actor, role: Role, username: string) {
+  if (actor.role === 'ADMIN') fail(403, 'Este acceso corresponde a una cuenta personal.');
+  await lockUsername(db, username);
+  const {
+    rows: [owner],
+  } = await db.query<{ id: string }>(
+    `SELECT id FROM identity.users WHERE username=$1
+      UNION SELECT user_id FROM identity.login_aliases WHERE username=$1`,
+    [username],
+  );
+  if (owner && owner.id !== actor.id) fail(409, 'Ese usuario pertenece a otra cuenta.');
+  if (username !== actor.username && !owner) {
+    const { rows: invited } = await db.query(
+      `SELECT 1 FROM identity.invitations
+        WHERE lower(username)=lower($1) AND accepted_by IS NULL AND revoked_at IS NULL AND expires_at>now()
+        LIMIT 1`,
+      [username],
+    );
+    if (invited.length) fail(409, 'Ese usuario tiene una invitación pendiente.');
+  }
+  if (username !== actor.username) {
+    const {
+      rows: [existingForRole],
+    } = await db.query<{ username: string }>(
+      `SELECT username FROM identity.login_aliases
+        WHERE user_id=$1 AND access_type=$2 AND username<>$3 LIMIT 1`,
+      [actor.id, role, username],
+    );
+    if (existingForRole) fail(409, 'Ya registraste un usuario de acceso para este tipo de perfil.');
+    await db.query(
+      `INSERT INTO identity.login_aliases(user_id,username,access_type) VALUES ($1,$2,$3)
+        ON CONFLICT(username) DO UPDATE SET access_type=excluded.access_type`,
+      [actor.id, username, role],
+    );
+  }
+  await db.query(
+    `UPDATE identity.users SET extra_roles=array_append(extra_roles,$2::org.kind),version=version+1
+      WHERE id=$1 AND $2::org.kind<>ALL(extra_roles)`,
+    [actor.id, role],
+  );
+  await audit(db, actor, 'USUARIO_DE_ACCESO_REGISTRADO', actor.id, { data: { role } });
+  return { id: actor.id };
+}
+
+export async function registerAccount(pool: Pool, input: z.infer<typeof register>) {
+  const credentials = await hashPassword(input.password);
+  return transaction(pool, (client) => signUp(client, input, credentials));
+}
+
+export async function signUp(
+  db: PoolClient,
+  input: z.infer<typeof register>,
+  precomputed?: PasswordCredentials,
+) {
   await lockUsername(db, input.username);
   if (!input.invitationToken) {
     const { rows } = await db.query(
@@ -471,7 +638,7 @@ export async function signUp(db: PoolClient, input: z.infer<typeof register>) {
     : undefined;
   if (invite && invite.kind !== input.role)
     fail(403, 'La invitación corresponde a otro tipo de acceso.');
-  const user = await createUser(db, input);
+  const user = await createUser(db, input, precomputed);
   if (invite) await applyInvite(db, user, invite);
   await audit(db, sessionView(user, []), 'CUENTA_REGISTRADA', user.id);
   return newSession(db, user);
@@ -487,16 +654,16 @@ export async function acceptInvitation(db: PoolClient, actor: Actor, token: stri
   return { id: invite.id };
 }
 
-export async function enrollmentIssuer(db: Queryable, actor: Actor, role: Role) {
+export async function enrollmentInvitation(db: Queryable, actor: Actor, role: Role) {
   const {
     rows: [row],
-  } = await db.query<{ issuer: string }>(
-    `SELECT i.issuer FROM identity.invitations i
+  } = await db.query<{ id: string; issuer: string; created_at: Date }>(
+    `SELECT i.id,i.issuer,i.created_at FROM identity.invitations i
     JOIN identity.users u ON u.id=i.issuer AND u.admin AND u.state='ACTIVE'
     WHERE i.organization_id IS NULL AND i.accepted_by=$1 AND i.kind=$2 AND i.revoked_at IS NULL AND i.expires_at>now()
     AND NOT EXISTS (SELECT 1 FROM org.admissions WHERE applicant_id=$1 AND kind=$2 AND state='APPROVED')
     ORDER BY i.created_at DESC LIMIT 1`,
     [actor.id, role],
   );
-  return row?.issuer;
+  return row;
 }

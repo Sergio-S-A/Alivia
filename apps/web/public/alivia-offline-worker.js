@@ -1,8 +1,8 @@
 const cacheName = 'alivia-continuidad-v1';
-const assetCacheName = 'alivia-assets-v1';
+const assetCacheName = 'alivia-assets-v2';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
-const applicationPath = /^\/(?:login|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|defensa-civil|admin|rastrear|transacciones)(?:\/|$)/;
-const immutableAssetPath = /^\/(?:assets\/.+|favicon\.(?:png|svg)|icon-(?:192|512)\.png|manifest\.webmanifest)$/;
+const applicationPath = /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
+const immutableAssetPath = /^\/assets\/.+$/;
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

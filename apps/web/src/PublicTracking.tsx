@@ -256,7 +256,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
         {!tracking && <details className="pub-guide">
           <summary><HelpCircle size={15} aria-hidden="true"/>¿Primera vez aquí? Cómo leer este seguimiento</summary>
           <ul>
-            <li><strong>Código ALV-XXXXXX:</strong> identifica una solicitud comunitaria sin mostrar datos personales.</li>
+            <li><strong>Código ALV-:</strong> identifica una solicitud comunitaria.</li>
             <li><strong>Etapas 1 a 5:</strong> van desde que la comunidad pide ayuda hasta que confirma la entrega recibida.</li>
             <li><strong>Sin código a la mano:</strong> elige cualquier solicitud activa en la lista de abajo para ver su avance.</li>
           </ul>
@@ -267,7 +267,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
 
       {error && <section className="pub-section is-featured tone-alert" role="alert">
         <div className="pub-code-row"><AlertTriangle size={18} aria-hidden="true"/><strong>{error}</strong></div>
-        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>Los códigos públicos tienen el formato <code>ALV-XXXXXX</code> o <code>ENV-XXXXXX</code>. También puedes seleccionar una solicitud activa en el directorio de abajo.</p>
+        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.88rem' }}>Los códigos públicos empiezan por <code>ALV-</code> o <code>ENV-</code>. También puedes seleccionar una solicitud activa en el directorio de abajo.</p>
       </section>}
 
       {tracking && <>

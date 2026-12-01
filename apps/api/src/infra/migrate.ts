@@ -13,8 +13,8 @@ export async function migrate(pool: Pool) {
     } = await db.query<{ version: number }>(
       "SELECT current_setting('server_version_num')::int AS version",
     );
-    if (Math.floor(server.version / 10000) !== 16)
-      throw new Error('Alivía requiere PostgreSQL 16.');
+    if (Math.floor(server.version / 10000) < 16)
+      throw new Error('Alivía requiere PostgreSQL 16 o superior.');
     await db.query(`CREATE TABLE IF NOT EXISTS public.alivia_migrations
       (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
     for (const name of (await readdir(migrations))

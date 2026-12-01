@@ -101,12 +101,28 @@ function addAccounts({ state, credentials }, { add, archive }) {
       main?.createdAt ??
       firstActivity.get(user.id) ??
       (state.bootstrap?.userId === user.id ? state.bootstrap.createdAt : null);
+    const extraRoles = admin
+      ? []
+      : [
+          ...new Set(
+            usable
+              .map(({ accessType }) => accessType)
+              .filter((role) => role && role !== (primary ?? 'COM')),
+          ),
+        ];
+    const aliasAccessByName = new Map(
+      usable.map(({ username: aliasName, accessType }) => [
+        aliasName,
+        personalRoles.includes(accessType) ? accessType : null,
+      ]),
+    );
     add('identity.users', {
       id,
       username,
       admin,
       name: user.name,
       primary_role: admin ? null : (primary ?? 'COM'),
+      extra_roles: extraRoles,
       version: user.accountVersion ?? 1,
       state: accountState,
       created_at: created ? date(created, 'users', user.id) : null,
@@ -126,7 +142,12 @@ function addAccounts({ state, credentials }, { add, archive }) {
         password_hash: credential.password_hash,
       });
     for (const name of names)
-      if (name !== username) add('identity.login_aliases', { user_id: id, username: name });
+      if (name !== username)
+        add('identity.login_aliases', {
+          user_id: id,
+          username: name,
+          access_type: aliasAccessByName.get(name) ?? null,
+        });
   }
   return { migratedUsers, activeIds };
 }
@@ -180,12 +201,16 @@ export function addDirectory(snapshot, sink) {
       if (organizations.has(row.id))
         invalid(entityName, row.id, 'Identificador compartido entre organizaciones.');
       organizations.set(row.id, { ...row, kind });
+      const positivePopulation = (value) =>
+        Number.isInteger(value) && value > 0 && value <= 2147483647 ? value : null;
       add('org.organizations', {
         id: organizationsKey(row.id),
         kind,
         district_code,
         name: row.name,
         contact: row.contact ?? null,
+        locality: row.locality ?? row.zone ?? null,
+        population: positivePopulation(row.population),
         active: row.active !== false,
         version: row.version ?? 1,
         ...location(row, entityName, row.id, kind !== 'COM'),
@@ -229,6 +254,13 @@ export function addDirectory(snapshot, sink) {
         name: profile.name,
         district_code: district(profile, admissionName, row.id),
         contact: profile.contact ?? null,
+        locality: profile.locality ?? profile.zone ?? null,
+        population:
+          Number.isInteger(profile.population) &&
+          profile.population > 0 &&
+          profile.population <= 2147483647
+            ? profile.population
+            : null,
         ...location(profile, admissionName, row.id, kind !== 'COM'),
         state: row.state,
         reviewed_by: row.authorizedBy ? usersRef(row.authorizedBy, admissionName, row.id) : null,

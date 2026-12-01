@@ -12,7 +12,7 @@ export function useWorkspaceUpdates(
   useEffect(() => {
     if (!identity || !screen) return;
     let source: EventSource | undefined;
-    let connected = false, retryAt = 0, refreshTimer: number | undefined;
+    let connected = false, openedOnce = false, retryAt = 0, refreshTimer: number | undefined;
     let pending = false, refreshing = false, disposed = false;
     const visible = () => document.visibilityState === 'visible' && navigator.onLine;
 
@@ -49,15 +49,17 @@ export function useWorkspaceUpdates(
       stream.onopen = () => {
         if (source !== stream) return;
         connected = true;
+        openedOnce = true;
         // Catch the gap between the previous workspace read and subscribing.
         enqueueRefresh();
       };
       stream.addEventListener('workspace', () => { if (source === stream) enqueueRefresh(); });
       stream.onerror = () => {
         if (source !== stream) return;
+        const wasOpen = connected;
         close();
-        retryAt = Date.now() + 30_000 + Math.floor(Math.random() * 15_000);
-        if (visible()) enqueueRefresh();
+        retryAt = Date.now() + (openedOnce ? 30_000 + Math.floor(Math.random() * 15_000) : 300_000);
+        if (wasOpen && visible()) enqueueRefresh();
       };
     }
 

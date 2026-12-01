@@ -195,13 +195,27 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   const comCookie = await login('COM', 'jose.ramos');
   await act(comCookie, 'RECEIVE', {
     id: dispatchId,
-    final: true,
+    final: false,
     version: 0,
+    lines: [
+      { productId: 'frazada', conforming: 4, damaged: 0, wrong: 0, missing: 0, reason: '' },
+      { productId: 'agua', conforming: 3, damaged: 0, wrong: 0, missing: 0, reason: '' },
+    ],
+  });
+  const partial = await (await fetch(`${server.base}/api/public/track/${reqCode}`)).json();
+  assert.equal(partial.state, 'PARCIAL');
+  assert.equal(partial.unitsDelivered, 7);
+  assert.equal(partial.progressPercent, 80);
+  assert.equal(partial.dispatches[0].confirmedAt, null);
+  await act(comCookie, 'RECEIVE', {
+    id: dispatchId,
+    final: true,
+    version: 1,
     observation: 'Recibido por la junta directiva.',
     evidence: { name: 'foto-entrega.jpg', data: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==' },
     lines: [
-      { productId: 'frazada', conforming: 12, damaged: 0, wrong: 0, missing: 0, reason: '' },
-      { productId: 'agua', conforming: 10, damaged: 0, wrong: 0, missing: 0, reason: '' },
+      { productId: 'frazada', conforming: 8, damaged: 0, wrong: 0, missing: 0, reason: '' },
+      { productId: 'agua', conforming: 7, damaged: 0, wrong: 0, missing: 0, reason: '' },
     ],
   });
 
@@ -226,9 +240,8 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(txPage1.items.some(a => txPage2.items.some(b => b.id === a.id)), false);
 
   const txFiltered = await (await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`)).json();
-  assert.equal(txFiltered.items.length, 1);
-  assert.equal(txFiltered.items[0].category, 'entregas');
-  assert.equal(txFiltered.items[0].trackCode, reqCode);
+  assert.equal(txFiltered.items.length, 2);
+  assert(txFiltered.items.every(item => item.category === 'entregas' && item.trackCode === reqCode));
 
   const csvRes = await fetch(`${server.base}/api/public/transactions?format=csv`);
   assert.equal(csvRes.status, 200);

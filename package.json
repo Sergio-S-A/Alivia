@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "sistema:inicializar": "node scripts/initialize-clean.mjs",
@@ -30,8 +30,11 @@
     "check:docs": "node scripts/check-documentation.mjs",
     "check:postgres": "npm run check:postgres --workspace @alivia/api",
     "lint": "eslint . --max-warnings=0",
-    "format:check": "prettier --check package.json \"apps/*/package.json\" \"packages/*/package.json\" \"apps/*/tsconfig.json\" \"packages/*/tsconfig.json\" apps/api/scripts/check-postgres.ts eslint.config.mjs .devcontainer/devcontainer.json .devcontainer/compose.yaml compose.yaml .github/workflows/ci.yml \"docs/adr/*.md\" README.md apps/api/src/app.ts apps/api/src/server.ts \"apps/api/src/infra/*.ts\" \"apps/api/src/modules/**/*.ts\" \"apps/api/scripts/*postgres.ts\" apps/api/scripts/seed-review.ts \"apps/api/test/*.ts\" packages/contracts/src/api.ts \"packages/contracts/src/evidence-browser.*\" \"apps/api/review/*\" docs/API-POSTGRESQL.md apps/api/scripts/check-r2-test-env.ts apps/api/scripts/import-sqlite.mjs apps/api/scripts/rehearse-sqlite.mjs \"apps/api/scripts/sqlite-import/*.mjs\" apps/api/test/fixtures/sqlite-review.mjs docs/MIGRACION-SQLITE.md",
+    "format:check": "prettier --check package.json \"apps/*/package.json\" \"packages/*/package.json\" \"apps/*/tsconfig.json\" \"packages/*/tsconfig.json\" apps/api/scripts/check-postgres.ts eslint.config.mjs .devcontainer/devcontainer.json .devcontainer/compose.yaml compose.yaml .github/workflows/ci.yml \"docs/adr/*.md\" README.md apps/api/src/app.ts apps/api/src/server.ts \"apps/api/src/infra/*.ts\" \"apps/api/src/modules/**/*.ts\" \"apps/api/scripts/*postgres.ts\" apps/api/scripts/seed-review.ts \"apps/api/test/*.ts\" packages/contracts/src/api.ts \"packages/contracts/src/evidence-browser.*\" \"apps/api/review/*\" docs/API-POSTGRESQL.md apps/api/scripts/check-r2-test-env.ts apps/api/scripts/import-sqlite.mjs apps/api/scripts/rehearse-sqlite.mjs \"apps/api/scripts/sqlite-import/*.mjs\" apps/api/test/fixtures/sqlite-review.mjs docs/MIGRACION-SQLITE.md \"apps/api/src/browser/*.{ts,mjs}\" apps/web/src/operational-storage.ts apps/web/src/workspace-query.ts apps/web/src/public-bottom-nav.module.css \"apps/web/tests/*.test.tsx\" scripts/test-web-postgres.mjs",
     "api:dev": "npm run start --workspace @alivia/api",
+    "web:postgres": "ALIVIA_SERVE_WEB=true npm run api:dev",
+    "test:web:postgres": "node scripts/test-web-postgres.mjs",
+    "test:web:components": "vitest run apps/web/tests",
     "db:migrate:postgres": "npm run db:migrate --workspace @alivia/api",
     "db:bootstrap:postgres": "npm run db:bootstrap --workspace @alivia/api",
     "test:postgres": "npm run test:postgres --workspace @alivia/api",
@@ -49,11 +52,15 @@
   ],
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@testing-library/react": "^16.3.3",
     "eslint": "^10.0.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.0.0",
+    "jsdom": "^26.1.0",
+    "playwright-core": "^1.65.1",
     "prettier": "^3.0.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.1.12"
   }
 }

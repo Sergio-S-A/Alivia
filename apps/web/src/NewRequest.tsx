@@ -330,18 +330,7 @@ function RequestForm({
         },
       );
     try {
-      let result;
-      try {
-        result = await submitRequest(draft.duplicateReason.trim() || undefined);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409 && err.fields.duplicateReason) {
-          result = await submitRequest(
-            review.payload.situation || 'Necesidad adicional de la comunidad',
-          );
-        } else {
-          throw err;
-        }
-      }
+      const result = await submitRequest(draft.duplicateReason.trim() || undefined);
       clearDraft();
       navigate(`/comuna/solicitudes/${result.id}`);
     } catch (reason) {

@@ -79,7 +79,7 @@ export function BrigadeDispatchDetail({ data, command, busy, id, embedded = fals
   const localCommand: PageProps['command'] = async (type, payload, options) => { const result = await command(type, payload, { ...options, feedback: 'local' }); setMessage(result.message); return result; };
   async function save() {
     try {
-      await localCommand(confirm === 'withdraw' ? 'WITHDRAW' : 'ARRIVE', { id, ...(confirm === 'withdraw' ? { complete: true } : { location: (x!.destination?.reference || destination).slice(0, 300) }) });
+      await localCommand(confirm === 'withdraw' ? 'WITHDRAW' : 'ARRIVE', { id, version: x!.version ?? 1, ...(confirm === 'withdraw' ? { complete: true } : { location: (x!.destination?.reference || destination).slice(0, 300) }) });
       setConfirm(null); setError(null);
     } catch (e) { setError(e); }
   }

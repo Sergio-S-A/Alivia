@@ -3,6 +3,9 @@
 **/dist
 **/.local
 **/.backups
+**/.aws
+**/.codex
+**/.agents
 **/.env
 **/.env.*
 **/accounts.json

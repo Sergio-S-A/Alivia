@@ -74,6 +74,11 @@ export function planImport(snapshot) {
     evidence,
     balances,
     custody,
+    installationId:
+      typeof source.operationId === 'string' &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(source.operationId)
+        ? source.operationId
+        : undefined,
     summary: {
       snapshotSha256: snapshot.sha256,
       counts,

@@ -2,7 +2,7 @@ name: Validar Alivía
 
 on:
   push:
-    branches: [main, desarrollo, 'v2/**', 'feat/**']
+    branches: [main, desarrollo, 'v2/**', 'feat/**', 'fix/**', 'docs/**']
   pull_request:
     branches: [main, desarrollo, 'v2/**']
   workflow_dispatch:
@@ -43,12 +43,14 @@ jobs:
       - name: Preparar verificación de PDF y cartografía
         run: sudo apt-get update && sudo apt-get install -y poppler-utils python3
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run build
       - run: npm run check:postgres
       - run: npm test
+      - run: npm run test:web:components
       - name: Preparar almacenamiento S3 de integración
         run: |
           docker run -d --name alivia-s3 -p 127.0.0.1:58333:8333 \

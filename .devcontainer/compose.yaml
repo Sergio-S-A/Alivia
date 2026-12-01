@@ -11,6 +11,7 @@ services:
     volumes:
       - .:/workspace:cached
     environment:
+      ALIVIA_DATABASE_URL: postgresql://alivia:alivia_dev@postgres:5432/alivia_dev
       ALIVIA_TEST_DATABASE_URL: postgresql://alivia:alivia_dev@postgres:5432/alivia_dev
     depends_on:
       postgres:

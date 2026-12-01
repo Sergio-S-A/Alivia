@@ -6,10 +6,10 @@
   "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "postCreateCommand": "npm ci",
-  "forwardPorts": [4173, 5173],
+  "forwardPorts": [4191, 5173],
   "portsAttributes": {
-    "4173": {
-      "label": "Alivía · demostración",
+    "4191": {
+      "label": "Alivía · API y web PostgreSQL",
       "protocol": "http",
       "onAutoForward": "openBrowserOnce"
     },

@@ -343,7 +343,10 @@ export function CommunityForm({
               maxLength={180}
               placeholder="Ej. A.H. Campo Verde o Sector El Arenal"
               value={draft.name}
-              onChange={e => setDraft({ ...draft, name: e.target.value })}
+              onChange={e => {
+                const name = e.target.value;
+                setDraft(current => ({ ...current, name }));
+              }}
             />
             <FieldError error={error} field="name" />
           </label>
@@ -354,7 +357,7 @@ export function CommunityForm({
             <TerritorySelector
               value={draft.administrativeArea}
               change={administrativeArea => {
-                setDraft({ ...draft, administrativeArea });
+                setDraft(current => ({ ...current, administrativeArea }));
               }}
               error={error}
               legend="¿Dónde está ubicada?"
@@ -381,7 +384,9 @@ export function CommunityForm({
             alwaysVisible
             hideReference
             value={draft}
-            onChange={place => setDraft({ ...draft, ...place })}
+            onChange={({ latitude, longitude, locationConfirmed }) =>
+              setDraft(current => ({ ...current, latitude, longitude, locationConfirmed }))
+            }
             map={map}
             error={error}
             administrativeArea={territoryRequired ? draft.administrativeArea : undefined}
@@ -397,7 +402,10 @@ export function CommunityForm({
               maxLength={600}
               placeholder="Ej. Local comunal o frente a la losa deportiva"
               value={draft.reference}
-              onChange={e => setDraft({ ...draft, reference: e.target.value })}
+              onChange={e => {
+                const reference = e.target.value;
+                setDraft(current => ({ ...current, reference }));
+              }}
             />
             <FieldError error={error} field="reference" />
           </label>
@@ -410,7 +418,10 @@ export function CommunityForm({
                   maxLength={200}
                   placeholder="Ej. Etapa II, Barrio Norte"
                   value={draft.zone}
-                  onChange={e => setDraft({ ...draft, zone: e.target.value })}
+                  onChange={e => {
+                    const zone = e.target.value;
+                    setDraft(current => ({ ...current, zone }));
+                  }}
                 />
                 <FieldError error={error} field="zone" />
               </label>
@@ -423,7 +434,7 @@ export function CommunityForm({
                 max={Number.MAX_SAFE_INTEGER}
                 placeholder="Ej. 150"
                 value={draft.population}
-                onValueChange={population => setDraft({ ...draft, population })}
+                onValueChange={population => setDraft(current => ({ ...current, population }))}
               />
               <FieldError error={error} field="population" />
             </label>

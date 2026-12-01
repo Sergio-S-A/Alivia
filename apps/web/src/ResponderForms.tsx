@@ -20,9 +20,10 @@ export function BrigadePermissionFields({ value, change, allowed }: { value: Bri
   return <RolePresetSelector value={value} onChange={change} allowed={allowed} presets={brigadeRolePresets} labels={brigadePermissionLabels}/>;
 }
 export function BrigadeFields({ initial, draftKey, busy, label, save, cancel, piuraOnly = false }: { initial?: Partial<Brigade>; draftKey: string; busy: boolean; label: string; save: (body: unknown) => Promise<unknown>; cancel?: () => void; piuraOnly?: boolean }) {
-  const [draft, setDraft, clear, warning, draftState] = useDraft(draftKey, { name: initial?.name ?? '', zone: initial?.zone ?? '', contact: initial?.contact ?? '', territory: Boolean(initial?.administrativeArea), administrativeArea: initial?.administrativeArea ?? emptyAdministrativeArea });
-  const usesTerritory = piuraOnly || draft.territory;
   const editing = initial?.version !== undefined;
+  const requiresTerritory = piuraOnly || editing;
+  const [draft, setDraft, clear, warning, draftState] = useDraft(draftKey, { name: initial?.name ?? '', zone: initial?.zone ?? '', contact: initial?.contact ?? '', territory: requiresTerritory || Boolean(initial?.administrativeArea), administrativeArea: initial?.administrativeArea ?? emptyAdministrativeArea });
+  const usesTerritory = requiresTerritory || draft.territory;
   const changed = !sameOrganizationProfile(initial, { ...draft, administrativeArea: usesTerritory ? draft.administrativeArea : undefined });
   const [error, setError] = useState<unknown>();
   return <form className="community-form" onSubmit={async event => {
@@ -32,8 +33,8 @@ export function BrigadeFields({ initial, draftKey, busy, label, save, cancel, pi
     <label>Nombre de la brigada<input autoFocus={Boolean(cancel)} required pattern=".*\S.*" maxLength={180} placeholder="Ej. Brigada Logística Piura Sur" value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })}/><FieldError error={error} field="name"/></label>
     <label>Zona donde operan{usesTerritory ? ' (opcional)' : ''}<input required={!usesTerritory} pattern={usesTerritory ? undefined : '.*\\S.*'} maxLength={200} placeholder="Ej. Castilla, Piura y Catacaos" value={draft.zone} onChange={event => setDraft({ ...draft, zone: event.target.value })}/><FieldError error={error} field="zone"/></label>
     <label>Teléfono o correo de contacto<input required maxLength={254} placeholder="Ej. 987 654 321" value={draft.contact} onChange={event => setDraft({ ...draft, contact: event.target.value })}/><FieldError error={error} field="contact"/></label>
-    {!piuraOnly && <label className="check"><input type="checkbox" checked={draft.territory} onChange={event => setDraft({ ...draft, territory: event.target.checked })}/>Indicar departamento, provincia y distrito (opcional)</label>}
-    {usesTerritory && <TerritorySelector piuraOnly={piuraOnly} value={draft.administrativeArea} change={administrativeArea => setDraft({ ...draft, administrativeArea })} error={error}/>}
+    {!requiresTerritory && <label className="check"><input type="checkbox" checked={draft.territory} onChange={event => setDraft({ ...draft, territory: event.target.checked })}/>Indicar departamento, provincia y distrito (opcional)</label>}
+    {usesTerritory && <TerritorySelector piuraOnly={requiresTerritory} value={draft.administrativeArea} change={administrativeArea => setDraft({ ...draft, administrativeArea })} error={error}/>}
     <div className="form-actions">{cancel && <button type="button" className="btn secondary" disabled={busy} onClick={() => { draftState.discard(); cancel(); }}>Cancelar</button>}<button className="btn primary" disabled={busy || editing && !changed}>{busy ? 'Guardando…' : label}</button></div>
   </form>;
 }

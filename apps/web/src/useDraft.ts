@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { draftStorageKey, hasPendingDraft, readStoredDraft, retireStoredDraft } from './draft-storage';
+import { operationalStorage } from './operational-storage';
 
 type LegacyDraft<T> = { legacyKey: string; accepts: (value: T) => boolean };
 type DraftState<T> = {
@@ -28,7 +29,7 @@ function restoreDraft<T>(userId: string, key: string, initial: T, legacy?: Legac
   const empty: DraftState<T> = { key: storageKey, value: initial, restored: false, dirty: false, savedAt: null, warning: '' };
   if (typeof window === 'undefined') return empty;
   try {
-    const storage = window.localStorage;
+    const storage = operationalStorage;
     const saved = readStoredDraft<T>(storage, userId, storageKey);
     if (saved.status === 'ready') return { ...empty, value: saved.value, raw: saved.raw, savedAt: parseSavedAt(saved.raw), restored: true, dirty: true };
     if (saved.status === 'unreadable') return { ...empty, warning: 'No se pudo abrir el borrador guardado en este dispositivo.' };
@@ -72,7 +73,7 @@ export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
   useEffect(() => {
     const cleanup = current.cleanup;
     if (!cleanup) return;
-    try { retireStoredDraft(window.localStorage, userId, cleanup.source, cleanup.raw, cleanup.migrate ? storageKey : undefined); }
+    try { retireStoredDraft(operationalStorage, userId, cleanup.source, cleanup.raw, cleanup.migrate ? storageKey : undefined); }
     catch { /* Keep the original when a copy or cleanup cannot complete. */ }
   }, [current.cleanup, storageKey, userId]);
 
@@ -83,7 +84,7 @@ export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
   function persist(value: T, previous: DraftState<T>) {
     let warning = '', raw = previous.raw, savedAt = previous.savedAt;
     try {
-      const storage = window.localStorage;
+      const storage = operationalStorage;
       if (hasPendingDraft(storage, userId, storageKey)) warning = 'Comprueba el envío pendiente antes de volver a guardar este borrador.';
       else {
         const timestamp = new Date().toISOString();
@@ -110,7 +111,7 @@ export function useDraft<T>(key: string, initial: T, legacy?: LegacyDraft<T>): [
     const previous = getCurrent();
     let warning = '';
     try {
-      const storage = window.localStorage;
+      const storage = operationalStorage;
       if (storageKeys.some(key => hasPendingDraft(storage, userId, key))) {
         change({ ...previous, warning: 'Comprueba el envío pendiente antes de retirar este borrador.' });
         return;

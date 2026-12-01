@@ -13,6 +13,11 @@ import { isMapPosition } from './map-location';
 
 const colors: Record<string, string> = { ALTO: '#b9444d', MEDIO: '#b98122', BAJO: '#298264', SIN_EVALUAR: '#647987' };
 const risk: Record<string, string> = { ALTO: 'Riesgo alto', MEDIO: 'Riesgo medio', BAJO: 'Riesgo bajo', SIN_EVALUAR: 'Riesgo sin evaluar' };
+function textTooltip(text: string) {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
+}
 export type MapRoute = { id: string; label: string; route?: Route; origin?: GeographicReference };
 export type CommunityMapView = { statuses: Record<string, { label: string; color: string }>; legend: ReactNode };
 export type Props = { communityView?: CommunityMapView; exercisePoint?: { reference: string; position: [number,number] }; config: MapConfig; communes: Commune[]; warehouses?: Warehouse[]; organization?: NGO; graph?: Graph | null; route?: Route; routes?: MapRoute[]; scenario?: RouteScenario; scenarioView?: ScenarioView; origin?: GeographicReference; selected?: string; onSelect?: (id: string) => void; onRouteSelect?: (id: string) => void; compact?: boolean; controls?: ReactNode; allowAll?: boolean; selectionCommunes?: Commune[]; showTerritoryBrowser?: boolean; references?: ReactNode; selectionContent?: ReactNode; participantView?: boolean; participantStatuses?: Record<string, { label: string; color: string }> };
@@ -80,18 +85,18 @@ export default function GeoMap({ config, communes, warehouses = [], organization
       const icon = L.divIcon({ className: 'geo-pin-wrap', html: `<span class="geo-pin" style="--pin:${color}"><svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 17s6-5.4 6-9A6 6 0 0 0 4 8c0 3.6 6 9 6 9Z" fill="none" stroke="white" stroke-width="1.8"/><circle cx="10" cy="8" r="2" fill="white"/></svg></span>`, iconSize: [30, 37], iconAnchor: [15, 33] });
       const label = communityView ? `${c.name}. ${reportStatus?.label ?? 'Sin reportes'}. Ver atención` : participantView ? `${c.name}. ${participant?.label ?? 'Participante'}. Seleccionar` : `${c.name}. Comunidad registrada. ${risk[c.risk]}. Seleccionar zona`;
       const marker = L.marker(c.position, { icon, title: label });
-      marker.bindTooltip(participantView ? c.name : `${c.name} · comunidad`, { permanent: !communityView && !compact && c.id === selected, direction: 'right', className: 'map-label', offset: [14, -19] });
+      marker.bindTooltip(textTooltip(participantView ? c.name : `${c.name} · comunidad`), { permanent: !communityView && !compact && c.id === selected, direction: 'right', className: 'map-label', offset: [14, -19] });
       if (!communityView) marker.bindPopup(popup(c.name, participantView ? participant?.label ?? 'Participante' : `${risk[c.risk]} · evaluación orientativa. Prioridad de atención: ${c.priority}. ${c.priorityAssessment?.reasons.join(' ') ?? ''} Referencia de destino: ${c.geography?.reference ?? c.zone}. El marcador identifica el destino reportado; no delimita el área afectada.`, c.geography?.source));
       marker.on('click', () => select.current?.(c.id)); marker.addTo(layer); markers.current[c.id] = marker;
       marker.getElement()?.setAttribute('aria-label', label);
     }
     for (const edge of scenario ? [] : graph?.edges ?? []) {
-      if (edge.points) L.polyline(edge.points, { color: edge.blocked ? '#b9444d' : '#91a9b0', weight: edge.blocked ? 5 : 2, dashArray: edge.blocked ? '6 5' : undefined }).bindTooltip(edge.blocked ? 'Vía bloqueada' : 'Tramo vial OSM').addTo(layer);
+      if (edge.points) L.polyline(edge.points, { color: edge.blocked ? '#b9444d' : '#91a9b0', weight: edge.blocked ? 5 : 2, dashArray: edge.blocked ? '6 5' : undefined }).bindTooltip(textTooltip(edge.blocked ? 'Vía bloqueada' : 'Tramo vial OSM')).addTo(layer);
     }
     for (const w of warehouses) {
       if (!isMapPosition(w.position) || w.ngoId === organization?.id) continue;
       const marker = L.marker(w.position, { icon: L.divIcon({ className: 'geo-warehouse', html: '<span>▣</span>', iconSize: [30, 30] }), title: w.name })
-        .bindTooltip(w.name, { direction: 'top', className: 'map-label' }).bindPopup(w.geography ? collectionPopup(w.geography) : popup(w.name, 'Sin ubicación verificada.')).addTo(layer);
+        .bindTooltip(textTooltip(w.name), { direction: 'top', className: 'map-label' }).bindPopup(w.geography ? collectionPopup(w.geography) : popup(w.name, 'Sin ubicación verificada.')).addTo(layer);
       marker.getElement()?.setAttribute('aria-label', `${w.name}. Centro de acopio.`);
     }
     const visibleRoutes = scenario ? [] : route ? [{ id: '', label: 'Recorrido del traslado', route }] : routes;
@@ -99,7 +104,7 @@ export default function GeoMap({ config, communes, warehouses = [], organization
     visibleRoutes.forEach((item, i) => {
       if (item.origin) L.circleMarker(item.origin.position, { radius: 6, color: '#183540', weight: 2, fillColor: '#ffffff', fillOpacity: 1 }).bindPopup(collectionPopup(item.origin)).addTo(layer);
       if (!item.route?.available || item.route.points.length < 2) return;
-      const line = L.polyline(item.route.points, { color: item.route.kind === 'alternative' ? '#207c68' : item.route.kind === 'normal' ? '#326baf' : routeColors[i % routeColors.length], weight: 5, opacity: .9 }).bindTooltip(`${item.label} · ${item.route.kind === 'alternative' ? 'alternativa' : 'recorrido normal'}`).addTo(layer);
+      const line = L.polyline(item.route.points, { color: item.route.kind === 'alternative' ? '#207c68' : item.route.kind === 'normal' ? '#326baf' : routeColors[i % routeColors.length], weight: 5, opacity: .9 }).bindTooltip(textTooltip(`${item.label} · ${item.route.kind === 'alternative' ? 'alternativa' : 'recorrido normal'}`)).addTo(layer);
       line.on('click', () => selectRoute.current?.(item.id));
       line.getElement()?.setAttribute('aria-label', `Ruta ${item.label}`);
     });
@@ -109,14 +114,14 @@ export default function GeoMap({ config, communes, warehouses = [], organization
       const draw = (points: [number, number][], label: string, kind: string, style: L.PolylineOptions) => {
         if (points.length < 2) return;
         scenarioPoints.push(...points);
-        const line = L.polyline(points, style).bindTooltip(label, { sticky: true }).addTo(layer);
+        const line = L.polyline(points, style).bindTooltip(textTooltip(label), { sticky: true }).addTo(layer);
         line.getElement()?.setAttribute('aria-label', label); line.getElement()?.setAttribute('data-route-kind', kind);
       };
       if (scenario.normal && scenarioView !== 'alternative') draw(scenario.normal.points, 'Ruta normal de referencia · sin bloqueo', 'normal', { color: '#326baf', weight: 4, opacity: .8, dashArray: '8 6' });
       if (scenario.alternative && ['all', 'alternative'].includes(scenarioView)) draw(scenario.alternative.points, 'Ruta alternativa', 'alternative', { color: '#207c68', weight: 6, opacity: .9 });
       if (scenarioView !== 'normal') for (const closure of scenario.closures) {
         draw(closure.points, closure.name, 'blocked', { color: '#b9444d', weight: 9, opacity: 1, dashArray: '9 5' });
-        L.circleMarker(closure.points[Math.floor(closure.points.length / 2)], { radius: 9, weight: 3, color: '#b9444d', fillColor: '#fff', fillOpacity: 1 }).bindTooltip(closure.name).bindPopup(popup(closure.name, `${closure.reason} ${closure.note}`, closure.source ?? undefined)).addTo(layer);
+        L.circleMarker(closure.points[Math.floor(closure.points.length / 2)], { radius: 9, weight: 3, color: '#b9444d', fillColor: '#fff', fillOpacity: 1 }).bindTooltip(textTooltip(closure.name)).bindPopup(popup(closure.name, `${closure.reason} ${closure.note}`, closure.source ?? undefined)).addTo(layer);
       }
       if (container.current) container.current.dataset.scenarioView = scenarioView;
     }

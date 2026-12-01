@@ -99,6 +99,7 @@ export function movementTotal(dispatch, key, productId) {
 export function effectiveCommitment(d, assignment, productId) {
   const line = assignment.lines.find(l => l.productId === productId);
   if (!line) return 0;
+  if (Number.isInteger(line.effectiveQuantity)) return line.effectiveQuantity;
   const dispatch = d.dispatches.find(x => x.assignmentId === assignment.id);
   if (!dispatch) return line.quantity - (line.released ?? 0);
   const receiptLine = d.receipts.find(r => r.dispatchId === dispatch.id)?.lines.find(l => l.productId === productId);

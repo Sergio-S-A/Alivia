@@ -10,7 +10,7 @@ import type {
   transferResponsible,
 } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
-import { enrollmentIssuer } from '../identity/repository.ts';
+import { enrollmentInvitation } from '../identity/repository.ts';
 import {
   mayDelegate,
   need,
@@ -33,8 +33,11 @@ interface AdmissionRow {
   longitude: number | null;
   location_reference: string | null;
   state: string;
+  population: number | null;
+  locality: string | null;
 }
 export interface PlaceRow {
+  function: 'Recepción' | 'Distribución' | null;
   id: string;
   organization_id: string;
   kind: Role;
@@ -78,7 +81,8 @@ async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
   const { id } = await required<{ id: string }>(
     db,
     `INSERT INTO org.organizations
-    (kind,name,district_code,contact,latitude,longitude,location_reference) VALUES ($1,$2,$3,$4,$5,$6,$7)
+    (kind,name,district_code,contact,latitude,longitude,location_reference,population,locality)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
     RETURNING id`,
     [
       row.kind,
@@ -88,6 +92,8 @@ async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
       row.latitude,
       row.longitude,
       row.location_reference,
+      row.population,
+      row.locality,
     ],
   );
   await db.query(
@@ -111,8 +117,8 @@ export async function applyForOrganization(
   const row = await required<AdmissionRow>(
     db,
     `INSERT INTO org.admissions
-    (applicant_id,kind,name,district_code,contact,latitude,longitude,location_reference)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    (applicant_id,kind,name,district_code,contact,latitude,longitude,location_reference,population,locality)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
     [
       actor.id,
       input.kind,
@@ -122,11 +128,14 @@ export async function applyForOrganization(
       input.location?.latitude ?? null,
       input.location?.longitude ?? null,
       input.location?.reference ?? null,
+      input.population ?? null,
+      input.locality ?? null,
     ],
   );
   await audit(db, actor, 'ALTA_SOLICITADA', row.id);
-  const issuer = await enrollmentIssuer(db, actor, input.kind);
-  if (issuer) {
+  const invitation = await enrollmentInvitation(db, actor, input.kind);
+  if (invitation) {
+    const { issuer } = invitation;
     const orgId = await approve(db, row, issuer);
     await audit(db, actor, 'ALTA_POR_INVITACION', row.id, {
       organizationId: orgId,
@@ -205,7 +214,9 @@ export async function updateOrganization(
   const area = profile(input, org.kind);
   const result = await db.query<{ version: number }>(
     `UPDATE org.organizations SET name=$3,district_code=$4,contact=$5,
-    latitude=$6,longitude=$7,location_reference=$8,version=version+1 WHERE id=$1 AND version=$2 RETURNING version`,
+    latitude=$6,longitude=$7,location_reference=$8,
+    population=CASE WHEN $9 THEN $10 ELSE population END,locality=coalesce($11,locality),
+    version=version+1 WHERE id=$1 AND version=$2 RETURNING version`,
     [
       id,
       input.version,
@@ -215,6 +226,9 @@ export async function updateOrganization(
       input.location?.latitude ?? null,
       input.location?.longitude ?? null,
       input.location?.reference ?? null,
+      input.population !== undefined,
+      input.population ?? null,
+      input.locality ?? null,
     ],
   );
   if (!result.rows[0]) fail(409, 'La organización cambió. Actualiza su versión.');

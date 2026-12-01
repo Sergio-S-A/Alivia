@@ -1,5 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { fail } from './database.ts';
 
@@ -92,6 +97,10 @@ export function objectStorage(config: ObjectStoreConfig) {
     );
   }
   return {
+    async stagePrivate(file: Attachment, bytes: Buffer) {
+      if (!matchesFile(file, bytes)) fail(422, 'La evidencia no coincide con su formato o tamaño.');
+      await putPrivate({ ...file, storage_key: staging(file.storage_key) }, bytes);
+    },
     async upload(file: Attachment, validity: Date) {
       const expiresIn = Math.min(
         signedLifetime,
@@ -115,12 +124,28 @@ export function objectStorage(config: ObjectStoreConfig) {
       try {
         bytes = await readObject(file, staging(file.storage_key));
       } catch (error) {
-        if (status(error) === 404) fail(409, 'Sube la evidencia antes de registrarla.');
+        if (status(error) === 404) {
+          try {
+            await readObject(file, file.storage_key);
+            return;
+          } catch (privateError) {
+            if (status(privateError) === 404) fail(409, 'Sube la evidencia antes de registrarla.');
+            if (privateError instanceof Error && 'statusCode' in privateError) throw privateError;
+            fail(503, 'El almacenamiento de evidencias no está disponible.');
+          }
+        }
         if (error instanceof Error && 'statusCode' in error) throw error;
         fail(503, 'El almacenamiento de evidencias no está disponible.');
       }
       // La carga firmada solo apunta a staging. El objeto aceptado usa una clave privada.
       await putPrivate(file, bytes);
+      try {
+        await client.send(new DeleteObjectCommand({ ...base, Key: staging(file.storage_key) }), {
+          abortSignal: AbortSignal.timeout(5000),
+        });
+      } catch {
+        // Limpieza best-effort de staging; el lifecycle del bucket cubre remanentes.
+      }
     },
     async importPrivate(file: Attachment, bytes: Buffer) {
       if (!matchesFile(file, bytes)) fail(422, 'La evidencia SQLite no supera la verificación.');

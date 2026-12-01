@@ -34,14 +34,10 @@ export function scopeCovers(outer: EmergencyScope, inner?: EmergencyScope) {
 
 export function emergencyLink(to: string) {
   if (!to.startsWith('/') || to.startsWith('//')) return to;
-  const current = new URL(location.href), target = new URL(to, current);
-  if (target.searchParams.get('emergency') === 'open') {
-    target.searchParams.set('emergency', 'all');
+  const target = new URL(to, location.href);
+  if (target.searchParams.has('emergency')) {
+    target.searchParams.delete('emergency');
     return target.pathname + target.search + target.hash;
   }
-  const role = current.pathname.split('/')[1];
-  if ((!current.searchParams.has('emergency') && !/\/(dashboard|solicitudes|propuestas|asignaciones|despachos|recepciones|disponibles|mapa|brechas|entregas|informes)(?:\/|$)/.test(current.pathname)) || target.searchParams.has('emergency') || target.pathname.split('/')[1] !== role || !/\/(dashboard|solicitudes|propuestas|asignaciones|despachos|recepciones|disponibles|mapa|brechas|entregas|informes)(?:\/|$)/.test(target.pathname)) return to;
-  const context = current.searchParams.get('emergency') ?? emergencyContextDefault(current.pathname);
-  target.searchParams.set('emergency', context === 'open' ? 'all' : context);
-  return target.pathname + target.search + target.hash;
+  return to;
 }

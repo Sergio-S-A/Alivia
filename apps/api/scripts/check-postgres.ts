@@ -14,7 +14,7 @@ await client.connect();
 try {
   const { rows } = await client.query<{ server_version_num: string }>('SHOW server_version_num');
   const version = Number(rows[0]?.server_version_num);
-  assert(version >= 160000 && version < 170000, 'La base de verificación debe usar PostgreSQL 16.');
+  assert(version >= 160000, 'La base de verificación debe usar PostgreSQL 16 o superior.');
 
   await client.query('BEGIN');
   try {

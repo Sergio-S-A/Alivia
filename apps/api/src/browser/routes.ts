@@ -1,0 +1,532 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import * as c from '@alivia/contracts/api';
+import { fail, required, transaction, type Pool, type PoolClient } from '../infra/database.ts';
+import type { ObjectStorage } from '../infra/storage.ts';
+import * as identity from '../modules/identity/repository.ts';
+import { idempotent } from '../modules/audit/repository.ts';
+import { need, requireAdmin, type Actor } from '../modules/identity/permissions.ts';
+import { signedDownload } from '../modules/receipts/repository.ts';
+import { receiptDocument } from '../modules/transparency/read.ts';
+import {
+  browserCommand,
+  browserInput,
+  isInvitationCommand,
+  prepareActionEvidence,
+} from './commands.ts';
+// @ts-expect-error The browser projection shares the established SQLite view model.
+import { browserInstallation, browserUser, directoryScope } from './directory.mjs';
+// @ts-expect-error Projected PostgreSQL records use the existing browser response shape.
+import { logisticsScope } from './logistics.mjs';
+// @ts-expect-error Both stores use the same role and screen projection.
+import { projectWorkspace, workspaceLocation } from '../workspace.mjs';
+// @ts-expect-error Both stores use the same public presentation.
+import * as publicLedger from '../public-ledger.mjs';
+// @ts-expect-error Both stores use the same administrative catalog payload.
+import { administrativeList, districtGeometry } from '../administrative-territory.mjs';
+// @ts-expect-error Both stores use the same route projection.
+import { suggestedRoute, view } from '../model.mjs';
+// @ts-expect-error Road routing uses the existing optional service.
+import { calculateRoadRoute, routingServiceUrl } from '../route-service.mjs';
+
+interface BrowserOptions {
+  pool: Pool;
+  origin: string;
+  invitationSecret: string;
+  storage?: ObjectStorage;
+  setupToken?: string;
+  adminUsername?: string;
+}
+
+const commandSchema = z.strictObject({ type: z.string().regex(/^[A-Z_]{1,96}$/), payload: c.row });
+const token = (request: FastifyRequest) => request.cookies[identity.sessionCookie];
+const workspace = (actor: Actor) => `${actor.role}:${actor.organizationId}`;
+const readOnly = <T>(pool: Pool, run: (db: PoolClient) => Promise<T>) =>
+  transaction(pool, async (db) => {
+    await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return run(db);
+  });
+const hidden = { schema: { hide: true } } as const;
+const rate = (
+  max: number,
+  timeWindow = '1 minute',
+  keyGenerator?: (req: FastifyRequest) => string,
+) => ({
+  ...hidden,
+  config: { rateLimit: { max, timeWindow, ...(keyGenerator ? { keyGenerator } : {}) } },
+});
+const weakEtag = (value: string) =>
+  `W/"${createHash('sha256').update(value).digest('base64url').slice(0, 24)}"`;
+const queryShape = z.object({
+  page: c.pagination.shape.page,
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  q: z.string().trim().max(60).optional(),
+  category: z.string().max(30).optional(),
+  stage: z.string().max(30).optional(),
+  format: z.literal('csv').optional(),
+});
+
+export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
+  const { pool, origin, invitationSecret: secret, storage, setupToken } = options;
+  const cookie = {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'strict' as const,
+    secure: new URL(origin).protocol === 'https:',
+    maxAge: identity.sessionMaxAge,
+  };
+  const map = {
+    bounds: administrativeList('departments').items.find(
+      (item: { code: string }) => item.code === '20',
+    ).bounds,
+    tileUrl: process.env.MAP_TILE_URL ?? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution:
+      process.env.MAP_TILE_ATTRIBUTION ??
+      '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    routingEnabled: Boolean(routingServiceUrl()),
+  };
+  const useActor = (request: FastifyRequest) => identity.readSession(pool, token(request));
+  const scope = async (db: PoolClient, actor?: Actor) => ({
+    ...(await directoryScope(db, actor, secret)),
+    ...(await logisticsScope(db, actor)),
+  });
+  const publicRead = <T>(project: (data: Awaited<ReturnType<typeof scope>>) => T) =>
+    readOnly(pool, async (db) => project(await scope(db)));
+
+  app.get('/api/health', hidden, async () => {
+    await browserInstallation(pool);
+    return { ok: true, database: 'PostgreSQL 16' };
+  });
+  app.get('/api/public-status', hidden, async () => {
+    const setupPending =
+      Boolean(setupToken) &&
+      !(await pool.query('SELECT FROM identity.users WHERE admin LIMIT 1')).rowCount;
+    return {
+      usernameAccess: true,
+      registrationEnabled: !setupPending,
+      setupPending,
+      trainingWorkspace: false,
+    };
+  });
+  app.get('/api/public/summary', rate(90), () => publicRead(publicLedger.buildPublicSummary));
+  app.get('/api/public/cases', rate(90), (request) => {
+    const query = browserInput(queryShape, request.query);
+    return publicRead((snapshot) => publicLedger.queryPublicCases(snapshot, query));
+  });
+  app.get('/api/public/transactions', rate(60), async (request, reply) => {
+    const query = browserInput(queryShape, request.query);
+    const { csvRows, ...payload } = await publicRead((snapshot) =>
+      publicLedger.queryPublicTransactions(snapshot, query),
+    );
+    if (query.format === 'csv')
+      return reply
+        .type('text/csv; charset=utf-8')
+        .header('Content-Disposition', 'attachment; filename="alivia-transacciones.csv"')
+        .send(publicLedger.transactionsToCsv(csvRows));
+    return payload;
+  });
+  app.get('/api/public/track/:code', rate(30), async (request) => {
+    const { code } = browserInput(c.publicCode, request.params);
+    const result = await publicRead((snapshot) => publicLedger.buildPublicTracking(snapshot, code));
+    if (!result) fail(404, 'No encontramos una solicitud o entrega con ese código.');
+    return result;
+  });
+
+  app.get('/api/territory/:level', rate(90), (request) => {
+    const { level } = browserInput(
+      z.object({ level: z.enum(['departments', 'provinces', 'districts']) }),
+      request.params,
+    );
+    const { parent } = browserInput(
+      z.object({
+        parent: z
+          .string()
+          .regex(/^20(?:\d\d)?$/)
+          .optional(),
+      }),
+      request.query,
+    );
+    return administrativeList(level, parent);
+  });
+  app.get('/api/territory/district/:code', rate(90), (request, reply) => {
+    const { code } = browserInput(
+      z.object({ code: z.string().regex(/^20\d{4}$/) }),
+      request.params,
+    );
+    const body = JSON.stringify(districtGeometry(code));
+    const etag = weakEtag(body);
+    reply
+      .type('application/json; charset=utf-8')
+      .header('Cache-Control', 'public, max-age=3600')
+      .header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    return reply.send(body);
+  });
+
+  app.post(
+    '/api/login',
+    rate(8, '15 minutes', (req) => {
+      const user =
+        typeof (req.body as { username?: unknown } | undefined)?.username === 'string'
+          ? (req.body as { username: string }).username.trim().toLowerCase()
+          : '';
+      return `web-login:${req.ip}:${user}`;
+    }),
+    async (request, reply) => {
+      const input = browserInput(
+        c.login.extend({ accessType: z.literal('ADMIN').optional() }),
+        request.body,
+      );
+      const { accessType, ...body } = input;
+      const session = await identity.authenticate(pool, body, token(request));
+      if (accessType && session.actor.role !== 'ADMIN') {
+        await transaction(pool, (db) => identity.logOut(db, session.token));
+        fail(403, 'Este acceso está reservado a Administración.');
+      }
+      reply.setCookie(identity.sessionCookie, session.token, cookie);
+      return { user: browserUser(session.actor) };
+    },
+  );
+  app.post('/api/register', rate(10), async (request, reply) => {
+    const { accessType, extraAccessTypes, ...body } = browserInput(
+      c.register.omit({ role: true }).extend({
+        accessType: c.role,
+        extraAccessTypes: z.array(c.role).max(2).default([]),
+      }),
+      request.body,
+    );
+    const credentials = await identity.hashPassword(body.password);
+    const session = await transaction(pool, async (db) => {
+      const result = await identity.signUp(db, { ...body, role: accessType }, credentials);
+      for (const role of new Set(extraAccessTypes.filter((role) => role !== accessType)))
+        await identity.addBrowserAccess(db, result.actor, role, body.username);
+      return result;
+    });
+    reply.setCookie(identity.sessionCookie, session.token, cookie);
+    return { user: browserUser(session.actor) };
+  });
+  app.post('/api/setup', rate(8), async (request, reply) => {
+    const input = browserInput(
+      z.strictObject({
+        token: z.string().max(128),
+        password: c.password,
+        name: z.string().trim().min(1).max(180),
+      }),
+      request.body,
+    );
+    const hash = (value: string) => createHash('sha256').update(value).digest();
+    if (
+      !setupToken ||
+      setupToken.length < 32 ||
+      !timingSafeEqual(hash(input.token), hash(setupToken))
+    )
+      fail(403, 'La configuración inicial requiere el código de esta instalación.');
+    const username = browserInput(
+      c.username,
+      options.adminUsername ?? process.env.ALIVIA_ADMIN_USERNAME ?? 'superadmin',
+    );
+    const credentials = await identity.hashPassword(input.password);
+    await transaction(pool, (db) =>
+      identity.bootstrapAdministrator(
+        db,
+        { username, name: input.name, password: input.password },
+        credentials,
+      ),
+    );
+    const session = await identity.authenticate(pool, { username, password: input.password });
+    reply.setCookie(identity.sessionCookie, session.token, cookie);
+    return { user: browserUser(session.actor) };
+  });
+  app.post('/api/invitations/preview', rate(20), async (request) => {
+    const { token } = browserInput(c.tokenBody, request.body);
+    const value = await identity.browserInvitation(pool, token);
+    let orgName: string | undefined;
+    if (value.organizationId) {
+      const { rows } = await pool.query<{ name: string }>(
+        'SELECT name FROM org.organizations WHERE id=$1',
+        [value.organizationId],
+      );
+      orgName = rows[0]?.name;
+    }
+    const kind =
+      value.role === 'COM'
+        ? value.succession
+          ? 'REPRESENTATIVE'
+          : value.organizationId
+            ? 'MEMBER'
+            : 'COMMUNITY'
+        : value.role === 'ONG'
+          ? value.organizationId
+            ? 'NGO_MEMBER'
+            : 'NGO'
+          : value.succession
+            ? 'BRIGADE_RESPONSIBLE'
+            : value.organizationId
+              ? 'BRIGADE_MEMBER'
+              : 'BRIGADE';
+    return {
+      kind,
+      accessType: value.role,
+      username: value.username,
+      targetUserId: value.targetUserId,
+      ...(orgName && value.role === 'COM' ? { communeName: orgName } : {}),
+      ...(orgName && value.role === 'ONG' ? { ngoName: orgName } : {}),
+      ...(orgName && value.role === 'BRI' ? { brigadeName: orgName } : {}),
+      expiresAt: value.expiresAt,
+    };
+  });
+  app.get('/api/session', hidden, async (request) => ({
+    user: browserUser(await useActor(request)),
+  }));
+  app.post('/api/logout', hidden, async (request, reply) => {
+    if (token(request)) await transaction(pool, (db) => identity.logOut(db, token(request)!));
+    reply.clearCookie(identity.sessionCookie, cookie);
+    return { ok: true };
+  });
+  app.post('/api/sessions/revoke', hidden, async (request, reply) => {
+    const result = await transaction(pool, async (db) => {
+      await identity.revokeSessions(db, await identity.readSession(db, token(request), true));
+      return { message: 'Sesiones revocadas.' };
+    });
+    reply.clearCookie(identity.sessionCookie, cookie);
+    return result;
+  });
+  app.get('/api/workspace', hidden, async (request, reply) => {
+    const payload = await readOnly(pool, async (db) => {
+      const actor = await identity.readSession(db, token(request));
+      const { screen } = browserInput(
+        z.object({ screen: z.string().max(1200).optional() }),
+        request.query,
+      );
+      const user = browserUser(actor);
+      const path = workspaceLocation(screen, user);
+      const { revision } = await required<{ revision: string }>(
+        db,
+        'SELECT coalesce(max(seq),0)::text AS revision FROM audit.events',
+        [],
+      );
+      return {
+        ...projectWorkspace(await scope(db, actor), user, path, revision),
+        map,
+        demoMode: false,
+        simulatedOperations: false,
+      };
+    });
+    const etagPayload = {
+      ...payload,
+      workspace: { ...payload.workspace, generatedAt: '' },
+    };
+    const etag = weakEtag(JSON.stringify(etagPayload));
+    reply.header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    return payload;
+  });
+  // The client already polls after an SSE connection ends. Shared push transport belongs to the next phase.
+  app.get('/api/workspace-events', hidden, async (request, reply) => {
+    await useActor(request);
+    return reply.code(204).send();
+  });
+  app.get('/api/state', hidden, (request) =>
+    readOnly(pool, async (db) => {
+      const actor = await identity.readSession(db, token(request));
+      return {
+        ...view(await scope(db, actor), browserUser(actor)),
+        map,
+        demoMode: false,
+        simulatedOperations: false,
+      };
+    }),
+  );
+  app.post('/api/action', { ...rate(120), bodyLimit: 2_100_000 }, async (request) => {
+    const { type, payload } = browserInput(commandSchema, request.body);
+    const key = browserInput(c.idempotencyKey, request.headers['x-request-id']);
+    let preconfirmedEvidenceIds: string[] | undefined;
+    if (type === 'RECEIVE' && payload.evidence !== undefined && payload.evidence !== null) {
+      const previewActor = await useActor(request);
+      preconfirmedEvidenceIds = await prepareActionEvidence(
+        pool,
+        previewActor,
+        payload,
+        key,
+        storage,
+      );
+    }
+    let committedActor: Actor | undefined;
+    const saved = await transaction(pool, async (db) => {
+      const currentToken = token(request);
+      const actor = await identity.readSession(db, currentToken, true);
+      committedActor = actor;
+      const installation = await browserInstallation(db);
+      if (request.headers['x-operation'] && request.headers['x-operation'] !== installation)
+        fail(409, 'La instalación cambió. Vuelve a abrir el formulario.');
+      const selected = request.headers['x-workspace'];
+      if (selected && selected !== workspace(actor)) fail(409, 'El espacio de trabajo cambió.');
+      return idempotent(
+        db,
+        actor,
+        key,
+        { transport: 'web', type, payload, workspace: workspace(actor) },
+        () =>
+          browserCommand(
+            db,
+            actor,
+            currentToken!,
+            type,
+            payload,
+            secret,
+            storage,
+            preconfirmedEvidenceIds,
+          ),
+      );
+    });
+    if (
+      committedActor &&
+      isInvitationCommand(type) &&
+      typeof (saved as { id?: unknown }).id === 'string'
+    ) {
+      const link = await identity
+        .reopenInvitation(pool, committedActor, (saved as { id: string }).id, secret)
+        .catch(() => null);
+      if (link) return { ...saved, invitationToken: link.token };
+    }
+    return saved;
+  });
+  app.get('/api/commands/:key', hidden, async (request) => {
+    const actor = await useActor(request);
+    const { key } = browserInput(z.object({ key: c.idempotencyKey }), request.params);
+    return required(
+      pool,
+      'SELECT response AS result,created_at AS "committedAt" FROM audit.idempotency WHERE key=$1 AND actor_id=$2 AND response IS NOT NULL',
+      [key, actor.id],
+      'Envío no encontrado para esta cuenta.',
+    );
+  });
+  app.get('/api/diagnostics', hidden, async (request) => {
+    requireAdmin(await useActor(request));
+    const database = await required(
+      pool,
+      "SELECT current_setting('server_version') AS version,true AS ok",
+      [],
+    );
+    return { database, maintenance: { ok: true } };
+  });
+
+  async function authorizedDispatch(request: FastifyRequest, id: string) {
+    const actor = await useActor(request);
+    const record = await required<{
+      id: string;
+      version: number;
+      state: string;
+      withdrawn_at: Date | null;
+      origin: [number, number];
+      destination: [number, number];
+    }>(
+      pool,
+      `SELECT d.id,d.version,d.state,d.withdrawn_at,
+      ARRAY[a.origin_latitude,a.origin_longitude] AS origin,
+      ARRAY[r.destination_latitude,r.destination_longitude] AS destination
+      FROM logistics.dispatches d JOIN logistics.assignments a ON a.id=d.assignment_id
+      JOIN logistics.requests r ON r.id=a.request_id WHERE d.id=$1 AND
+        ($2='COM' AND r.community_id=$3 OR $2='ONG' AND a.ngo_id=$3 OR $2='BRI' AND
+          (d.brigade_id=$3 OR EXISTS (SELECT FROM logistics.handoffs h
+             WHERE h.dispatch_id=d.id AND h.to_brigade=$3 AND h.accepted_by IS NULL)))`,
+      [id, actor.role, actor.organizationId],
+      'Traslado no disponible para esta cuenta.',
+    );
+    return { actor, record };
+  }
+  app.get('/api/geography/route', rate(60), async (request) => {
+    const { dispatchId, at } = browserInput(
+      z.object({
+        dispatchId: c.uuid,
+        at: z.literal('withdrawal').optional(),
+      }),
+      request.query,
+    );
+    const { actor } = await authorizedDispatch(request, dispatchId);
+    if (at) {
+      const history = await required<{ route: object }>(
+        pool,
+        `SELECT data->'routeAtWithdrawal' AS route FROM migration.sqlite_archive
+          WHERE collection='dispatchHistory' AND legacy_id=$1 AND data->'routeAtWithdrawal' IS NOT NULL`,
+        [dispatchId],
+        'Retiro sin recorrido archivado.',
+      );
+      return history.route;
+    }
+    return readOnly(pool, async (db) => {
+      const data = await scope(db, actor);
+      const item = data.dispatches.find((row: { id: string }) => row.id === dispatchId);
+      if (!item) fail(404, 'Traslado no disponible.');
+      return suggestedRoute(data, item);
+    });
+  });
+  app.post('/api/geography/route', rate(12), async (request) => {
+    const input = browserInput(
+      z.strictObject({
+        dispatchId: c.uuid,
+        leg: z.enum(['pickup', 'delivery']),
+        origin: z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)]).optional(),
+      }),
+      request.body,
+    );
+    const { record, actor } = await authorizedDispatch(request, input.dispatchId);
+    need(actor, 'BRI', 'transfers');
+    const owned = await required<{ id: string }>(
+      pool,
+      'SELECT id FROM logistics.dispatches WHERE id=$1 AND brigade_id=$2',
+      [record.id, actor.organizationId],
+    );
+    if (!map.routingEnabled) fail(503, 'El cálculo vial no está configurado.');
+    if (
+      (input.leg === 'pickup' && (!input.origin || record.withdrawn_at)) ||
+      (input.leg === 'delivery' && input.origin)
+    )
+      fail(409, 'Indica un origen válido para la etapa del recorrido.');
+    const route = await calculateRoadRoute(
+      input.origin ?? record.origin,
+      input.leg === 'pickup' ? record.origin : record.destination,
+    ).catch(() => fail(503, 'El servicio vial no está disponible.'));
+    const latest = await authorizedDispatch(request, owned.id);
+    if (latest.record.version !== record.version)
+      fail(409, 'El traslado cambió durante la consulta.');
+    return route;
+  });
+  app.get('/api/receipts/:id/:file', rate(30), async (request, reply) => {
+    const { id, file } = browserInput(
+      z.object({ id: c.uuid, file: z.enum(['acta.pdf', 'manifest.xlsx', 'evidence']) }),
+      request.params,
+    );
+    const { actor } = await authorizedDispatch(request, id);
+    if (file === 'evidence') {
+      if (actor.role === 'COM') need(actor, 'COM', 'receipts');
+      else if (actor.role !== 'ONG' && actor.role !== 'BRI')
+        fail(403, 'Esta cuenta no puede consultar evidencias de esta entrega.');
+      const evidence = await required<{ id: string }>(
+        pool,
+        'SELECT id FROM logistics.evidence_files WHERE dispatch_id=$1 AND receipt_id IS NOT NULL ORDER BY created_at,id LIMIT 1',
+        [id],
+        'Evidencia no disponible.',
+      );
+      return reply.redirect((await signedDownload(pool, actor, evidence.id, storage)).url);
+    }
+    need(actor, 'COM', 'receipts');
+    const receipt = await required<{ id: string }>(
+      pool,
+      'SELECT id FROM logistics.receipts WHERE dispatch_id=$1 AND final',
+      [id],
+      'Documento no disponible.',
+    );
+    const excel = file === 'manifest.xlsx';
+    const document = await receiptDocument(pool, actor, receipt.id, excel);
+    return reply
+      .type(
+        excel
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf',
+      )
+      .header('Content-Disposition', `attachment; filename="${document.code}-${file}"`)
+      .send(document.file);
+  });
+}

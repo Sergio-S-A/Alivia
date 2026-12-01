@@ -73,14 +73,18 @@ function buildMaps(snapshot) {
   const requestCodes = new Map();
   const requestByPublicCode = new Map();
   for (const r of snapshot.requests ?? []) {
-    const pub = publicTrackingCode('request', r.id);
+    const pub = r.publicCode ?? publicTrackingCode('request', r.id);
     requestCodes.set(r.id, pub);
     requestByPublicCode.set(pub, r);
+  }
+  for (const r of snapshot.requests ?? []) {
+    const alias = publicTrackingCode('request', r.id);
+    if (!requestByPublicCode.has(alias)) requestByPublicCode.set(alias, r);
   }
   const dispatchCodes = new Map();
   const dispatchByPublicCode = new Map();
   for (const x of snapshot.dispatches ?? []) {
-    const pub = publicTrackingCode('dispatch', x.id);
+    const pub = x.publicCode ?? publicTrackingCode('dispatch', x.id);
     dispatchCodes.set(x.id, pub);
     dispatchByPublicCode.set(pub, x);
   }
@@ -109,6 +113,7 @@ function caseProgress(snapshot, request, maps) {
   const dispatches = snapshot.dispatches.filter(x => x.requestId === request.id && !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(x.state));
   const receipts = snapshot.receipts.filter(r => r.requestId === request.id);
   const finalReceipts = receipts.filter(r => r.final !== false);
+  const hasPartialReceipt = receipts.length > finalReceipts.length;
 
   const unitsRequested = sum(rows, l => l.requested);
   const unitsCommitted = sum(rows, l => l.approved);
@@ -119,7 +124,7 @@ function caseProgress(snapshot, request, maps) {
   const hasPrepared = assignments.some(a => Boolean(a.preparedAt)) || dispatches.length > 0;
   const hasInTransit = dispatches.some(x => Boolean(x.withdrawnAt) || ['EN_TRANSITO', 'LLEGADA_REGISTRADA', 'CONCILIADO'].includes(x.state));
   const hasArrival = dispatches.some(x => Boolean(x.arrivedAt) || x.state === 'LLEGADA_REGISTRADA') || receipts.length > 0;
-  const hasConfirmed = finalReceipts.length > 0 || (unitsRequested > 0 && unitsDelivered >= unitsRequested);
+  const hasConfirmed = finalReceipts.length > 0 && !hasPartialReceipt;
   const hasInterrupted = dispatches.some(x => x.state === 'INTERRUMPIDO');
   const hasObservations = finalReceipts.some(r => r.state === 'CON_OBSERVACIONES');
 
@@ -132,11 +137,16 @@ function caseProgress(snapshot, request, maps) {
     stageLabel = hasObservations ? 'Entregada con observaciones' : 'Entregada y confirmada';
     state = hasObservations ? 'CON_OBSERVACIONES' : 'ENTREGADA';
     stageBucket = 'delivered';
-  } else if (hasConfirmed || receipts.length > 0) {
+  } else if (hasConfirmed) {
     stage = 5;
-    stageLabel = 'Entrega parcial confirmada';
-    state = 'PARCIAL';
+    stageLabel = hasObservations ? 'Recepción final con observaciones' : 'Recepción final de parte de la ayuda';
+    state = hasObservations ? 'CON_OBSERVACIONES' : 'PARCIAL';
     stageBucket = 'delivered';
+  } else if (hasPartialReceipt) {
+    stage = 5;
+    stageLabel = 'Recepción parcial · falta confirmación final';
+    state = 'PARCIAL';
+    stageBucket = 'transit';
   } else if (hasInterrupted) {
     stage = 4;
     stageLabel = 'Traslado con incidencia en ruta';
@@ -144,7 +154,7 @@ function caseProgress(snapshot, request, maps) {
     stageBucket = 'transit';
   } else if (hasArrival) {
     stage = 4;
-    stageLabel = 'Llegó · por confirmar';
+    stageLabel = 'Llegó · falta confirmar la recepción';
     state = 'LLEGADA_REGISTRADA';
     stageBucket = 'transit';
   } else if (hasInTransit) {
@@ -197,7 +207,7 @@ function caseProgress(snapshot, request, maps) {
     stageLabel,
     stageBucket,
     state,
-    progressPercent: Math.round((stage / 5) * 100),
+    progressPercent: hasPartialReceipt ? 80 : Math.round((stage / 5) * 100),
     updatedAt: timestamps.at(-1) ?? request.createdAt ?? null,
   };
 }
@@ -480,7 +490,7 @@ export function queryPublicCases(snapshot, params = {}) {
 
 export function buildPublicTracking(snapshot, rawCode) {
   const normalized = String(rawCode ?? '').trim().toUpperCase();
-  if (!/^(ALV|ENV)-[A-HJ-NP-Z2-9]{6}$/.test(normalized)) return null;
+  if (!/^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/.test(normalized)) return null;
   const { maps, transactions } = getIndexed(snapshot);
 
   let request = maps.requestByPublicCode.get(normalized) ?? null;
@@ -562,7 +572,9 @@ export function buildPublicTracking(snapshot, rawCode) {
       at: lastConfirmedAt,
       detail: info.hasConfirmed
         ? `${info.commune?.name ?? 'La comunidad'} confirmó ${info.unitsDelivered} unidades conformes${info.hasObservations ? ' con observaciones registradas' : ''}.`
-        : info.hasArrival
+        : info.receipts.length
+          ? 'La comunidad registró un conteo parcial. Falta la confirmación final.'
+          : info.hasArrival
           ? 'La ayuda llegó al punto; pendiente de conteo y confirmación comunitaria.'
           : 'Se cerrará cuando el representante comunitario confirme lo recibido.',
     },
@@ -596,13 +608,13 @@ export function buildPublicTracking(snapshot, rawCode) {
       state: x.state,
       stateLabel: receipt && receipt.final !== false
         ? (receipt.state === 'CON_OBSERVACIONES' ? 'Recibido con observaciones' : 'Recibido conforme')
-        : (DISPATCH_STATE_LABELS[x.state] ?? x.state),
+        : receipt ? 'Conteo parcial registrado' : (DISPATCH_STATE_LABELS[x.state] ?? x.state),
       ngoName: ngo?.name ?? 'Organización',
       brigadeName: brigade?.name ?? 'Brigada',
       acceptedAt: x.acceptedAt ?? null,
       withdrawnAt: x.withdrawnAt ?? null,
       arrivedAt: x.arrivedAt ?? null,
-      confirmedAt: receipt?.confirmedAt ?? null,
+      confirmedAt: receipt?.final === false ? null : (receipt?.confirmedAt ?? null),
       receiptState: receipt?.state ?? null,
       hasEvidence: Boolean(receipt?.evidence || receipt?.evidenceName),
       incidentsCount: (x.incidents ?? []).length,

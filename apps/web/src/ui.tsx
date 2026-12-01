@@ -10,7 +10,12 @@ export const roleLabel = (user: User) => user.role === 'COM' && user.communityRo
 export const WorkspaceRefreshContext = createContext<{ refresh: () => void; refreshing: boolean; checkedAt: Date | null; unavailable: boolean; emergencyFilter?: ReactNode; emergencyLabel?: string } | null>(null);
 export const OperationResultContext = createContext<((message: string) => void) | null>(null);
 export const prefixes = { COM: '/comuna', ONG: '/ong', BRI: '/brigada', DC: '/defensa-civil', ADMIN: '/admin', PENDING: '/cuenta' };
-export function navigate(path: string, replace = false) { window.history[replace ? 'replaceState' : 'pushState']({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }
+let routerNavigate: ((path: string, replace: boolean) => void) | undefined;
+export function configureNavigation(go: (path: string, replace: boolean) => void) { routerNavigate = go; }
+export function navigate(path: string, replace = false) {
+  if (routerNavigate) routerNavigate(path, replace);
+  else { window.history[replace ? 'replaceState' : 'pushState']({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }
+}
 export function Link({ to, children, className = '', onClick, ...props }: { to: string; children: ReactNode; className?: string; onClick?: () => void; title?: string; 'aria-label'?: string; 'aria-current'?: 'page' | 'location' }) {
   to = emergencyLink(to);
   function click(e: MouseEvent<HTMLAnchorElement>) { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate(to); onClick?.(); } }

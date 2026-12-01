@@ -209,13 +209,15 @@ export async function withdrawDispatch(
     assignment.id,
     moving ? 'EN_ENTREGA' : 'LIBERADA',
   ]);
+  const partial =
+    moving && prepared.some((l) => (sent.get(l.product_id) ?? 0) < l.quantity - l.released);
   return dispatchEvent(
     db,
     actor,
     row,
     assignment,
     moving ? 'RETIRO_REGISTRADO' : 'RETIRO_IMPOSIBLE',
-    { sent: Object.fromEntries(sent), reason: input.reason },
+    { sent: Object.fromEntries(sent), reason: input.reason, partial },
   );
 }
 

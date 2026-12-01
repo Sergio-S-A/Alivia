@@ -76,6 +76,7 @@ export const invitation = z.strictObject({
   role,
   organizationId: uuid.optional(),
   permissions: permissions.default([]),
+  succession: reason.optional(),
 });
 export const admission = z.strictObject({
   kind: role,
@@ -83,6 +84,8 @@ export const admission = z.strictObject({
   area,
   contact: text(254).optional(),
   location: coordinates.optional(),
+  population: positive.nullable().optional(),
+  locality: z.string().trim().max(200).optional(),
 });
 export const reviewAdmission = z.strictObject({ approved: z.boolean(), reason: reason.optional() });
 export const editMembership = z.strictObject({ version, permissions, active: z.boolean() });
@@ -93,6 +96,8 @@ export const editOrganization = z.strictObject({
   area,
   contact: text(254).optional(),
   location: coordinates.optional(),
+  population: positive.nullable().optional(),
+  locality: z.string().trim().max(200).optional(),
 });
 export const activeOrganization = z.strictObject({ version, active: z.boolean(), reason });
 export const place = z.strictObject({
