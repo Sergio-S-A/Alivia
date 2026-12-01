@@ -150,6 +150,16 @@
 }
 .community-list-title, .community-list-items { min-width: 0; overflow-wrap: anywhere; }
 .community-list-title small { display: block; color: var(--muted); }
+.request-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.request-preview-progress { margin-top: 10px; display: grid; gap: 6px; }
+.request-progress-track { position: relative; height: 8px; border-radius: 999px; background: #e3ece9; overflow: hidden; }
+.request-progress-committed, .request-progress-received { position: absolute; inset: 0 auto 0 0; border-radius: 999px; transition: width .25s ease; }
+.request-progress-committed { background: #74b7b2; }
+.request-progress-received { background: var(--primary); }
+.request-progress-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.request-progress-extra { color: #0f6b5b; font-weight: 600; }
+.role-approved-card .badge { margin-bottom: 10px; }
+.role-approved-card p { margin: 6px 0 14px; }
 .community-list-item .row-link { min-height: 44px; padding: 6px 0; }
 .community-list-item .badge { justify-self: end; white-space: normal; }
 @media (max-width: 760px) {

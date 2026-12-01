@@ -122,11 +122,13 @@ export async function readSession(db: Queryable, token?: string, lock = false) {
     await db.query('SELECT id FROM org.memberships WHERE id=$1 FOR SHARE', [row.membership_id]);
   }
   const options = await contexts(db, row.id);
-  return sessionView(
-    row,
-    options,
-    options.find((c) => c.membershipId === row.membership_id),
-  );
+  const current = row.admin
+    ? undefined
+    : (options.find((c) => c.membershipId === row.membership_id) ??
+      (!row.membership_id
+        ? (options.find((c) => c.role === row.primary_role) ?? options[0])
+        : undefined));
+  return sessionView(row, options, current);
 }
 
 async function newSession(db: PoolClient, user: UserRow, previous?: string) {
@@ -162,6 +164,10 @@ async function createUser(
   user: { name: string; username: string; password: string; role?: Role },
   precomputed?: PasswordCredentials,
 ) {
+  if (!user.role && user.password.length < 12)
+    fail(422, 'La contraseña de Superadministrador requiere al menos 12 caracteres.');
+  if (user.password.trim().toLowerCase() === user.username.trim().toLowerCase())
+    fail(422, 'La contraseña no puede ser igual a tu usuario.');
   await lockUsername(db, user.username);
   const alias = await db.query('SELECT 1 FROM identity.login_aliases WHERE username=$1', [
     user.username,

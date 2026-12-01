@@ -113,8 +113,9 @@ export default function PublicAccess({
           : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
 
   const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter(role => role !== accessType);
-  const passwordReady = password.length >= 12;
-  const remainingChars = Math.max(0, 12 - password.length);
+  const minPasswordLength = setup ? 12 : 8;
+  const passwordReady = password.length >= minPasswordLength;
+  const remainingChars = Math.max(0, minPasswordLength - password.length);
 
   function toggleExtraRole(role: AccessType) {
     setExtraRoles(current =>
@@ -317,9 +318,9 @@ export default function PublicAccess({
                     required
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    minLength={12}
+                    minLength={minPasswordLength}
                     maxLength={128}
-                    placeholder="Mínimo 12 caracteres"
+                    placeholder={`Mínimo ${minPasswordLength} caracteres`}
                     value={password}
                     onChange={event => setPassword(event.target.value)}
                   />
@@ -339,9 +340,11 @@ export default function PublicAccess({
                       Contraseña lista ({password.length} caracteres)
                     </>
                   ) : password.length > 0 ? (
-                    `Faltan ${remainingChars} ${remainingChars === 1 ? 'carácter' : 'caracteres'} (mínimo 12)`
+                    `Faltan ${remainingChars} ${remainingChars === 1 ? 'carácter' : 'caracteres'} (mínimo ${minPasswordLength})`
+                  ) : setup ? (
+                    'Usa una clave segura de al menos 12 caracteres.'
                   ) : (
-                    'Usa una frase fácil de recordar de al menos 12 caracteres.'
+                    'Usa al menos 8 caracteres y evita claves obvias.'
                   )}
                 </small>
               </label>

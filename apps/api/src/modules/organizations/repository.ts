@@ -96,9 +96,14 @@ async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
       row.locality,
     ],
   );
-  await db.query(
-    'INSERT INTO org.memberships(organization_id,user_id,responsible) VALUES ($1,$2,true)',
+  const { id: membershipId } = await required<{ id: string }>(
+    db,
+    'INSERT INTO org.memberships(organization_id,user_id,responsible) VALUES ($1,$2,true) RETURNING id',
     [id, row.applicant_id],
+  );
+  await db.query(
+    'UPDATE identity.sessions SET membership_id=$2 WHERE user_id=$1 AND membership_id IS NULL',
+    [row.applicant_id, membershipId],
   );
   await db.query(
     `UPDATE org.admissions SET state='APPROVED', reviewed_by=$2, reviewed_at=now(), organization_id=$3 WHERE id=$1`,

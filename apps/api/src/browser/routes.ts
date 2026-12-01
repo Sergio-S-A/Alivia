@@ -210,7 +210,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     const input = browserInput(
       z.strictObject({
         token: z.string().max(128),
-        password: c.password,
+        password: c.adminPassword,
         name: z.string().trim().min(1).max(180),
       }),
       request.body,

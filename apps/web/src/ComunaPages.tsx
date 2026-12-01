@@ -19,23 +19,46 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
       ?? deliveries.at(-1);
     const step = communityRequestStep(data, r, delivery);
     const awaitingPickup = delivery?.state === 'AUTORIZADO' && step.tone === 'normal';
-    const status = r.state === 'ATENDIDA' ? 'Solicitud atendida' : awaitingPickup ? 'Pendiente de retiro' : step.title;
+    const status = r.state === 'ATENDIDA' ? 'Atendida' : awaitingPickup ? 'Por recoger' : step.title;
+    const requestedTotal = r.balance.reduce((sum, l) => sum + l.requested, 0);
+    const receivedCapped = r.balance.reduce((sum, l) => sum + Math.min(l.received, l.requested), 0);
+    const receivedTotal = r.balance.reduce((sum, l) => sum + l.received, 0);
+    const committedCapped = r.balance.reduce((sum, l) => sum + Math.min(Math.max(l.approved, l.received), l.requested), 0);
+    const committedTotal = r.balance.reduce((sum, l) => sum + Math.max(l.approved, l.received), 0);
+    const receivedPct = requestedTotal > 0 ? Math.min(100, Math.round((receivedCapped / requestedTotal) * 100)) : 0;
+    const committedPct = requestedTotal > 0 ? Math.min(100, Math.round((committedCapped / requestedTotal) * 100)) : 0;
+    const extraUnits = Math.max(0, Math.max(committedTotal, receivedTotal) - requestedTotal);
     return <li className="community-list-item request-list-item" key={r.id}>
       <div className="community-list-title">
+        <div className="request-preview-head">
+          <span className="community-list-status">{status}</span>
+          <small><time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
+        </div>
         <p className="community-request-items">
-          {r.lines.slice(0, 4).map(line => (
+          {r.lines.slice(0, 3).map(line => (
             <span key={line.productId}>
               {num(line.quantity)} {productName(data, line.productId)}
             </span>
           ))}
-          {r.lines.length > 4 && (
-            <span className="community-request-more">+{r.lines.length - 4} más</span>
+          {r.lines.length > 3 && (
+            <span className="community-request-more">+{r.lines.length - 3} más</span>
           )}
         </p>
-        <small><time dateTime={r.createdAt}>{date(r.createdAt, true)}</time></small>
+        {requestedTotal > 0 && (
+          <div className="request-preview-progress" aria-label={`Avance del paquete: ${receivedPct}% recibido, ${committedPct}% cubierto`}>
+            <div className="request-progress-track">
+              <span className="request-progress-committed" style={{ width: `${committedPct}%` }} />
+              <span className="request-progress-received" style={{ width: `${receivedPct}%` }} />
+            </div>
+            <div className="request-progress-meta">
+              <span>{receivedPct}% recibido ({num(receivedTotal)}/{num(requestedTotal)})</span>
+              {committedPct > receivedPct && <span>{committedPct}% en curso</span>}
+              {extraUnits > 0 && <span className="request-progress-extra">+{num(extraUnits)} extra</span>}
+            </div>
+          </div>
+        )}
       </div>
-      <span className="community-list-status">{status}</span>
-      <ActionLink to={`/comuna/solicitudes/${r.id}`}>Consultar seguimiento</ActionLink>
+      <ActionLink to={`/comuna/solicitudes/${r.id}`}>Ver detalles</ActionLink>
     </li>;
   })}</ul>;
 }

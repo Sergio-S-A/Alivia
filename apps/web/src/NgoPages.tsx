@@ -7,7 +7,7 @@ import './ngo.css';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { Plus, QrCode, X } from 'lucide-react';
 import type { NGO, NgoAdmission, NgoMembership, NgoPermission, PageProps, Warehouse } from './types';
-import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, tabKeys } from './ui';
+import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, tabKeys } from './ui';
 import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './CommunityForms';
 import { useDraft } from './useDraft';
 import { canNgo, ngoPermissionLabels } from './ngo-permissions';
@@ -40,17 +40,66 @@ function NgoFields({ initial, version, draftKey, busy, label, save, cancel }: { 
   </form>;
 }
 export function NgoAdmissionPage(p: PageProps) {
+  const [switchError, setSwitchError] = useState<unknown>();
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'ONG')) return <AddPersonalAccess {...p} accessType="ONG"/>;
   const pending = p.data.ngoAdmissions?.find(a => ['PENDING', 'INVITED'].includes(a.state)), last = p.data.ngoAdmissions?.at(-1);
+  const canReturn = p.data.user.role !== 'PENDING';
+  const homePath = canReturn ? `${prefixes[p.data.user.role]}/dashboard` : '/cuenta/dashboard';
+  const approvedNgo = p.data.user.role !== 'ONG' && pending?.state !== 'INVITED' && pending?.state !== 'PENDING'
+    ? p.data.ngoMemberships?.at(-1)
+    : undefined;
   return <div className="focused-form-shell">
-    {pending?.state !== 'PENDING' && (
+    {pending?.state !== 'PENDING' && !approvedNgo && (
       <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
         <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
         <li className="is-current"><span>2</span><strong>Datos de tu ONG</strong></li>
       </ol>
     )}
-    <Header title="Registrar mi ONG" description={pending?.state === 'PENDING' ? undefined : 'Selecciona el distrito de Piura donde opera tu organización.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión"><p><strong>{pending.profile?.name}</strong></p><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel>{last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}<NgoFields initial={last?.state === 'REJECTED' ? last.profile : undefined} draftKey={`${p.data.user.id}:ngo-admission`} busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} save={body => p.command('SUBMIT_NGO', body)}/></Panel>}
+    <Header
+      title="Registrar mi ONG"
+      back={canReturn ? homePath : undefined}
+      description={pending?.state === 'PENDING' || approvedNgo ? undefined : 'Selecciona el distrito de Piura donde opera tu organización.'}
+    />
+    {approvedNgo ? (
+      <Panel title="Acceso de ONG aprobado" className="role-approved-card">
+        <ErrorBox error={switchError}/>
+        <Badge state="APROBADA"/>
+        <p><strong>{approvedNgo.ngoName ?? 'Tu ONG'}</strong> ya está activa en tu cuenta.</p>
+        <div className="form-actions">
+          {canReturn && <Link className="btn secondary" to={homePath}>Volver al inicio</Link>}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={p.busy}
+            onClick={() => {
+              setSwitchError(null);
+              void p.command('SWITCH_NGO', { ngoId: approvedNgo.ngoId }).catch(setSwitchError);
+            }}
+          >
+            Entrar a mi ONG
+          </button>
+        </div>
+      </Panel>
+    ) : pending?.state === 'PENDING' ? (
+      <Panel title="Solicitud enviada · en revisión">
+        <p><strong>{pending.profile?.name}</strong></p>
+        <p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p>
+        <Meta items={[["Ciudad o distrito", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/>
+        {canReturn && <div className="form-actions"><Link className="btn secondary" to={homePath}>Volver al inicio</Link></div>}
+      </Panel>
+    ) : (
+      <Panel>
+        {last?.state === 'REJECTED' && <Alert tone="warning">Registro rechazado: {last.reason}</Alert>}
+        <NgoFields
+          initial={last?.state === 'REJECTED' ? last.profile : undefined}
+          draftKey={`${p.data.user.id}:ngo-admission`}
+          busy={p.busy}
+          label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'}
+          cancel={canReturn ? () => navigate(homePath) : undefined}
+          save={body => p.command('SUBMIT_NGO', body)}
+        />
+      </Panel>
+    )}
   </div>;
 }
 export function NgoProfile(p: PageProps & { embedded?: boolean }) {
@@ -192,12 +241,12 @@ export function AdminNgos(p: PageProps) {
     <section role="tabpanel" id="ngo-registration-content" aria-labelledby={`ngo-registration-tab-${tab}`}>
       {tab === 'invitations' ? <Panel><NgoInvitations {...p} history/></Panel> : tab === 'registered' ? <><Panel>
         {!p.data.ngos.length && <p className="empty-inline">Aún no hay ONG registradas.</p>}
-        {visibleNgos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", ngo.zone], ["Contacto", ngo.contact], ["Responsable", responsible(ngo.id)?.name]]}
+        {visibleNgos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", ngo.zone], ["Responsable", responsible(ngo.id)?.name]]}
           onDetails={() => showDetails(ngo.id)} actions={<button className="btn secondary" disabled={p.busy} onClick={() => setSelected(ngo)}>Cambiar responsable</button>}/>)}</Panel>
         <ListPagination page={safeNgoPage} totalItems={p.data.ngos.length} pageSize={pageSize} onPageChange={setPage} itemLabel="ONG"/></>
       : <Panel>{!rows.length && <p className="empty-inline">{tab === 'pending' ? 'No hay registros por revisar.' : 'No hay registros revisados.'}</p>}
         {rows.map(record => <AdminRecord key={record.id} name={record.profile?.name ?? 'Registro de ONG'} status={tab !== 'pending' && <Badge state={record.state === 'APPROVED' ? 'APROBADA' : 'RECHAZADA'}/>}
-          facts={[["Localidad", record.profile?.zone], ["Contacto", record.profile?.contact], ["Solicitante", record.applicant.name]]} detailLabel={tab === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}
+          facts={[["Localidad", record.profile?.zone], ["Solicitante", record.applicant.name]]} detailLabel={tab === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}
     </section>
     {profile && <AdminDetails title={profile.name} busy={p.busy} close={() => setDetailId('')}><ErrorBox error={error}/><Meta items={[["Localidad", profile.zone ?? 'Sin dato'], ["Contacto", profile.contact ?? 'Sin dato'], [organization ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'], ["Usuario", person?.username ?? person?.email ?? 'Sin dato'], ...(admission ? [["Registro", date(admission.createdAt)]] as [string, string][] : [])]}/>
       {organization?.geography && <DeclaredPoint place={{ position: organization.geography.position, geography: organization.geography }} map={p.data.map}/>}

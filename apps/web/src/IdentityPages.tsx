@@ -3,7 +3,7 @@ import './community.css';
 import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { AccessType, PageProps } from './types';
-import { Empty, ErrorBox, Header, Meta, Panel, date, Link } from './ui';
+import { Empty, ErrorBox, Header, Meta, Panel, date, Link, prefixes } from './ui';
 import { AdminDetails } from './AdminRecord';
 import AdminAccountDialog, { type AccountAction } from './AdminAccountDialog';
 import { accessLabels, UsernameField } from './IdentityFields';
@@ -14,7 +14,43 @@ const visibleAdminAccessTypes: AccessType[] = ['COM', 'ONG', 'BRI', 'ADMIN'];
 
 export function AddPersonalAccess(p: PageProps & { accessType: 'COM' | 'ONG' | 'BRI' }) {
   const [username, setUsername] = useState(p.data.user.username ?? ''), [error, setError] = useState<unknown>();
-  return <div className="focused-form-shell"><Header title={{ COM: 'Registrar mi comunidad', ONG: 'Registrar mi ONG', BRI: 'Registrar mi brigada' }[p.accessType]}/><Panel title="Tu usuario para este acceso"><form className="community-form" onSubmit={async event => { event.preventDefault(); if (p.busy) return; try { await p.command('ADD_LOGIN_ACCESS', { accessType: p.accessType, username }); } catch (error) { setError(error); } }}><ErrorBox error={error}/><p className="field-hint">Usarás tu misma cuenta personal y contraseña.</p><UsernameField value={username} change={setUsername} error={error}/><button className="btn primary" disabled={p.busy}>{p.busy ? 'Guardando…' : 'Continuar'}</button></form></Panel></div>;
+  const backPath = p.data.user.role === 'PENDING' ? '/cuenta/dashboard' : `${prefixes[p.data.user.role]}/perfil`;
+  return (
+    <div className="focused-form-shell">
+      <Header
+        title={{ COM: 'Registrar mi comunidad', ONG: 'Registrar mi ONG', BRI: 'Registrar mi brigada' }[p.accessType]}
+        back={p.data.user.role === 'PENDING' ? undefined : backPath}
+      />
+      <Panel title="Tu usuario para este acceso">
+        <form
+          className="community-form"
+          onSubmit={async event => {
+            event.preventDefault();
+            if (p.busy) return;
+            try {
+              await p.command('ADD_LOGIN_ACCESS', { accessType: p.accessType, username });
+            } catch (error) {
+              setError(error);
+            }
+          }}
+        >
+          <ErrorBox error={error} />
+          <p className="field-hint">Usarás tu misma cuenta personal y contraseña.</p>
+          <UsernameField value={username} change={setUsername} error={error} />
+          <div className="form-actions">
+            {p.data.user.role !== 'PENDING' && (
+              <Link className="btn secondary" to={backPath}>
+                Cancelar
+              </Link>
+            )}
+            <button className="btn primary" disabled={p.busy}>
+              {p.busy ? 'Guardando…' : 'Continuar'}
+            </button>
+          </div>
+        </form>
+      </Panel>
+    </div>
+  );
 }
 
 export function AdminAccounts(p: PageProps) {

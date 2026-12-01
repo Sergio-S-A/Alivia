@@ -97,7 +97,7 @@ export function completePending(storage: CommandStorage | null, userId: string, 
 }
 
 export function recoveredDestination(type: string, result: { id?: string }, role: string): string | undefined {
-  if (type === 'CREATE_REQUEST' && result.id && role === 'COM') return `/comuna/solicitudes/${encodeURIComponent(result.id)}`;
+  if (type === 'CREATE_REQUEST' && result.id && role === 'COM') return '/comuna/dashboard';
   if (type === 'COMMIT_SUPPORT' && result.id && role === 'ONG') return `/ong/asignaciones/${encodeURIComponent(result.id)}`;
   if (type === 'CLAIM_DELIVERY' && result.id && role === 'BRI') return `/brigada/despachos/${encodeURIComponent(result.id)}`;
   if (type === 'RECEIVE' && result.id && role === 'COM') return `/comuna/recepciones/${encodeURIComponent(result.id)}`;

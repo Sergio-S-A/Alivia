@@ -330,9 +330,9 @@ function RequestForm({
         },
       );
     try {
-      const result = await submitRequest(draft.duplicateReason.trim() || undefined);
+      await submitRequest(draft.duplicateReason.trim() || undefined);
       clearDraft();
-      navigate(`/comuna/solicitudes/${result.id}`);
+      navigate('/comuna/dashboard');
     } catch (reason) {
       setReviewError(reason);
     } finally {

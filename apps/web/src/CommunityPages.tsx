@@ -85,6 +85,14 @@ export function InvitationAcceptance(p: PageProps) {
 }
 export function AccountDashboard(p: PageProps) {
   const path = typeof window !== 'undefined' ? window.location.pathname : '/cuenta/dashboard';
+  useEffect(() => {
+    if (path === '/cuenta/dashboard' && p.data.user.role !== 'PENDING') {
+      navigate(`${prefixes[p.data.user.role]}/dashboard`, true);
+    }
+  }, [path, p.data.user.role]);
+  if (path === '/cuenta/dashboard' && p.data.user.role !== 'PENDING') {
+    return null;
+  }
   if (path.endsWith('/comunidad-alta') || path === '/comuna/alta') {
     return <><InvitationAcceptance {...p}/><CommunityAdmissionPage {...p}/></>;
   }
@@ -98,11 +106,11 @@ export function AccountDashboard(p: PageProps) {
         ? 'community'
         : null;
   const kind = invitedKind
-    ?? (p.data.user.accessType === 'BRI' ? 'brigade'
-      : p.data.user.accessType === 'ONG' ? 'ngo'
-        : p.data.user.accessType === 'COM' ? 'community'
-          : p.data.brigadeAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'brigade'
-            : p.data.ngoAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'ngo'
+    ?? (p.data.brigadeAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'brigade'
+      : p.data.ngoAdmissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'ngo'
+        : p.data.admissions?.some(a => ['PENDING', 'INVITED'].includes(a.state)) ? 'community'
+          : p.data.user.accessType === 'BRI' ? 'brigade'
+            : p.data.user.accessType === 'ONG' ? 'ngo'
               : 'community');
   return <>
     <InvitationAcceptance {...p}/>
@@ -113,18 +121,70 @@ export function AccountDashboard(p: PageProps) {
   </>;
 }
 function CommunityAdmissionPage(p: PageProps) {
+  const [switchError, setSwitchError] = useState<unknown>();
   if (p.data.identityAccessVersion && !p.data.loginAccesses?.some(a => a.accessType === 'COM')) return <AddPersonalAccess {...p} accessType="COM"/>;
   const pending = p.data.admissions?.find(a => ['PENDING', 'INVITED'].includes(a.state));
   const last = p.data.admissions?.at(-1);
+  const canReturn = p.data.user.role !== 'PENDING';
+  const homePath = canReturn ? `${prefixes[p.data.user.role]}/dashboard` : '/cuenta/dashboard';
+  const approvedCommunity = p.data.user.role !== 'COM' && pending?.state !== 'INVITED' && pending?.state !== 'PENDING'
+    ? p.data.memberships?.at(-1)
+    : undefined;
   return <div className="focused-form-shell">
-    {pending?.state !== 'PENDING' && (
+    {pending?.state !== 'PENDING' && !approvedCommunity && (
       <ol className="onboarding-steps onboarding-steps-inline" aria-label="Progreso de registro">
         <li className="is-done"><span>✓</span><strong>Cuenta creada</strong></li>
         <li className="is-current"><span>2</span><strong>Datos de tu comunidad</strong></li>
       </ol>
     )}
-    <Header title="Registrar mi comunidad" description={pending?.state === 'PENDING' ? undefined : 'Último paso · Elige ubicación y marca el punto en el mapa.'}/>
-    {pending?.state === 'PENDING' ? <Panel title="Solicitud enviada · en revisión" className="admission-status"><Badge state="PENDIENTE"/><h3>{pending.profile?.name}</h3><p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p><Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/></Panel> : <Panel>{last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}<CommunityForm draftKey={`${p.data.user.id}:community-admission`} map={p.data.map} territoryRequired piuraOnly busy={p.busy} label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'} submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}/></Panel>}
+    <Header
+      title="Registrar mi comunidad"
+      back={canReturn ? homePath : undefined}
+      description={pending?.state === 'PENDING' || approvedCommunity ? undefined : 'Último paso · Elige ubicación y marca el punto en el mapa.'}
+    />
+    {approvedCommunity ? (
+      <Panel title="Acceso de comunidad aprobado" className="role-approved-card">
+        <ErrorBox error={switchError}/>
+        <Badge state="APROBADA"/>
+        <p><strong>{approvedCommunity.communeName ?? 'Tu comunidad'}</strong> ya está activa en tu cuenta.</p>
+        <div className="form-actions">
+          {canReturn && <Link className="btn secondary" to={homePath}>Volver al inicio</Link>}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={p.busy}
+            onClick={() => {
+              setSwitchError(null);
+              void p.command('SWITCH_COMMUNITY', { communeId: approvedCommunity.communeId }).catch(setSwitchError);
+            }}
+          >
+            Entrar a mi comunidad
+          </button>
+        </div>
+      </Panel>
+    ) : pending?.state === 'PENDING' ? (
+      <Panel title="Solicitud enviada · en revisión" className="admission-status">
+        <Badge state="PENDIENTE"/>
+        <h3>{pending.profile?.name}</h3>
+        <p>Tu solicitud fue recibida. Te habilitaremos el acceso en cuanto el equipo la verifique.</p>
+        <Meta items={[["Enviada por", p.data.user.name], ["Localidad", pending.profile?.zone], ["Registro", date(pending.createdAt)]]}/>
+        {canReturn && <div className="form-actions"><Link className="btn secondary" to={homePath}>Volver al inicio</Link></div>}
+      </Panel>
+    ) : (
+      <Panel>
+        {last?.state === 'REJECTED' && <Alert tone="warning">La solicitud anterior fue rechazada: {last.reason}</Alert>}
+        <CommunityForm
+          draftKey={`${p.data.user.id}:community-admission`}
+          map={p.data.map}
+          territoryRequired
+          piuraOnly
+          busy={p.busy}
+          label={pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'}
+          cancel={canReturn ? () => navigate(homePath) : undefined}
+          submit={async body => { await p.command('SUBMIT_COMMUNITY', body); }}
+        />
+      </Panel>
+    )}
   </div>;
 }
 export function CommunityProfile(p: PageProps) {

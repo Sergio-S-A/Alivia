@@ -8,7 +8,42 @@ export const username = z
   .toLowerCase()
   .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
-export const password = z.string().min(12).max(128);
+const commonWeakPasswords = new Set([
+  '12345678',
+  '123456789',
+  '1234567890',
+  '87654321',
+  '00000000',
+  '11111111',
+  'password',
+  'password1',
+  'password123',
+  'qwertyui',
+  'qwerty123',
+  'abc12345',
+  'alivia123',
+  'alivia2025',
+  'alivia2026',
+  'piura123',
+  'admin123',
+  'admin1234',
+  'contrasena',
+  'contraseña',
+]);
+export function isWeakPassword(value: string) {
+  const normalized = value.trim().toLowerCase();
+  return /^(.)\1+$/.test(normalized) || commonWeakPasswords.has(normalized);
+}
+export const password = z
+  .string()
+  .min(8)
+  .max(128)
+  .refine((value) => !isWeakPassword(value), 'Elige una contraseña menos predecible.');
+export const adminPassword = z
+  .string()
+  .min(12)
+  .max(128)
+  .refine((value) => !isWeakPassword(value), 'Elige una contraseña menos predecible.');
 export const invitationToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const reason = text(2000);
 export const version = z.int().min(1).max(2_147_483_647);

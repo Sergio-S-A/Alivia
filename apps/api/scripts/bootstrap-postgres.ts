@@ -1,4 +1,4 @@
-import { username, password } from '@alivia/contracts/api';
+import { username, adminPassword } from '@alivia/contracts/api';
 import { z } from 'zod';
 import { databaseUrl } from '../src/infra/config.ts';
 import { connect, transaction } from '../src/infra/database.ts';
@@ -9,7 +9,7 @@ const settings = z
     ALIVIA_DATABASE_URL: databaseUrl,
     ALIVIA_ADMIN_NAME: z.string().trim().min(1).max(180),
     ALIVIA_ADMIN_USERNAME: username,
-    ALIVIA_ADMIN_PASSWORD: password,
+    ALIVIA_ADMIN_PASSWORD: adminPassword,
   })
   .safeParse(process.env);
 if (!settings.success)
