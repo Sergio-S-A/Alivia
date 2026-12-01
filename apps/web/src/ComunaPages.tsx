@@ -7,7 +7,7 @@ import { useContext, useEffect, useId } from 'react';
 import { communityRequestStep } from './request-progress';
 import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
-import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
+import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, shortCode, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
 
 export function RequestList({ data, rows }: { data: PageProps['data']; rows: Request[] }) {
   if (!rows.length) return <Empty title={data.workspace.summary.requests ? "No hay solicitudes con estos filtros" : "Aún no tienes solicitudes"}>{data.workspace.summary.requests ? "Cambia el filtro de estado para consultar otras solicitudes." : "Registra los productos que necesita tu comunidad."}</Empty>;
@@ -27,6 +27,7 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
     const committedTotal = r.balance.reduce((sum, l) => sum + Math.max(l.approved, l.received), 0);
     const receivedPct = requestedTotal > 0 ? Math.min(100, Math.round((receivedCapped / requestedTotal) * 100)) : 0;
     const committedPct = requestedTotal > 0 ? Math.min(100, Math.round((committedCapped / requestedTotal) * 100)) : 0;
+    const completedProducts = r.balance.filter(l => l.received >= l.requested && l.unsatisfied === 0).length;
     const extraUnits = Math.max(0, Math.max(committedTotal, receivedTotal) - requestedTotal);
     return <li className="community-list-item request-list-item" key={r.id}>
       <div className="community-list-title">
@@ -52,6 +53,7 @@ export function RequestList({ data, rows }: { data: PageProps['data']; rows: Req
             </div>
             <div className="request-progress-meta">
               <span>{receivedPct}% recibido ({num(receivedTotal)}/{num(requestedTotal)})</span>
+              {r.balance.length > 1 && <span>{completedProducts} de {r.balance.length} completos</span>}
               {committedPct > receivedPct && <span>{committedPct}% en curso</span>}
               {extraUnits > 0 && <span className="request-progress-extra">+{num(extraUnits)} extra</span>}
             </div>
@@ -142,7 +144,7 @@ function ReceiptList({ data, rows }: { data: PageProps['data']; rows: Dispatch[]
     const action = receipt ? (receipt.final === false ? 'Continuar recepción' : 'Ver constancia')
       : closed ? 'Consultar cierre' : x.arrivedAt ? 'Verificar entrega' : 'Ver detalle';
     return <li className="community-list-item" key={x.id}>
-      <div className="community-list-title"><strong>{x.code}</strong><small>{ngoName(data, x.ngoId)} · <time dateTime={when}>{date(when, true)}</time></small></div>
+      <div className="community-list-title"><strong>{shortCode(x.code, 'dispatch', x.id)}</strong><small>{ngoName(data, x.ngoId)} · <time dateTime={when}>{date(when, true)}</time></small></div>
       <Badge state={receipt?.state ?? x.state}/>
       <div className="community-list-items"><LineItems data={data} lines={x.lines}/></div>
       <ActionLink to={`/comuna/recepciones/${x.id}`}>{action}</ActionLink>

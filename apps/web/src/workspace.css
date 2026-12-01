@@ -1,7 +1,9 @@
 /* Shared navigation, operation tracking and result states. */
-.app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
-.main-content{flex:1;min-height:0}
-.workspace-stage{width:100%;max-width:none;margin-inline:0;min-width:0}
+.app-shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;max-width:100%;overflow-x:clip}
+.main-content{flex:1;min-height:0;min-width:0;max-width:100%;overflow-x:clip}
+.workspace-stage{width:100%;max-width:100%;margin-inline:0;min-width:0}
+.heading-title-wrap{min-width:0;flex:1}
+.heading-title-wrap>div{min-width:0;flex:1}
 .mobile-bar{display:flex;position:sticky;top:0;z-index:1000;min-height:66px;align-items:center;margin-left:268px;padding:10px 36px;border-bottom:1px solid var(--border);background:var(--surface);gap:14px}.mobile-bar>.alivia-logo,.mobile-bar>.mobile-menu{display:none}
 .operation-result{display:flex;align-items:flex-start;gap:12px;border:1px solid #a9d5c7;background:#edf8f3;border-radius:10px;padding:16px;margin-bottom:20px;color:#205b49;scroll-margin-top:80px}
 .operation-result>div{flex:1;min-width:0}.operation-result p{margin:3px 0 5px}.operation-result small{color:#376c5b}.operation-result .icon-btn{border:0;flex-shrink:0}
@@ -51,7 +53,7 @@
 
 @media(max-width:480px){.contribution-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.contribution-nav>a{min-width:0;justify-content:center;text-align:center;padding:10px 8px}}
 
-.session-identity{display:flex;align-items:center;gap:12px;flex:1;min-width:0}.session-person{min-width:0;flex:1}.session-account{display:flex;align-items:baseline;gap:10px;font-size:15px}.session-account strong{white-space:nowrap}.session-account>span{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted);min-width:0;line-height:1.5}.session-entity>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity>svg{flex-shrink:0}.session-organization{appearance:none;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;cursor:pointer}.session-organization:hover .session-entity{color:var(--primary-dark);text-decoration:underline}.session-organization:focus-visible{outline:2px solid var(--primary);outline-offset:4px}.session-environment{flex-shrink:0;font-size:12px;font-weight:600;padding:4px 10px;border:1px solid #d9b96d;border-radius:6px;background:#fff8e6;color:#5a4317}
+.session-identity{display:flex;align-items:center;gap:12px;flex:1;min-width:0;max-width:100%}.session-person{min-width:0;max-width:100%;flex:1;overflow:hidden}.session-account{display:flex;align-items:baseline;gap:10px;font-size:15px;min-width:0;max-width:100%}.session-account strong{white-space:nowrap;max-width:100%}.session-account>span{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.session-entity{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted);min-width:0;max-width:100%;line-height:1.5}.session-entity>span,.session-entity>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}.session-entity>svg{flex-shrink:0}.session-organization{appearance:none;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;padding:0;min-height:44px;min-width:0;max-width:100%;cursor:pointer}.session-organization:hover .session-entity{color:var(--primary-dark);text-decoration:underline}.session-organization:focus-visible{outline:2px solid var(--primary);outline-offset:4px}.session-environment{flex-shrink:0;font-size:12px;font-weight:600;padding:4px 10px;border:1px solid #d9b96d;border-radius:6px;background:#fff8e6;color:#5a4317}
 @media(min-width:1500px){.mobile-bar{margin-left:276px;padding-inline:44px}}
 @media(min-width:761px) and (max-width:1180px){.mobile-bar{margin-left:225px;padding-inline:24px}}
 @media(max-width:760px){.mobile-bar{margin-left:0;height:auto;min-height:72px;padding:8px 12px;gap:8px}.mobile-bar>.alivia-logo{display:block;width:70px;height:34px}.mobile-bar>.mobile-menu{display:inline-flex;width:44px;min-width:44px;padding:8px;justify-content:center}.session-account{display:block;font-size:12px;line-height:1.4}.session-account>span{display:block;font-size:11px}.session-entity{font-size:11px}.session-identity{gap:5px}.session-environment{font-size:10px;padding:3px 5px}}
@@ -469,7 +471,7 @@
   .mobile-bottom-icon > b {
     position: absolute;
     top: -4px;
-    right: -10px;
+    right: -6px;
     min-width: 16px;
     height: 16px;
     padding: 0 4px;

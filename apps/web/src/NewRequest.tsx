@@ -96,10 +96,10 @@ function RequestForm({
   const [mapRequested, requestMap] = useState(false);
   const [extraOpen, setExtraOpen] = useState(Boolean(draft.justification));
   const [step, setStep] = useState<1 | 2>(1);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [editingQty, setEditingQty] = useState<Record<string, string>>({});
   const [manualSaved, setManualSaved] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogFilter, setCatalogFilter] = useState<string>('all');
   const [catalogPage, setCatalogPage] = useState(1);
 
   const initialSituation = parseSituationValue(draft.situation);
@@ -125,15 +125,38 @@ function RequestForm({
   );
   const parsedSituation = parseSituationValue(draft.situation);
 
+  const catalogCategories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const product of data.products) {
+      const cat = product.category?.trim();
+      if (!cat) continue;
+      counts.set(cat, (counts.get(cat) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [data.products]);
+
+  const selectedProductIds = useMemo(
+    () => new Set(selectedLines.map(line => line.productId)),
+    [selectedLines],
+  );
+
   const filteredProducts = useMemo(() => {
     const query = catalogQuery.trim().toLocaleLowerCase('es');
-    if (!query) return data.products;
-    return data.products.filter(product =>
-      `${product.name} ${product.unit} ${product.category ?? ''}`
+    return data.products.filter(product => {
+      if (catalogFilter === 'selected' && !selectedProductIds.has(product.id)) return false;
+      if (
+        catalogFilter !== 'all' &&
+        catalogFilter !== 'selected' &&
+        (product.category?.trim() ?? '') !== catalogFilter
+      ) {
+        return false;
+      }
+      if (!query) return true;
+      return `${product.name} ${product.unit} ${product.category ?? ''}`
         .toLocaleLowerCase('es')
-        .includes(query),
-    );
-  }, [catalogQuery, data.products]);
+        .includes(query);
+    });
+  }, [catalogFilter, catalogQuery, data.products, selectedProductIds]);
 
   const totalCatalogPages = Math.max(1, Math.ceil(filteredProducts.length / CATALOG_PAGE_SIZE));
   const currentCatalogPage = Math.min(catalogPage, totalCatalogPages);
@@ -289,7 +312,6 @@ function RequestForm({
     }
     const firstField = Object.keys(result.fields)[0];
     if (firstField === 'lines' || firstField?.startsWith('lines.')) setStep(1);
-    else if (['population', 'centerId', 'emergencyId'].includes(firstField)) setDetailsOpen(true);
     setError(new ApiError('Revisa los campos señalados.', 422, result.fields));
     requestAnimationFrame(() => {
       const field = form.current?.elements.namedItem(firstField) as HTMLElement | null;
@@ -411,10 +433,72 @@ function RequestForm({
                     </label>
                   </div>
 
+                  {(catalogCategories.length >= 2 || selectedCount > 0) && (
+                    <div
+                      className="request-catalog-filters"
+                      role="group"
+                      aria-label="Filtrar catálogo por categoría o selección"
+                    >
+                      <button
+                        type="button"
+                        className={`request-catalog-pill${catalogFilter === 'all' ? ' is-active' : ''}`}
+                        aria-pressed={catalogFilter === 'all'}
+                        onClick={() => {
+                          setCatalogFilter('all');
+                          setCatalogPage(1);
+                        }}
+                      >
+                        Todos ({data.products.length})
+                      </button>
+                      {selectedCount > 0 && (
+                        <button
+                          type="button"
+                          className={`request-catalog-pill${catalogFilter === 'selected' ? ' is-active' : ''}`}
+                          aria-pressed={catalogFilter === 'selected'}
+                          onClick={() => {
+                            setCatalogFilter('selected');
+                            setCatalogPage(1);
+                          }}
+                        >
+                          Elegidos ({selectedCount})
+                        </button>
+                      )}
+                      {catalogCategories.map(([cat, count]) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          className={`request-catalog-pill${catalogFilter === cat ? ' is-active' : ''}`}
+                          aria-pressed={catalogFilter === cat}
+                          onClick={() => {
+                            setCatalogFilter(cat);
+                            setCatalogPage(1);
+                          }}
+                        >
+                          {cat} ({count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {visibleProducts.length === 0 ? (
-                    <p className="request-catalog-empty">
-                      No hay productos que coincidan con “{catalogQuery}”.
-                    </p>
+                    <div className="request-catalog-empty-box">
+                      <p className="request-catalog-empty">
+                        No hay productos que coincidan con este filtro.
+                      </p>
+                      {(catalogQuery || catalogFilter !== 'all') && (
+                        <button
+                          type="button"
+                          className="btn text"
+                          onClick={() => {
+                            setCatalogQuery('');
+                            setCatalogFilter('all');
+                            setCatalogPage(1);
+                          }}
+                        >
+                          Ver todo el catálogo
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     visibleProducts.map(product => {
                       const index = draft.lines.findIndex(line => line.productId === product.id);
@@ -430,7 +514,10 @@ function RequestForm({
                         >
                           <div className="request-product-label">
                             <strong>{product.name}</strong>
-                            <small>{product.unit}</small>
+                            <small>
+                              {product.unit}
+                              {product.category ? ` · ${product.category}` : ''}
+                            </small>
                           </div>
                           {!showStepper ? (
                             <button
@@ -517,7 +604,7 @@ function RequestForm({
                       multi
                       onSelect={justification => {
                         setManualSaved(false);
-                        setDraft({ ...draft, justification });
+                        setDraft(previous => ({ ...previous, justification }));
                       }}
                     />
                     <label>
@@ -528,7 +615,7 @@ function RequestForm({
                         value={draft.justification}
                         onChange={event => {
                           setManualSaved(false);
-                          setDraft({ ...draft, justification: event.target.value });
+                          setDraft(previous => ({ ...previous, justification: event.target.value }));
                         }}
                       />
                       <FieldError error={error} field="justification" />
@@ -593,68 +680,50 @@ function RequestForm({
                     <FieldError error={error} field="situation" />
                   </div>
 
-                  <div className="request-summary-line">
-                    <div>
-                      <MapPin size={16} aria-hidden="true" />
-                      <span>
-                        <strong>{destination?.name ?? 'Sin destino'}</strong> · Personas:{' '}
-                        {draft.populationUnknown
-                          ? 'Por confirmar'
-                          : draft.population || 'Por confirmar'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn text"
-                      onClick={() => setDetailsOpen(o => !o)}
-                    >
-                      {detailsOpen ? 'Listo' : 'Editar'}
-                    </button>
-                  </div>
+                  <RequestPopulation
+                    value={draft.population}
+                    unknown={draft.populationUnknown === true}
+                    change={population => {
+                      setManualSaved(false);
+                      setDraft(previous => ({ ...previous, population }));
+                    }}
+                    setUnknown={populationUnknown => {
+                      setManualSaved(false);
+                      setDraft(previous => ({ ...previous, populationUnknown }));
+                    }}
+                    onUpdate={({ population, populationUnknown }) => {
+                      setManualSaved(false);
+                      setDraft(previous => ({ ...previous, population, populationUnknown }));
+                    }}
+                    error={error}
+                  />
 
-                  {detailsOpen && (
-                    <div className="request-details-drawer">
-                      <RequestPopulation
-                        value={draft.population}
-                        unknown={draft.populationUnknown === true}
-                        change={population => {
-                          setManualSaved(false);
-                          setDraft({ ...draft, population });
+                  <section
+                    className="request-destination"
+                    id="request-destination"
+                    tabIndex={-1}
+                    aria-label="Lugar de entrega"
+                  >
+                    <div>
+                      <MapPin size={18} aria-hidden="true" />
+                      <div>
+                        <span>Lugar de entrega</span>
+                        <strong>{destination?.name ?? 'Selecciona un lugar'}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn text"
+                        aria-label="Cambiar lugar de entrega"
+                        onClick={() => {
+                          requestMap(false);
+                          setDialog('destination');
                         }}
-                        setUnknown={populationUnknown => {
-                          setManualSaved(false);
-                          setDraft({ ...draft, populationUnknown });
-                        }}
-                        error={error}
-                      />
-                      <section
-                        className="request-destination"
-                        id="request-destination"
-                        tabIndex={-1}
-                        aria-label="Lugar de entrega"
                       >
-                        <div>
-                          <MapPin size={18} />
-                          <div>
-                            <span>Entrega</span>
-                            <strong>{destination?.name ?? 'Selecciona un lugar'}</strong>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn text"
-                            aria-label="Cambiar lugar de entrega"
-                            onClick={() => {
-                              requestMap(false);
-                              setDialog('destination');
-                            }}
-                          >
-                            Cambiar
-                          </button>
-                        </div>
-                        <FieldError error={error} field="centerId" />
-                      </section>
+                        Cambiar
+                      </button>
                     </div>
-                  )}
+                    <FieldError error={error} field="centerId" />
+                  </section>
                 </div>
               )}
             </fieldset>
@@ -760,6 +829,26 @@ function RequestForm({
               )}
             </div>
           </aside>
+
+          {step === 1 && selectedCount > 0 && (
+            <div className="request-mobile-bar" role="region" aria-label="Resumen rápido de selección">
+              <div className="request-mobile-bar-info">
+                <strong>
+                  {selectedCount} {selectedCount === 1 ? 'producto' : 'productos'}
+                </strong>
+                <span>{num(totalSelectedUnits)} unidades</span>
+              </div>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy}
+                onClick={goToStep2}
+              >
+                Continuar
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
         </form>
       )}
 
@@ -861,7 +950,7 @@ function RequestForm({
                 rows={2}
                 maxLength={2000}
                 value={draft.duplicateReason}
-                onChange={event => setDraft({ ...draft, duplicateReason: event.target.value })}
+                onChange={event => setDraft(previous => ({ ...previous, duplicateReason: event.target.value }))}
               />
               <FieldError error={reviewError} field="duplicateReason" />
             </label>

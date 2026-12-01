@@ -129,10 +129,16 @@ export default function PublicTracking({ code, search }: { code?: string; search
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [itemFilter, setItemFilter] = useState<'all' | 'pending' | 'complete'>('all');
+  const [itemQuery, setItemQuery] = useState('');
+  const [openItems, setOpenItems] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setInput(queryCode);
     setCopied(false);
+    setItemFilter('all');
+    setItemQuery('');
+    setOpenItems({});
   }, [queryCode]);
 
   useEffect(() => { setListSearch(listQuery); }, [listQuery]);
@@ -324,30 +330,105 @@ export default function PublicTracking({ code, search }: { code?: string; search
 
         <section className="pub-section" aria-label="Balance de productos">
           <div className="pub-section-head">
-            <h2>Detalle de insumos ({tracking.unitsDelivered} de {tracking.unitsRequested} confirmados)</h2>
+            <h2>
+              Detalle de insumos ({tracking.unitsDelivered} de {tracking.unitsRequested} confirmados)
+            </h2>
             <Link className="tx-track-link" to={`/transacciones?q=${encodeURIComponent(tracking.code)}`}>
               Ver movimientos<ArrowRight size={15} aria-hidden="true"/>
             </Link>
           </div>
-          <div className="track-items">
-            {tracking.items.map(item => {
-              const pct = item.requested > 0 ? Math.min(100, Math.round(((item.confirmed || item.committed) / item.requested) * 100)) : 0;
-              return <div key={item.productId} className="track-item-card">
-                <div className="track-item-head">
-                  <strong>{item.name}</strong>
-                  <span>{item.unit}</span>
-                </div>
-                <div className="pub-mini-bar"><span style={{ width: `${pct}%` }}/></div>
-                <div className="track-metrics">
-                  <div className="track-metric"><b>{item.requested}</b><small>Solicitado</small></div>
-                  <div className="track-metric"><b>{item.committed}</b><small>Aportado</small></div>
-                  <div className="track-metric"><b>{item.withdrawn}</b><small>Enviado</small></div>
-                  <div className="track-metric"><b>{item.confirmed}</b><small>Confirmado</small></div>
-                </div>
-                {item.differences > 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: '#9a4a00', fontWeight: 600 }}>Diferencias registradas: {item.differences} {item.unit}.</p>}
-              </div>;
-            })}
-          </div>
+          {tracking.items.length >= 6 && (
+            <div className="tx-controls">
+              <div className="tx-filter-pills" role="group" aria-label="Filtrar insumos por estado">
+                {(() => {
+                  const completeCount = tracking.items.filter(i => i.pending === 0 && i.confirmed >= i.requested).length;
+                  const pendingCount = tracking.items.length - completeCount;
+                  return (
+                    [
+                      ['all', `Todos (${tracking.items.length})`],
+                      ['pending', `Faltan (${pendingCount})`],
+                      ['complete', `Completos (${completeCount})`],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`tx-pill${itemFilter === id ? ' is-active' : ''}`}
+                      onClick={() => setItemFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  ));
+                })()}
+              </div>
+              <div className="tx-search-row">
+                <input
+                  type="search"
+                  value={itemQuery}
+                  onChange={e => setItemQuery(e.target.value)}
+                  placeholder="Filtrar producto…"
+                  aria-label="Filtrar insumos del caso"
+                />
+              </div>
+            </div>
+          )}
+          {(() => {
+            const cleaned = itemQuery.trim().toLocaleLowerCase('es');
+            const compact = tracking.items.length >= 6;
+            const visibleItems = tracking.items.filter(item => {
+              const complete = item.pending === 0 && item.confirmed >= item.requested;
+              if (itemFilter === 'pending' && complete) return false;
+              if (itemFilter === 'complete' && !complete) return false;
+              if (!cleaned) return true;
+              return `${item.name} ${item.unit}`.toLocaleLowerCase('es').includes(cleaned);
+            });
+            if (!visibleItems.length) {
+              return <p style={{ margin: 0, color: 'var(--muted)' }}>No hay insumos que coincidan con este filtro.</p>;
+            }
+            return (
+              <div className={`track-items${compact ? ' is-compact' : ''}`}>
+                {visibleItems.map(item => {
+                  const pct = item.requested > 0 ? Math.min(100, Math.round(((item.confirmed || item.committed) / item.requested) * 100)) : 0;
+                  const isOpen = !compact || Boolean(openItems[item.productId]);
+                  return (
+                    <div key={item.productId} className="track-item-card">
+                      {compact ? (
+                        <button
+                          type="button"
+                          className="track-item-toggle"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenItems(prev => ({ ...prev, [item.productId]: !prev[item.productId] }))}
+                        >
+                          <div className="track-item-head">
+                            <strong>{item.name}</strong>
+                            <span>{item.confirmed}/{item.requested} {item.unit}</span>
+                          </div>
+                          <div className="pub-mini-bar"><span style={{ width: `${pct}%` }}/></div>
+                        </button>
+                      ) : (
+                        <>
+                          <div className="track-item-head">
+                            <strong>{item.name}</strong>
+                            <span>{item.unit}</span>
+                          </div>
+                          <div className="pub-mini-bar"><span style={{ width: `${pct}%` }}/></div>
+                        </>
+                      )}
+                      {isOpen && (
+                        <div className="track-metrics">
+                          <div className="track-metric"><b>{item.requested}</b><small>Solicitado</small></div>
+                          <div className="track-metric"><b>{item.committed}</b><small>Aportado</small></div>
+                          <div className="track-metric"><b>{item.withdrawn}</b><small>Enviado</small></div>
+                          <div className="track-metric"><b>{item.confirmed}</b><small>Confirmado</small></div>
+                        </div>
+                      )}
+                      {item.differences > 0 && <p style={{ margin: 0, fontSize: '0.82rem', color: '#9a4a00', fontWeight: 600 }}>Diferencias registradas: {item.differences} {item.unit}.</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </section>
 
         {tracking.dispatches.length > 0 && <section className="pub-section" aria-label="Traslados vinculados">

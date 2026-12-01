@@ -20,12 +20,12 @@
 .admin-record-heading h2{font-size:16px;margin:0;overflow-wrap:anywhere}.admin-record-facts{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0}
 .admin-record-facts>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 6px;min-width:0;max-width:100%}.admin-record-facts dt{font-size:12px;color:var(--muted)}.admin-record-facts dt::after{content:':'}.admin-record-facts dd{margin:0;font-size:13px;overflow-wrap:anywhere}
 .admin-record-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;flex:0 1 auto;max-width:100%}.admin-record-actions .btn{margin:0;font-size:13px;min-height:44px;padding:8px 12px}
-.admin-record-notice{margin:6px 0 0;color:#8a4a16;font-size:13px}.admin-details-dialog{width:760px;max-width:calc(100vw - 24px);padding:20px}
+.admin-record-notice{margin:6px 0 0;color:#8a4a16;font-size:13px}.admin-details-dialog{width:min(760px,calc(100vw - 16px));max-width:calc(100% - 16px);padding:20px}
 .admin-details-dialog .meta-grid{padding:16px 0;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.admin-details-dialog .declared-point{margin:8px 0 0}
 .admin-details-dialog .dialog-title h2{font-size:22px}.admin-detail-section{margin-top:20px}.admin-detail-section h3{font-size:16px;margin-bottom:12px}
 .admin-detail-person{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--border);font-size:14px}.admin-detail-person small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
 .admin-details-dialog .form-actions{margin-bottom:0}.admin-session{flex-wrap:nowrap}
-.admin-community-dialog{width:920px;padding:0}.admin-community-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+.admin-community-dialog{width:min(920px,calc(100vw - 16px));max-width:calc(100% - 16px);padding:0}.admin-community-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .admin-community-dialog[open]:has(.map-fullscreen),.admin-community-body:has(.map-fullscreen){overflow:visible}
 .admin-community-dialog>.dialog-title{padding:16px 20px;flex-shrink:0}.admin-community-dialog .dialog-title h2{font-size:20px;overflow-wrap:anywhere}
 .admin-community-dialog>.error-feedback{flex-shrink:0;margin:12px 20px 0}

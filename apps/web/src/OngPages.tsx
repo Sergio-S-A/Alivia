@@ -9,7 +9,7 @@ import ExpiryDateInput from './ExpiryDateInput';
 import { useEffect, useState } from 'react';
 import { Plus, ArrowRight, Search } from 'lucide-react';
 import type { PageProps, Line } from './types';
-import { Header, Panel, Empty, Alert, ErrorBox, FieldError, Badge, Table, Cell, LineTable, LineItems, Link, ActionLink, ConfirmDialog, Timeline, date, productName, unit, communeName, navigate } from './ui';
+import { Header, Panel, Empty, Alert, ErrorBox, FieldError, Badge, Table, Cell, LineTable, LineItems, Link, ActionLink, ConfirmDialog, Timeline, date, productName, shortCode, unit, communeName, navigate } from './ui';
 import Missing from './Missing';
 import { OngNeedsMap } from './OperationalMaps';
 import DeliveryDestination from './DeliveryDestination';
@@ -59,7 +59,17 @@ export function OngDashboard({ data }: PageProps) {
     return <article className={`ngo-task${next ? ' ngo-task-next' : ''}${mapOpen && current?.id === id ? ' selected' : ''}`} key={id}>
       <div className="ngo-task-info">
         <strong>{community}</strong>
-        <div className="ngo-task-products">{lines.map(line => <span key={line.productId}><strong>{line.quantity}</strong> {productName(data, line.productId)} <small>{unit(data, line.productId)}</small></span>)}</div>
+        <div className="ngo-task-products">
+          {lines.slice(0, 3).map(line => (
+            <span key={line.productId}>
+              <strong>{line.quantity}</strong> {productName(data, line.productId)}{' '}
+              <small>{unit(data, line.productId)}</small>
+            </span>
+          ))}
+          {lines.length > 3 && (
+            <small className="community-request-more">+{lines.length - 3} productos más</small>
+          )}
+        </div>
         {warehouse && <small>{warehouse.name}</small>}
       </div>
       <div className="ngo-task-actions">
@@ -112,10 +122,15 @@ export function NgoRequestsPage({ data }: PageProps) {
       const received = request.balance.reduce((sum, l) => sum + Math.min(l.received, l.requested), 0);
       const coveredPct = requested > 0 ? Math.min(100, Math.round((covered / requested) * 100)) : 0;
       const receivedPct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
+      const pendingItems = request.balance
+        .filter(line => line.unassigned > 0)
+        .map(line => ({ productId: line.productId, quantity: line.unassigned }));
+      const completedCount = request.balance.filter(l => l.received >= l.requested && l.unsatisfied === 0).length;
       return <li key={request.id}>
         <div className="ngo-need">
           <h2>{communeName(data, request.communeId)}</h2>
-          <LineItems data={data} lines={request.balance.filter(line => line.unassigned > 0).map(line => ({ productId: line.productId, quantity: line.unassigned }))}/>
+          <LineItems data={data} lines={pendingItems.slice(0, 3)}/>
+          {pendingItems.length > 3 && <small className="community-request-more">+{pendingItems.length - 3} productos más pendientes</small>}
           {requested > 0 && (
             <div className="request-preview-progress" aria-label={`Cobertura del paquete: ${coveredPct}%`}>
               <div className="request-progress-track">
@@ -124,6 +139,7 @@ export function NgoRequestsPage({ data }: PageProps) {
               </div>
               <div className="request-progress-meta">
                 <span>{coveredPct}% cubierto ({covered}/{requested})</span>
+                {request.balance.length > 1 && <span>{completedCount} de {request.balance.length} completos</span>}
                 {receivedPct > 0 && <span>{receivedPct}% recibido</span>}
               </div>
             </div>
@@ -150,7 +166,7 @@ export function AssignmentsPage({ data }: PageProps) {
         <div className="ngo-need">
           <h2>{communeName(data, request.communeId)}</h2>
           <LineItems data={data} lines={a.lines}/>
-          <small>{request.code} · {data.warehouses.find(w => w.id === a.warehouseId)?.name}</small>
+          <small>{shortCode(request.code, 'request', request.id)} · {data.warehouses.find(w => w.id === a.warehouseId)?.name}</small>
         </div>
         <div className="ngo-row-end"><NgoStatus state={a.state === 'RESERVADA' && a.preparedAt ? 'PREPARADA' : a.state}/>{needsPrep ? <Link className="btn primary" to={`/ong/asignaciones/${a.id}`}>Preparar ayuda</Link> : <ActionLink to={`/ong/asignaciones/${a.id}`}>Ver aporte</ActionLink>}</div>
       </li>;
@@ -190,7 +206,7 @@ export function DispatchesPage({ data }: PageProps) {
       <div className="ngo-need">
         <h2>{communeName(data, x.communeId)}</h2>
         <LineItems data={data} lines={x.lines}/>
-        <small>{x.code} · {data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Sin brigada'}</small>
+        <small>{shortCode(x.code, 'dispatch', x.id)} · {data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Sin brigada'}</small>
       </div>
       <div className="ngo-row-end"><NgoStatus state={receiptStatus(data.receipts.find(r => r.dispatchId === x.id), x.state)}/><ActionLink to={`/ong/despachos/${x.id}`}>Ver seguimiento</ActionLink></div>
     </li>)}</ul> : <Empty title="Sin entregas activas" action={<Link className="btn secondary" to="/ong/asignaciones">Ver aportes</Link>}/>}

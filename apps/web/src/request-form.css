@@ -302,9 +302,54 @@
 }
 
 .request-catalog-empty {
-  margin: 14px 0;
+  margin: 14px 0 6px;
   font-size: 13.5px;
   color: var(--muted);
+}
+
+.request-catalog-empty-box {
+  padding: 10px 0;
+  text-align: center;
+}
+
+.request-catalog-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  margin-bottom: 10px;
+  padding-bottom: 3px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.request-catalog-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.request-catalog-pill {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #cde0e5;
+  background: #ffffff;
+  color: var(--primary-dark);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.request-catalog-pill.is-active {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+  color: #ffffff;
+}
+
+.request-mobile-bar {
+  display: none;
 }
 
 .request-product {
@@ -602,6 +647,7 @@
   .request-workspace-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    padding-bottom: 76px;
   }
 
   .request-side-summary {
@@ -610,6 +656,46 @@
 
   .request-catalog-search {
     max-width: none;
+  }
+
+  .request-mobile-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 960;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(8px);
+    border-top: 1px solid #cfe0e5;
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+
+  .request-mobile-bar-info {
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+  }
+
+  .request-mobile-bar-info strong {
+    font-size: 14.5px;
+    color: var(--deep);
+  }
+
+  .request-mobile-bar-info span {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .request-mobile-bar > .btn {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 10px 16px;
   }
 }
 

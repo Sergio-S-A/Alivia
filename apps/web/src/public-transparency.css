@@ -1,5 +1,7 @@
 .pub-page {
   min-height: 100svh;
+  max-width: 100%;
+  overflow-x: clip;
   background: #f6f8f9;
   color: #0f172a;
   padding-bottom: max(5.5rem, calc(4.5rem + env(safe-area-inset-bottom)));
@@ -102,7 +104,12 @@
   margin-inline: auto;
   padding: 1.15rem max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+}
+
+.pub-shell > * {
+  min-width: 0;
 }
 
 .pub-guide {
@@ -305,13 +312,19 @@
 
 /* Main Cards / Sections */
 .pub-section {
+  min-width: 0;
   background: #ffffff;
   border: 1px solid #dce8eb;
   border-radius: 18px;
   padding: 1.15rem;
   box-shadow: 0 3px 12px rgba(10, 54, 66, 0.04);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.95rem;
+}
+
+.pub-section > * {
+  min-width: 0;
 }
 
 .pub-section.is-featured {
@@ -359,6 +372,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
+  max-width: 100%;
   padding: 0.22rem 0.6rem;
   border-radius: 7px;
   background: #e5f3f6;
@@ -367,6 +381,8 @@
   font-weight: 700;
   font-size: 0.82rem;
   letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .pub-status-badge {
@@ -596,12 +612,25 @@
 }
 
 .track-item-card {
+  min-width: 0;
   border: 1px solid #dfeaed;
   border-radius: 13px;
   padding: 0.85rem;
   background: #f9fcfd;
   display: grid;
   gap: 0.55rem;
+}
+
+.track-item-toggle {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  display: grid;
+  gap: 0.45rem;
+  cursor: pointer;
 }
 
 .track-item-head {
@@ -704,12 +733,16 @@
 /* Filters: 1 horizontal scrollable strip on mobile, clean wrap on desktop */
 .tx-controls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.7rem;
 }
 
 .tx-filter-pills {
   display: flex;
   gap: 0.42rem;
+  max-width: 100%;
+  min-width: 0;
   flex-wrap: nowrap;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;

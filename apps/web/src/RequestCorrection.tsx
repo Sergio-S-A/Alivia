@@ -21,8 +21,10 @@ function CorrectionEditor(p: PageProps & { request: Request; original: Request; 
   const [extraOpen, setExtraOpen] = useState(Boolean(draft.values.justification));
   const [review, setReview] = useState(false), [error, setError] = useState<unknown>();
   const stale = (p.request.version ?? 1) !== version;
-  const edit = (key: keyof typeof draft.values, value: string) => setDraft({ ...draft, values: { ...draft.values, [key]: value } });
-  const quantity = (index: number, value: number) => setDraft({ ...draft, lines: draft.lines.map((l, i) => i === index ? { ...l, quantity: value } : l) });
+  const edit = (key: keyof typeof draft.values, value: string) =>
+    setDraft(previous => ({ ...previous, values: { ...previous.values, [key]: value } }));
+  const quantity = (index: number, value: number) =>
+    setDraft(previous => ({ ...previous, lines: previous.lines.map((l, i) => i === index ? { ...l, quantity: value } : l) }));
   const available = p.data.products.filter(product => !draft.lines.some(l => l.productId === product.id));
   async function save() {
     setError(undefined);
@@ -34,7 +36,7 @@ function CorrectionEditor(p: PageProps & { request: Request; original: Request; 
   return <><ErrorBox error={error}/>{warning && <Alert tone="warning">{warning}</Alert>}{stale && <Alert tone="warning">La solicitud cambió. Tu borrador se conserva; cierra y vuelve a abrir para revisar la versión actual.</Alert>}
     {review ? <div className="correction-review"><p>Personas afectadas: {draft.populationUnknown ? 'Por confirmar' : draft.values.population}</p><p>{draft.values.situation}</p>{draft.values.justification && <p>{draft.values.justification}</p>}<LineTable data={p.data} lines={draft.lines.filter(l => l.quantity > 0)} label="Cantidad solicitada"/><p>Motivo: {draft.reason}</p><div className="form-actions"><button className="btn secondary" disabled={p.busy} onClick={() => setReview(false)}>Volver a editar</button><button className="btn primary" disabled={p.busy || stale} onClick={() => void save()}>{p.busy ? 'Guardando…' : 'Confirmar cambios'}</button></div></div>
       : <form className="community-form" onInvalidCapture={revealInvalidControl} onSubmit={event => { event.preventDefault(); setError(undefined); setReview(true); }}>
-        <div className="form-grid"><RequestPopulation value={draft.values.population} unknown={Boolean(draft.populationUnknown)} change={value => edit('population', value)} setUnknown={populationUnknown => setDraft({ ...draft, populationUnknown })} error={error}/><label className="full">¿Qué está pasando?<textarea required maxLength={4000} value={draft.values.situation} onChange={e => edit('situation', e.target.value)}/></label></div>
+        <div className="form-grid"><RequestPopulation value={draft.values.population} unknown={Boolean(draft.populationUnknown)} change={value => edit('population', value)} setUnknown={populationUnknown => setDraft(previous => ({ ...previous, populationUnknown }))} onUpdate={({ population, populationUnknown }) => setDraft(previous => ({ ...previous, populationUnknown, values: { ...previous.values, population } }))} error={error}/><label className="full">¿Qué está pasando?<textarea required maxLength={4000} value={draft.values.situation} onChange={e => edit('situation', e.target.value)}/></label></div>
         <details open={extraOpen} onToggle={event => setExtraOpen(event.currentTarget.open)}><summary>Detalle adicional (opcional)</summary><label>Qué más necesitan saber las ONG<textarea maxLength={4000} value={draft.values.justification} onChange={e => edit('justification', e.target.value)}/><FieldError error={error} field="justification"/></label></details>
         <div className="correction-products">{draft.lines.map((line: Line, index: number) => {
           const balance = p.request.balance.find(b => b.productId === line.productId), minimum = Math.max(balance?.approved ?? 0, balance?.received ?? 0);

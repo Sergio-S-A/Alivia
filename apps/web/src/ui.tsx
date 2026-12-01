@@ -4,6 +4,15 @@ import type { Data, Line, Dispatch, Receipt, Audit, User } from './types';
 import { ApiError } from './api';
 import { emergencyLink } from './emergency-context';
 import { lockScroll } from './scroll-lock';
+import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
+
+export function shortCode(code: string | undefined, kind: 'request' | 'dispatch' = 'request', id?: string) {
+  if (!code) return '';
+  if (code.length > 16 && /^(?:ALV|ENV)-[A-F0-9]{16,}$/i.test(code)) {
+    return id ? publicTrackingCode(kind, id) : code.slice(0, 10);
+  }
+  return code;
+}
 
 export const roleNames = { COM: 'Representante de comunidad', ONG: 'Responsable de ONG', BRI: 'Responsable de brigada', DC: 'Defensa Civil', ADMIN: 'Superadmin', PENDING: 'Cuenta personal' };
 export const roleLabel = (user: User) => user.role === 'COM' && user.communityRole === 'COLLABORATOR' ? 'Integrante del equipo' : user.role === 'ONG' && user.ngoRole === 'MEMBER' ? 'Integrante de ONG' : user.role === 'BRI' && user.brigadeRole === 'MEMBER' ? 'Integrante de brigada' : roleNames[user.role];

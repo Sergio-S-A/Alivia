@@ -10,7 +10,7 @@ import { DispatchActions } from './StabilizationActions';
 import { useEffect, useState } from 'react';
 import { MapPin, PackageCheck, ArrowRight } from 'lucide-react';
 import type { Dispatch, PageProps } from './types';
-import { Header, Panel, Empty, ErrorBox, Table, Cell, Meta, LineTable, LineItems, Link, ActionLink, ConfirmDialog, date, communeName, ngoName } from './ui';
+import { Header, Panel, Empty, ErrorBox, Table, Cell, Meta, LineTable, LineItems, Link, ActionLink, ConfirmDialog, date, communeName, ngoName, shortCode } from './ui';
 import Missing from './Missing';
 
 export function BrigadaDashboard(p: PageProps) {
@@ -46,7 +46,7 @@ function BrigadeDispatchList({ data, dispatches, highlightFirst = false }: { dat
         <p>Recogida en {pickup}</p>
         <LineItems data={data} lines={highlightFirst ? lines.slice(0, 2) : lines}/>
         {highlightFirst && lines.length > 2 && <small>Y {lines.length - 2} productos más</small>}
-        <div className="brigade-dispatch-meta"><BrigadeStatus data={data} dispatch={dispatch}/><small>{dispatch.code}</small></div>
+        <div className="brigade-dispatch-meta"><BrigadeStatus data={data} dispatch={dispatch}/><small>{shortCode(dispatch.code, 'dispatch', dispatch.id)}</small></div>
       </div>
       <Link className={next ? 'btn primary' : 'btn secondary'} to={to}>{action}<ArrowRight size={16}/></Link>
     </li>;

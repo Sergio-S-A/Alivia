@@ -1,5 +1,6 @@
 import { deferredPage } from './deferred-page';
 import { Suspense, useState } from 'react';
+import { Share2 } from 'lucide-react';
 import type { PageProps } from './types';
 import OperationSummary from './OperationSummary';
 import {
@@ -12,6 +13,7 @@ import {
   OperationResultContext,
   communeName,
   date,
+  shortCode,
 } from './ui';
 import RequestOverview from './RequestOverview';
 import NgoOperationSummary from './NgoOperationSummary';
@@ -44,6 +46,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   const [committedId, setCommittedId] = useState('');
   const [transitionMessage, setTransitionMessage] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const command: PageProps['command'] = async (type, payload, options) => {
     const result = await p.command(type, payload, {
@@ -112,38 +115,49 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   }
 
   if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) {
+    const dispatchLabel = shortCode(dispatch.code, 'dispatch', dispatch.id);
+    const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
     return (
       <div className="community-case-shell">
         <Header
-          title={`Recepción ${dispatch.code}`}
-          description={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}
+          title={`Recepción ${dispatchLabel}`}
+          description={destinationLabel}
           back={back}
           action={
-            <Badge state={data.receipts.find(r => r.dispatchId === dispatch.id)?.state ?? dispatch.state} />
+            <div className="request-header-actions">
+              <Badge state={data.receipts.find(r => r.dispatchId === dispatch.id)?.state ?? dispatch.state} />
+              <button
+                type="button"
+                className="btn secondary request-share-trigger"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} aria-hidden="true" />
+                Compartir
+              </button>
+            </div>
           }
         />
-        <div className="community-case-grid">
-          <div className="community-case-main">
-            <Suspense fallback={<p role="status">Cargando recepción…</p>}>
-              <Receipt {...p} id={dispatch.id} embedded />
-            </Suspense>
-          </div>
-          <aside className="community-case-aside" aria-label="Seguimiento y detalles">
-            <ShareTrackingBar
-              requestId={requestId}
-              communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}
-            />
-            <details className="details operation-background request-card">
-              <summary>Solicitud y seguimiento</summary>
-              <OperationSummary data={data} requestId={requestId} dispatch={dispatch} />
-            </details>
-          </aside>
+        <div className="community-case-single">
+          <Suspense fallback={<p role="status">Cargando recepción…</p>}>
+            <Receipt {...p} id={dispatch.id} embedded />
+          </Suspense>
+          <details className="details operation-background request-card">
+            <summary>Ver contexto de solicitud y seguimiento</summary>
+            <OperationSummary data={data} requestId={requestId} dispatch={dispatch} />
+          </details>
         </div>
+        {shareOpen && (
+          <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
+            <ShareTrackingBar requestId={requestId} communeName={destinationLabel} />
+          </NgoDialog>
+        )}
       </div>
     );
   }
 
   if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
+    const requestLabel = shortCode(request.code, 'request', request.id);
+    const communeLabel = communeName(data, request.communeId);
     const arrivedPending = deliveries.find(
       x =>
         x.state === 'LLEGADA_REGISTRADA' &&
@@ -156,27 +170,30 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           data.user.communityRole === 'REPRESENTATIVE' ||
           data.user.permissions?.includes('receipts')),
     );
-    const requestAside = (
-      <>
-        <section className="request-card request-aside-actions" aria-label="Acciones de la solicitud">
-          <h2>Acciones</h2>
-          <RequestCorrection {...p} request={request} />
-          <ShareTrackingBar
-            requestId={request.id}
-            communeName={communeName(data, request.communeId)}
-          />
-        </section>
 
-        <section className="request-card request-aside-meta" aria-label="Detalle de la solicitud">
-          <h2>Detalle</h2>
+    const headerActions = (
+      <div className="request-header-actions">
+        <RequestCorrection {...p} request={request} />
+        <button
+          type="button"
+          className="btn secondary request-share-trigger"
+          onClick={() => setShareOpen(true)}
+        >
+          <Share2 size={15} aria-hidden="true" />
+          Compartir
+        </button>
+      </div>
+    );
+
+    const requestDetailsPanel = (
+      <div className="request-info-stack">
+        <section className="request-card request-info-card" aria-label="Detalle de la solicitud">
+          <h2>Información de la solicitud</h2>
           <Meta
             items={[
-              ['Situación', request.situation],
-              ...(request.justification
-                ? ([['Detalle adicional', request.justification]] as [string, string][])
-                : []),
-              ['Personas afectadas', request.population ?? 'Por confirmar'],
+              ['Código', requestLabel],
               ['Registro', date(request.createdAt)],
+              ['Personas afectadas', request.population ?? 'Por confirmar'],
               [
                 'Prioridad de atención',
                 <>
@@ -184,6 +201,10 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
                   <PriorityReason assessment={request.priorityAssessment} />
                 </>,
               ],
+              ['Situación', request.situation],
+              ...(request.justification
+                ? ([['Detalle adicional', request.justification]] as [string, string][])
+                : []),
             ]}
           />
           {Boolean(request.revisions?.length) && (
@@ -199,12 +220,14 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             </details>
           )}
         </section>
-      </>
+
+        <ShareTrackingBar requestId={request.id} communeName={communeLabel} />
+      </div>
     );
 
     const deliveriesList =
-      deliveries.length > 0 && !canConfirmInline ? (
-        <section className="request-deliveries community-deliveries">
+      deliveries.length > 0 ? (
+        <section className="request-deliveries community-deliveries" aria-label="Entregas asociadas">
           <h2>Entregas ({deliveries.length})</h2>
           {deliveries.map(item => (
             <Link
@@ -214,9 +237,10 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             >
               <div>
                 <strong>
-                  {item.code} · {data.ngos.find(ngo => ngo.id === item.ngoId)?.name}
+                  {shortCode(item.code, 'dispatch', item.id)} ·{' '}
+                  {data.ngos.find(ngo => ngo.id === item.ngoId)?.name ?? 'ONG'}
                 </strong>
-                <small>{item.destination?.name}</small>
+                <small>{item.destination?.name ?? communeLabel}</small>
               </div>
               <Badge
                 state={
@@ -226,24 +250,28 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             </Link>
           ))}
         </section>
-      ) : null;
+      ) : (
+        <section className="request-card request-deliveries-empty" aria-label="Entregas asociadas">
+          <h2>Aún no hay entregas en curso</h2>
+          <p>
+            Cuando una organización confirme un aporte y prepare la carga, aparecerán aquí las
+            entregas y sus recepciones.
+          </p>
+        </section>
+      );
 
     return (
       <div className="community-case-shell">
-        <Header
-          title={`Solicitud ${request.code}`}
-          back={back}
-        />
+        <Header title={`Solicitud ${requestLabel}`} back={back} action={headerActions} />
         {canConfirmInline && arrivedPending ? (
-          <div className="community-case-grid">
-            <div className="community-case-main">
-              <Suspense fallback={<p role="status">Cargando recepción…</p>}>
-                <Receipt {...p} id={arrivedPending.id} embedded />
-              </Suspense>
-            </div>
-            <aside className="community-case-aside" aria-label="Acciones y seguimiento">
-              {requestAside}
-            </aside>
+          <div className="community-case-single">
+            <Suspense fallback={<p role="status">Cargando recepción…</p>}>
+              <Receipt {...p} id={arrivedPending.id} embedded />
+            </Suspense>
+            <details className="details operation-background request-card">
+              <summary>Ver información de la solicitud</summary>
+              {requestDetailsPanel}
+            </details>
           </div>
         ) : (
           <RequestOverview
@@ -251,9 +279,21 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             request={request}
             dispatch={active}
             deliveryTo={active ? `/comuna/recepciones/${active.id}` : undefined}
-            extraMain={deliveriesList}
-            aside={requestAside}
+            deliveriesCount={deliveries.length}
+            deliveriesPanel={deliveriesList}
+            detailsPanel={requestDetailsPanel}
+            contextSummary={{
+              situation: request.situation,
+              population: request.population,
+              createdAt: date(request.createdAt, true),
+              priority: request.priority,
+            }}
           />
+        )}
+        {shareOpen && (
+          <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
+            <ShareTrackingBar requestId={request.id} communeName={communeLabel} />
+          </NgoDialog>
         )}
       </div>
     );
@@ -275,10 +315,22 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
     return (
       <>
         <Header
-          title={`Solicitud ${request.code}`}
+          title={`Solicitud ${shortCode(request.code, 'request', request.id)}`}
           description={communeName(data, request.communeId)}
           back={back}
-          action={<NgoStatus state={state} />}
+          action={
+            <div className="request-header-actions">
+              <NgoStatus state={state} />
+              <button
+                type="button"
+                className="btn secondary request-share-trigger"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} aria-hidden="true" />
+                Compartir
+              </button>
+            </div>
+          }
         />
         <OperationResultContext.Provider value={setTransitionMessage}>
           <div className="ngo-case-layout">
@@ -316,10 +368,6 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
                 state={state}
                 warehouseId={assignment?.warehouseId ?? supportWarehouse}
               />
-              <ShareTrackingBar
-                requestId={request.id}
-                communeName={communeName(data, request.communeId)}
-              />
             </aside>
           </div>
           {historyOpen && assignment && (
@@ -329,9 +377,18 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
               close={() => setHistoryOpen(false)}
             >
               <p>
-                {assignment.code} · Confirmado {date(assignment.createdAt)}
+                {shortCode(assignment.code, 'request', assignment.requestId)} · Confirmado{' '}
+                {date(assignment.createdAt)}
               </p>
               <LineItems data={data} lines={assignment.lines} />
+            </NgoDialog>
+          )}
+          {shareOpen && (
+            <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
+              <ShareTrackingBar
+                requestId={request.id}
+                communeName={communeName(data, request.communeId)}
+              />
             </NgoDialog>
           )}
         </OperationResultContext.Provider>

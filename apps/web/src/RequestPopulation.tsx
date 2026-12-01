@@ -6,15 +6,78 @@ import { QuickChips } from './QuickChips';
 
 const presets = ['Por confirmar', '10', '25', '50', '100'] as const;
 
-export default function RequestPopulation({ value, unknown, change, setUnknown, error }: { value: string; unknown: boolean; change: (value: string) => void; setUnknown: (value: boolean) => void; error: unknown }) {
+export default function RequestPopulation({
+  value,
+  unknown,
+  change,
+  setUnknown,
+  onUpdate,
+  error,
+}: {
+  value: string;
+  unknown: boolean;
+  change: (value: string) => void;
+  setUnknown: (value: boolean) => void;
+  onUpdate?: (next: { population: string; populationUnknown: boolean }) => void;
+  error: unknown;
+}) {
   const id = useId();
-  const active = unknown ? 'Por confirmar' : presets.includes(value as typeof presets[number]) ? value : '';
-  return <fieldset className="request-population"><legend>Personas afectadas</legend>
-    <QuickChips label="Personas afectadas aproximadas" options={presets} value={active} onSelect={picked => {
-      if (!picked || picked === 'Por confirmar') { setUnknown(true); return; }
-      setUnknown(false); change(picked);
-    }}/>
-    {!unknown && <IntegerInput id={id} name="population" required min={1} value={value} onValueChange={change} placeholder="Otro número aproximado" aria-label="Personas afectadas, estimación" aria-describedby="error-population"/>}
-    <FieldError error={error} field="population"/>
-  </fieldset>;
+  const normalized = value.trim();
+  const active =
+    unknown || !normalized
+      ? 'Por confirmar'
+      : presets.includes(normalized as (typeof presets)[number])
+        ? normalized
+        : '';
+
+  function commit(population: string, populationUnknown: boolean) {
+    if (onUpdate) {
+      onUpdate({ population, populationUnknown });
+      return;
+    }
+    setUnknown(populationUnknown);
+    change(population);
+  }
+
+  return (
+    <fieldset className="request-population">
+      <legend>Personas afectadas</legend>
+      <QuickChips
+        label="Personas afectadas aproximadas"
+        options={presets}
+        value={active}
+        onSelect={picked => {
+          if (!picked || picked === 'Por confirmar') {
+            commit('', true);
+            return;
+          }
+          commit(picked, false);
+        }}
+      />
+      <div className="request-population-manual">
+        <label htmlFor={id}>
+          <span>Otro número aproximado</span>
+          <IntegerInput
+            id={id}
+            name="population"
+            min={1}
+            max={1_000_000}
+            value={unknown ? '' : value}
+            onValueChange={next => {
+              const cleaned = next.trim();
+              if (!cleaned) {
+                commit('', true);
+                return;
+              }
+              commit(cleaned, false);
+            }}
+            placeholder="Ej. 35, 150…"
+            aria-label="Personas afectadas, estimación"
+            aria-describedby="error-population"
+          />
+        </label>
+      </div>
+      <FieldError error={error} field="population" />
+    </fieldset>
+  );
 }

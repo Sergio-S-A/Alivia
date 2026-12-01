@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emergencyLink } from '../src/emergency-context';
 import { clearPending, prepareCommand, readPending } from '../src/command-recovery';
 import { OngNeedsMap } from '../src/OperationalMaps';
 import { communityRequestStages } from '../src/request-progress';
+import RequestPopulation from '../src/RequestPopulation';
+import RequestOverview from '../src/RequestOverview';
 import { isWeakPassword, maxAllowedContribution } from '@alivia/contracts/api';
-import type { Data } from '../src/types';
+import type { Data, Request } from '../src/types';
 
 vi.mock('../src/RouteScenarioMap', () => ({
   default: () => <div data-testid="mock-map" />,
@@ -257,5 +260,124 @@ describe('estabilización web y resiliencia offline', () => {
     expect(isWeakPassword('12345678')).toBe(true);
     expect(isWeakPassword('aaaaaaaa')).toBe(true);
     expect(isWeakPassword('Piura#26')).toBe(false);
+  });
+
+  it('RequestPopulation permite elegir chips o escribir un número sin pisar el estado', () => {
+    function Harness() {
+      const [draft, setDraft] = useState({ population: '', populationUnknown: true });
+      return (
+        <>
+          <RequestPopulation
+            value={draft.population}
+            unknown={draft.populationUnknown}
+            change={(population) => setDraft((prev) => ({ ...prev, population }))}
+            setUnknown={(populationUnknown) => setDraft((prev) => ({ ...prev, populationUnknown }))}
+            onUpdate={({ population, populationUnknown }) =>
+              setDraft((prev) => ({ ...prev, population, populationUnknown }))
+            }
+            error={null}
+          />
+          <output data-testid="pop-state">
+            {draft.populationUnknown ? 'unknown' : draft.population}
+          </output>
+        </>
+      );
+    }
+
+    render(<Harness />);
+    expect(screen.getByTestId('pop-state').textContent).toBe('unknown');
+
+    fireEvent.click(screen.getByRole('button', { name: '25' }));
+    expect(screen.getByTestId('pop-state').textContent).toBe('25');
+    expect(screen.getByRole('button', { name: '25' }).getAttribute('aria-pressed')).toBe('true');
+
+    const input = screen.getByLabelText('Personas afectadas, estimación') as HTMLInputElement;
+    expect(input.value).toBe('25');
+
+    fireEvent.change(input, { target: { value: '145' } });
+    expect(screen.getByTestId('pop-state').textContent).toBe('145');
+    expect(screen.getByRole('button', { name: 'Por confirmar' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Por confirmar' }));
+    expect(screen.getByTestId('pop-state').textContent).toBe('unknown');
+    expect(input.value).toBe('');
+  });
+
+  it('RequestOverview organiza pestañas y filtra solicitudes grandes por estado, categoría y desglose', () => {
+    const categories = ['Alimentación', 'Agua y saneamiento', 'Refugio', 'Salud y dengue'];
+    const products = Array.from({ length: 14 }, (_, i) => ({
+      id: `prod-${i + 1}`,
+      name: `Insumo ${i + 1}`,
+      unit: 'unidad',
+      category: categories[i % categories.length],
+      expires: false,
+    }));
+    const balance = products.map((product, i) => {
+      const complete = i < 4;
+      return {
+        productId: product.id,
+        quantity: 20,
+        requested: 20,
+        approved: complete ? 20 : 5,
+        withdrawn: complete ? 20 : 0,
+        received: complete ? 20 : 0,
+        approvedNotReceived: complete ? 0 : 5,
+        unassigned: complete ? 0 : 15,
+        unsatisfied: complete ? 0 : 20,
+      };
+    });
+    const req = {
+      id: 'req-many',
+      code: 'ALV-MANY14',
+      communeId: 'com-1',
+      emergencyId: null,
+      population: 80,
+      situation: 'Inundación en 3 sectores',
+      justification: '',
+      priority: 'Alta',
+      prioritySimulated: false,
+      createdAt: '2026-12-01T10:00:00Z',
+      lines: balance.map((b) => ({ productId: b.productId, quantity: b.requested })),
+      balance,
+      state: 'PARCIAL',
+    } as unknown as Request;
+    const data = {
+      products,
+      assignments: [],
+      dispatches: [],
+      receipts: [],
+    } as unknown as Data;
+
+    render(
+      <RequestOverview
+        data={data}
+        request={req}
+        deliveriesCount={0}
+        deliveriesPanel={<p>Panel entregas</p>}
+        detailsPanel={<p>Panel información</p>}
+        contextSummary={{
+          situation: req.situation,
+          population: 80,
+          createdAt: '01/12/2026',
+          priority: 'Alta',
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('tab', { name: /Productos/i })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Entregas/i })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Información/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Completos (4)' }));
+    expect(screen.getByText('Insumo 1')).toBeTruthy();
+    expect(screen.queryByText('Insumo 5')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Insumo 1/i }));
+    expect(screen.getByText('Sin aporte')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Información/i }));
+    expect(screen.getByText('Panel información')).toBeTruthy();
   });
 });

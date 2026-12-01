@@ -88,6 +88,10 @@ function buildMaps(snapshot) {
     dispatchCodes.set(x.id, pub);
     dispatchByPublicCode.set(pub, x);
   }
+  for (const x of snapshot.dispatches ?? []) {
+    const alias = publicTrackingCode('dispatch', x.id);
+    if (!dispatchByPublicCode.has(alias)) dispatchByPublicCode.set(alias, x);
+  }
   return {
     products: indexBy(snapshot.products),
     communes: indexBy(snapshot.communes),
