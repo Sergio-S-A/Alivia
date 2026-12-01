@@ -484,8 +484,9 @@
 }
 
 .request-stages > li.is-current .request-stage-node {
-  background: var(--primary);
-  color: #ffffff;
+  background: #ffffff;
+  color: var(--primary-dark);
+  border: 2px solid var(--primary);
   box-shadow: 0 0 0 4px #d9eff4;
 }
 
@@ -564,7 +565,7 @@
   display: grid;
   gap: 6px;
   padding: 12px 14px;
-  margin-bottom: 12px;
+  margin: 14px 18px 4px;
   border-radius: 10px;
   background: #f4faf8;
   border: 1px solid #d5e8e3;
@@ -579,10 +580,16 @@
 .request-global-progress-head span { color: var(--muted); font-weight: 600; }
 .request-global-progress-head strong { color: var(--primary-dark); font-variant-numeric: tabular-nums; }
 .request-item-progress {
+  grid-column: 1 / -1;
   display: grid;
-  gap: 4px;
-  margin: 8px 0 6px;
+  gap: 5px;
+  margin: 2px 0 0;
 }
 .request-progress-track.is-thin {
   height: 6px;
+}
+@media (max-width: 760px) {
+  .request-global-progress {
+    margin: 12px 16px 4px;
+  }
 }

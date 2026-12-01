@@ -82,6 +82,8 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
     deliveries.find(
       x => x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false),
     ) ??
+    deliveries.find(x => x.state === 'INTERRUMPIDO' || x.state === 'EN_TRANSITO') ??
+    deliveries.find(x => x.state === 'AUTORIZADO') ??
     deliveries.at(-1);
 
   if (!requestId) {

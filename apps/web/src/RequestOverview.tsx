@@ -301,6 +301,14 @@ function RequestProduct({
           <span>solicitado</span>
         </div>
       </div>
+      <dl className={`request-compact-counts${tracking ? ' is-expanded' : ''}`}>
+        {counts.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{num(value)}</dd>
+          </div>
+        ))}
+      </dl>
       <div
         className="request-item-progress"
         aria-label={`${productName(data, line.productId)}: ${receivedPct}% recibido`}
@@ -310,19 +318,11 @@ function RequestProduct({
           <span className="request-progress-received" style={{ width: `${receivedPct}%` }} />
         </div>
         <div className="request-progress-meta">
-          <span>{receivedPct}% recibido</span>
-          {committedPct > receivedPct && <span>{committedPct}% cubierto</span>}
+          <span>{receivedPct}% recibido ({num(line.received)}/{num(line.requested)})</span>
+          {committedPct > receivedPct && <span>{committedPct}% en curso</span>}
           {extraUnits > 0 && <span className="request-progress-extra">+{num(extraUnits)} extra</span>}
         </div>
       </div>
-      <dl className={`request-compact-counts${tracking ? ' is-expanded' : ''}`}>
-        {counts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{num(value)}</dd>
-          </div>
-        ))}
-      </dl>
     </li>
   );
 }

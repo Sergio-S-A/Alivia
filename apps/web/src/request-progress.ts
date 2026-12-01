@@ -34,18 +34,53 @@ export interface RequestStage {
  */
 export function communityRequestStages(data: Data, request: Request, dispatch?: Dispatch): RequestStage[] {
   const receipt = data.receipts.find(r => r.dispatchId === dispatch?.id);
-  const activeDispatch = dispatch && !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(dispatch.state) ? dispatch : undefined;
-  const isCompleted = request.state === 'ATENDIDA' || Boolean(receipt && receipt.final !== false);
-  const hasArrived = isCompleted || Boolean(activeDispatch?.arrivedAt || activeDispatch?.state === 'LLEGADA_REGISTRADA');
-  const hasWithdrawn = hasArrived || Boolean(activeDispatch?.withdrawnAt || activeDispatch?.state === 'EN_TRANSITO' || activeDispatch?.state === 'INTERRUMPIDO');
-  const isPrepared = hasWithdrawn || Boolean(activeDispatch && !activeDispatch.preparationPending);
-  const hasContribution = isPrepared || hasConfirmedContribution(data, request.id, request) || request.balance.some(b => b.approved > 0 || b.received > 0);
+  const activeDispatch =
+    dispatch &&
+    !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(dispatch.state) &&
+    !(receipt && receipt.final !== false)
+      ? dispatch
+      : undefined;
+  const allSatisfied =
+    request.state === 'ATENDIDA' ||
+    (request.balance.length > 0 && request.balance.every(b => b.unsatisfied === 0));
+  const hasPartialReceipt = !allSatisfied && request.balance.some(b => b.received > 0);
+  const hasUnassigned = request.balance.some(b => b.unassigned > 0);
+  const hasArrived =
+    allSatisfied ||
+    Boolean(activeDispatch?.arrivedAt || activeDispatch?.state === 'LLEGADA_REGISTRADA');
+  const hasWithdrawn =
+    hasArrived ||
+    Boolean(
+      activeDispatch?.withdrawnAt ||
+        activeDispatch?.state === 'EN_TRANSITO' ||
+        activeDispatch?.state === 'INTERRUMPIDO',
+    );
+  const isPrepared =
+    hasWithdrawn || Boolean(activeDispatch && !activeDispatch.preparationPending);
+  const hasActiveCommitment =
+    isPrepared ||
+    hasConfirmedContribution(data, request.id, request) ||
+    request.balance.some(b => b.approvedNotReceived > 0);
+
+  if (hasPartialReceipt && !activeDispatch && !hasActiveCommitment && hasUnassigned) {
+    return [
+      { key: 'registered', label: 'Registrada', status: 'done' },
+      { key: 'committed', label: 'Más aportes', status: 'current' },
+      { key: 'prepared', label: 'Preparada', status: 'pending' },
+      { key: 'in_transit', label: 'En camino', status: 'pending' },
+      { key: 'confirmed', label: 'Parcial', status: 'pending' },
+    ];
+  }
 
   return [
     { key: 'registered', label: 'Registrada', status: 'done' },
-    { key: 'committed', label: 'Aporte', status: hasContribution ? 'done' : 'current' },
-    { key: 'prepared', label: 'Preparada', status: isPrepared ? 'done' : hasContribution ? 'current' : 'pending' },
+    { key: 'committed', label: 'Aporte', status: hasActiveCommitment || allSatisfied ? 'done' : 'current' },
+    { key: 'prepared', label: 'Preparada', status: isPrepared ? 'done' : hasActiveCommitment ? 'current' : 'pending' },
     { key: 'in_transit', label: 'En camino', status: hasArrived ? 'done' : isPrepared ? 'current' : 'pending' },
-    { key: 'confirmed', label: 'Recibida', status: isCompleted ? 'done' : hasArrived ? 'current' : 'pending' },
+    {
+      key: 'confirmed',
+      label: hasPartialReceipt ? 'Parcial' : 'Recibida',
+      status: allSatisfied ? 'done' : hasArrived ? 'current' : 'pending',
+    },
   ];
 }

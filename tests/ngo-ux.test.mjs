@@ -30,16 +30,18 @@ test('ONG distingue un conteo parcial de una recepción final conservando acumul
   } finally { f.store.close(); }
 });
 
-test('el máximo de aporte directo refleja existencias y saldo de la necesidad', () => {
+test('el máximo de aporte directo permite apoyo sin stock respetando margen racional y tope', () => {
   const f = operationalFixture();
   try {
     const request = f.request(null, 8);
     const data = workspace(f, '/ong/solicitudes/' + request);
-    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 8);
-    data.warehouseStock.find(row => row.warehouseId === f.warehouseId && row.productId === 'frazada').available = 3;
-    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 3);
+    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 13);
+    data.warehouseStock.find(row => row.warehouseId === f.warehouseId && row.productId === 'frazada').available = 0;
+    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 13);
     data.requests.find(row => row.id === request).balance[0].unassigned = 2;
-    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 2);
+    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 7);
+    data.requests.find(row => row.id === request).balance[0].unassigned = 0;
+    assert.equal(supportMaximum(data, request, 'frazada', f.warehouseId), 0);
   } finally { f.store.close(); }
 });
 

@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emergencyLink } from '../src/emergency-context';
 import { clearPending, prepareCommand, readPending } from '../src/command-recovery';
 import { OngNeedsMap } from '../src/OperationalMaps';
+import { communityRequestStages } from '../src/request-progress';
+import { isWeakPassword, maxAllowedContribution } from '@alivia/contracts/api';
 import type { Data } from '../src/types';
 
 vi.mock('../src/RouteScenarioMap', () => ({
@@ -178,5 +180,82 @@ describe('estabilización web y resiliencia offline', () => {
     render(<OngNeedsMap data={data} />);
     const link = screen.getByRole('link', { name: 'Responder solicitud' });
     expect(link.getAttribute('href')).toBe('/ong/solicitudes/req-1');
+  });
+
+  it('communityRequestStages no marca una solicitud parcial como completamente atendida', () => {
+    const partialRequest = {
+      id: 'req-p',
+      code: 'ALV-PARC',
+      communeId: 'com-1',
+      emergencyId: null,
+      population: 50,
+      situation: 'Faltan insumos',
+      justification: '',
+      priority: 'Alta',
+      prioritySimulated: false,
+      createdAt: '2026-12-01T10:00:00Z',
+      lines: [{ productId: 'agua', quantity: 100 }],
+      balance: [
+        {
+          productId: 'agua',
+          quantity: 100,
+          requested: 100,
+          approved: 20,
+          withdrawn: 20,
+          received: 20,
+          approvedNotReceived: 0,
+          unassigned: 80,
+          unsatisfied: 80,
+        },
+      ],
+      state: 'PARCIAL',
+    };
+    const completedPartialDispatch = {
+      id: 'disp-1',
+      code: 'TR-1',
+      assignmentId: 'a-1',
+      requestId: 'req-p',
+      communeId: 'com-1',
+      ngoId: 'ngo-1',
+      warehouseId: 'wh-1',
+      brigadeId: 'bri-1',
+      state: 'LLEGADA_REGISTRADA',
+      createdAt: '2026-12-01T10:05:00Z',
+      withdrawnAt: '2026-12-01T10:15:00Z',
+      arrivedAt: '2026-12-01T10:30:00Z',
+      lines: [{ productId: 'agua', quantity: 20 }],
+    };
+    const data = {
+      assignments: [],
+      dispatches: [completedPartialDispatch],
+      receipts: [
+        {
+          id: 'rec-1',
+          dispatchId: 'disp-1',
+          requestId: 'req-p',
+          communeId: 'com-1',
+          state: 'CONFORME',
+          final: true,
+          confirmedAt: '2026-12-01T11:00:00Z',
+          confirmedBy: 'u-1',
+          observation: '',
+          lines: [],
+        },
+      ],
+    } as unknown as Data;
+
+    const stages = communityRequestStages(data, partialRequest, completedPartialDispatch);
+    expect(stages.find((s) => s.key === 'confirmed')?.status).not.toBe('done');
+    expect(stages.find((s) => s.key === 'committed')?.status).toBe('current');
+  });
+
+  it('maxAllowedContribution e isWeakPassword aplican topes racionales y reglas de seguridad', () => {
+    expect(maxAllowedContribution(4, 4)).toBe(9);
+    expect(maxAllowedContribution(100, 100)).toBe(125);
+    expect(maxAllowedContribution(100, 0)).toBe(0);
+    expect(maxAllowedContribution(10_000, 10_000)).toBe(5_000);
+    expect(isWeakPassword('12345678')).toBe(true);
+    expect(isWeakPassword('aaaaaaaa')).toBe(true);
+    expect(isWeakPassword('Piura#26')).toBe(false);
   });
 });

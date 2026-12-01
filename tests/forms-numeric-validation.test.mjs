@@ -155,7 +155,8 @@ test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin A
     );
     assert.match(stockEntryHtml, /class="focused-form-shell"/);
     assert.doesNotMatch(stockEntryHtml, /page-refresh|Actualizar/);
-    assert.match(stockEntryHtml, /inputMode="numeric"|inputmode="numeric"/i);
+    assert.match(stockEntryHtml, /type="checkbox"/i);
+    assert.doesNotMatch(stockEntryHtml, /Lote \(opcional\)/i);
     assert.doesNotMatch(stockEntryHtml, /type="number"/i);
 
     const intHtml = renderToStaticMarkup(

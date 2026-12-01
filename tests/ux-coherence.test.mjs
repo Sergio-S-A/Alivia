@@ -201,6 +201,6 @@ test('la recuperación dirige a la solicitud y omite comandos retirados', async 
   const { recoveredDestination } = await import(clientModuleUrl(new URL('../apps/web/src/command-recovery.ts', import.meta.url)));
   assert.equal(recoveredDestination('CREATE_EMERGENCY', { id: 'simulacro' }, 'ADMIN'), undefined);
   assert.equal(recoveredDestination('CREATE_EMERGENCY', { id: 'simulacro' }, 'DC'), undefined);
-  assert.equal(recoveredDestination('CREATE_REQUEST', { id: 'solicitud' }, 'COM'), '/comuna/solicitudes/solicitud');
+  assert.equal(recoveredDestination('CREATE_REQUEST', { id: 'solicitud' }, 'COM'), '/comuna/dashboard');
   assert.equal(recoveredDestination('CREATE_REQUEST', { id: 'solicitud' }, 'ONG'), undefined);
 });

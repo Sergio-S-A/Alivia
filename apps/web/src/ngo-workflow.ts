@@ -1,6 +1,12 @@
-import { maxAllowedContribution } from '@alivia/contracts/api';
 import type { Assignment, Data, Dispatch, Line, Proposal, Receipt } from './types';
 import { donationInputErrors } from './donation-stock';
+
+const MAX_LINE_CONTRIBUTION = 5_000;
+function maxAllowedContribution(requested: number, pending: number) {
+  if (pending <= 0) return 0;
+  const margin = Math.max(5, Math.ceil(requested * 0.25));
+  return Math.min(MAX_LINE_CONTRIBUTION, pending + margin);
+}
 
 export function receiptStatus(receipt?: Receipt, fallback = '') {
   return receipt?.final === false ? 'RECEPCION_PARCIAL' : receipt?.state ?? fallback;
