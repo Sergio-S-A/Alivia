@@ -1,6 +1,6 @@
 import './request-detail.css';
 import { useId, useMemo, useState, type ReactNode } from 'react';
-import { Calendar, Check, ChevronDown, Search, Users, X } from 'lucide-react';
+import { Check, ChevronDown, Search, X } from 'lucide-react';
 import type { Balance, Data, Dispatch, Request } from './types';
 import { Badge, Link, num, productName, tabKeys, unit } from './ui';
 import { communityRequestStages, communityRequestStep } from './request-progress';
@@ -198,15 +198,12 @@ export default function RequestOverview({
           <p className="request-context-situation">{contextSummary.situation}</p>
           <div className="request-context-facts">
             <span>
-              <Users size={13} aria-hidden="true" />
               {contextSummary.population != null
                 ? `${num(contextSummary.population)} personas`
                 : 'Personas por confirmar'}
             </span>
-            <span>
-              <Calendar size={13} aria-hidden="true" />
-              {contextSummary.createdAt}
-            </span>
+            <span aria-hidden="true">·</span>
+            <span>{contextSummary.createdAt}</span>
             <Badge state={contextSummary.priority} />
           </div>
         </div>

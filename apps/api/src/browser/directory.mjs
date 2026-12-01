@@ -162,9 +162,15 @@ export async function directoryScope(db, actor, secret) {
   };
   for (const record of organizations) {
     const geo = geography(record);
+    const publicName =
+      record.kind === 'COM'
+        ? record.district_name
+        : record.kind === 'ONG'
+          ? 'Organización aliada'
+          : 'Brigada voluntaria';
     scope[group[record.kind].organizations].push({
       id: record.id,
-      name: role === 'PUBLIC' ? record.district_name : record.name,
+      name: role === 'PUBLIC' ? publicName : record.name,
       ...(record.kind === 'ONG' && { short: role === 'PUBLIC' ? 'ONG' : record.name }),
       zone: role === 'PUBLIC' ? 'Piura' : (record.locality ?? record.district_name),
       contact: record.contact ?? undefined,

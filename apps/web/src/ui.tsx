@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type MouseEvent } from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Clock3, Info, Loader2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 import type { Data, Line, Dispatch, Receipt, Audit, User } from './types';
 import { ApiError } from './api';
 import { emergencyLink } from './emergency-context';
@@ -43,8 +43,7 @@ export function Badge({ state }: { state: string }) {
   const success = ['ATENDIDA', 'APROBADA', 'RECIBIDA', 'CONFORME', 'FINALIZADA', 'BAJO', 'Baja', 'APTO'].includes(state);
   const danger = ['INTERRUMPIDO', 'RETIRO_IMPOSIBLE', 'DANADO', 'RECHAZADA', 'INVALIDADA', 'ALTO', 'Alta', 'VENCIDO'].includes(state);
   const warning = ['PARCIAL', 'AJUSTADA_Y_APROBADA', 'RESERVADA', 'AUTORIZADO', 'PENDIENTE', 'CON_INCIDENCIA', 'CON_OBSERVACIONES', 'MEDIO', 'Media'].includes(state);
-  const Icon = success ? CheckCircle2 : danger ? AlertCircle : Clock3;
-  return <span className={`badge ${success ? 'green' : danger ? 'red' : warning ? 'amber' : 'teal'}`}><Icon size={13}/>{labels[state] ?? state}</span>;
+  return <span className={`badge ${success ? 'green' : danger ? 'red' : warning ? 'amber' : 'teal'}`}>{labels[state] ?? state}</span>;
 }
 export function Header({ title, description, eyebrow, action, back, filters }: { title: string; description?: string; eyebrow?: string; action?: ReactNode; back?: string; filters?: ReactNode }) {
   return <header className={`page-heading${back ? ' has-back' : ''}`}><div className={`heading-row ${!action ? 'heading-row-compact' : ''}`}><div className="heading-title-wrap">{back && <Link to={back} className="back" aria-label="Volver"><ArrowLeft size={18} aria-hidden="true"/><span>Volver</span></Link>}<div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{description && <p>{description}</p>}</div></div>{action && <div className="heading-action">{action}</div>}</div>{filters ? <div className="heading-filters"><EmergencyPicker/>{filters}</div> : <EmergencyPicker/>}</header>;

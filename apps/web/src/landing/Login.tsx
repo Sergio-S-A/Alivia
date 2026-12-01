@@ -106,21 +106,21 @@ export default function Login({ onLogin, search, pathname = typeof window !== 'u
         </div>
 
         {!isAdmin && (
-          <section className="unified-public-access" aria-label="Acceso público sin cuenta">
-            <span className="unified-public-label">Acceso público sin cuenta</span>
+          <section className="unified-public-access" aria-label="Consulta pública">
+            <span className="unified-public-label">Consulta pública</span>
             <nav className="unified-public-grid" aria-label="Consulta abierta">
               <Link className="unified-public-card" to="/rastrear">
                 <span className="unified-public-icon" aria-hidden="true"><Search size={18}/></span>
                 <span>
                   <strong>Rastrear ayuda</strong>
-                  <small>Seguir una entrega por código</small>
+                  <small>Ver avance de una entrega</small>
                 </span>
               </Link>
               <Link className="unified-public-card" to="/transacciones">
                 <span className="unified-public-icon" aria-hidden="true"><ClipboardList size={18}/></span>
                 <span>
                   <strong>Transacciones</strong>
-                  <small>Registro público de entregas</small>
+                  <small>Movimientos recientes</small>
                 </span>
               </Link>
             </nav>
