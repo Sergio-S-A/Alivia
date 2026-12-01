@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Activity, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, HelpCircle, Home, PackageOpen, Search, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Activity, ArrowRight, CheckCircle2, ClipboardList, Download, HandHeart, HelpCircle, Home, PackageOpen, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
@@ -77,40 +77,77 @@ export default function PublicTransactions({ search }: { search: string }) {
   const [summary, setSummary] = useState<PublicSummary | null>(null);
   const [data, setData] = useState<TransactionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [error, setError] = useState('');
+  const activeRequest = useRef<AbortController | null>(null);
 
   useEffect(() => { setQueryInput(q); }, [q]);
 
-  useEffect(() => {
+  const loadAll = useCallback(async (silent = false) => {
+    activeRequest.current?.abort();
     const controller = new AbortController();
-    fetch('/api/public/summary', { signal: controller.signal })
-      .then(res => res.ok ? res.json() : null)
-      .then((res: PublicSummary | null) => { if (!controller.signal.aborted && res) setSummary(res); })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError('');
+    activeRequest.current = controller;
+    if (silent) setRefreshing(true);
+    else {
+      setLoading(true);
+      setError('');
+    }
     const qs = new URLSearchParams();
     if (category && category !== 'all') qs.set('category', category);
     if (q) qs.set('q', q);
     qs.set('page', String(page));
     qs.set('pageSize', String(pageSize));
-    fetch(`/api/public/transactions?${qs}`, { signal: controller.signal })
-      .then(async res => {
-        if (!res.ok) throw new Error('No se pudo cargar el registro de transacciones.');
-        return res.json() as Promise<TransactionsResponse>;
-      })
-      .then(payload => { if (!controller.signal.aborted) setData(payload); })
-      .catch(err => {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Error al consultar transacciones.');
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    try {
+      const [summaryRes, txRes] = await Promise.all([
+        fetch('/api/public/summary', { signal: controller.signal, cache: 'no-store' }),
+        fetch(`/api/public/transactions?${qs}`, { signal: controller.signal, cache: 'no-store' }),
+      ]);
+      if (controller.signal.aborted) return;
+      if (summaryRes.ok) {
+        const summaryPayload = (await summaryRes.json()) as PublicSummary;
+        if (!controller.signal.aborted) setSummary(summaryPayload);
+      }
+      if (!txRes.ok) throw new Error('No se pudo cargar el registro de transacciones.');
+      const txPayload = (await txRes.json()) as TransactionsResponse;
+      if (!controller.signal.aborted) {
+        setData(txPayload);
+        setUpdatedAt(new Date());
+        setError('');
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && !silent) {
+        setError(err instanceof Error ? err.message : 'Error al consultar transacciones.');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
   }, [category, q, page, pageSize]);
+
+  useEffect(() => {
+    void loadAll(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void loadAll(true);
+      }
+    }, 12_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void loadAll(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      activeRequest.current?.abort();
+    };
+  }, [loadAll]);
 
   function updateQuery(next: { category?: string; q?: string; page?: number; pageSize?: number }) {
     const qs = new URLSearchParams();
@@ -213,10 +250,26 @@ export default function PublicTransactions({ search }: { search: string }) {
               aria-label="Buscar en transacciones"
             />
             <button type="submit" className="pub-mini-btn is-primary"><Search size={14} aria-hidden="true"/>Filtrar</button>
+            <button
+              type="button"
+              className="pub-mini-btn"
+              disabled={refreshing}
+              onClick={() => void loadAll(true)}
+              aria-label="Actualizar transacciones"
+            >
+              <RefreshCw size={14} className={refreshing ? 'spin' : undefined} aria-hidden="true"/>
+              {refreshing ? 'Actualizando…' : 'Actualizar'}
+            </button>
             <a className="pub-mini-btn" href={`/api/public/transactions?${csvQs}`} download="alivia-transacciones.csv">
               <Download size={14} aria-hidden="true"/>CSV
             </a>
           </form>
+          <div className="tx-live-bar" role="status" aria-live="polite">
+            <span className="tx-live-dot" aria-hidden="true" />
+            <span>
+              En vivo{updatedAt ? ` · ${updatedAt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}` : ''}
+            </span>
+          </div>
         </div>
 
         {loading && <p role="status" style={{ margin: 0, color: 'var(--muted)' }}>Cargando movimientos verificados…</p>}

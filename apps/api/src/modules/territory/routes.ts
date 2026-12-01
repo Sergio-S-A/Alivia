@@ -3,10 +3,43 @@ import { z } from 'zod';
 import * as c from '@alivia/contracts/api';
 import type { Http } from '../../infra/http.ts';
 import { readPage, type Pool } from '../../infra/database.ts';
-import { compressedDistrict, districtCollection, territoryRows } from './repository.ts';
+import {
+  compressedDistrict,
+  districtCollection,
+  locatePiuraPoint,
+  searchPiuraTerritory,
+  territoryRows,
+} from './repository.ts';
 
 export function territoryRoutes(http: Http, pool: Pool) {
   const tags = ['Catálogos'];
+  http.route(
+    {
+      method: 'GET',
+      path: '/territory/search',
+      tags,
+      summary: 'Buscar distritos y provincias de Piura para autocompletado',
+      query: z.object({ q: z.string().trim().max(120).optional() }),
+      response: z.object({ version: z.string(), items: z.array(c.row) }),
+      public: true,
+    },
+    ({ query }) => searchPiuraTerritory(query.q ?? ''),
+  );
+  http.route(
+    {
+      method: 'GET',
+      path: '/territory/locate',
+      tags,
+      summary: 'Detectar provincia y distrito de Piura a partir de coordenadas',
+      query: z.object({
+        lat: z.coerce.number().min(-90).max(90),
+        lng: z.coerce.number().min(-180).max(180),
+      }),
+      response: z.object({ version: z.string(), area: c.row.nullable() }),
+      public: true,
+    },
+    ({ query }) => locatePiuraPoint(query.lat, query.lng),
+  );
   http.route(
     {
       method: 'GET',

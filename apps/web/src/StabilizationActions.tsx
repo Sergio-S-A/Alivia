@@ -122,15 +122,109 @@ export function DispatchActions(p: PageProps & { dispatch: Dispatch; readOnly?: 
     </>}
   </Panel>;
 }
+const routeSourcePresets = ['En campo', 'Llamada a comunidad', 'Reporte vecinal', 'Defensa Civil'] as const;
+
 export function RouteVerification(p: PageProps & { dispatch: Dispatch; primary?: boolean; onSaved?: () => void }) {
-  const [available, setAvailable] = useState(''), [source, setSource] = useState(''), [location, setLocation] = useState(p.dispatch.custody?.location ?? p.data.warehouses.find(w => w.id === p.dispatch.warehouseId)?.name ?? ''), [error, setError] = useState<unknown>(null);
-  return <details className="details" open={p.primary || undefined} id={!p.dispatch.withdrawnAt && (needsAccessCheck(p.dispatch)) ? "operation-prerequisite" : undefined}><summary>Comprobar acceso</summary><ErrorBox error={error}/>
-    <form onSubmit={e => { e.preventDefault(); void p.command('VERIFY_ROUTE', { id: p.dispatch.id, version: p.dispatch.version ?? 1, available: available === 'yes', source, location }).then(() => { setError(null); p.onSaved?.(); }).catch(setError); }}>
-      <QuickChips label="Cómo lo comprobaste" options={['En campo', 'Llamada a comunidad', 'Reporte vecinal', 'Defensa Civil']} value={source} onSelect={setSource}/>
-      <label>Fuente<input required placeholder="Toca arriba o escribe…" value={source} onChange={e => setSource(e.target.value)}/></label>
-      <label>Ubicación<input required value={location} onChange={e => setLocation(e.target.value)}/></label>
-      <QuickChips label="Estado de la ruta" options={['Transitable', 'Bloqueado']} value={available === 'yes' ? 'Transitable' : available === 'no' ? 'Bloqueado' : ''} onSelect={v => setAvailable(v === 'Transitable' ? 'yes' : v === 'Bloqueado' ? 'no' : '')}/>
-      <button className="btn primary" disabled={p.busy || !available || !source.trim() || !location.trim()}>Registrar comprobación</button>
-    </form>
-  </details>;
+  const [available, setAvailable] = useState<'yes' | 'no' | ''>('');
+  const [sourceChoice, setSourceChoice] = useState('');
+  const [customSource, setCustomSource] = useState('');
+  const [location, setLocation] = useState(
+    p.dispatch.custody?.location ??
+      p.data.warehouses.find(w => w.id === p.dispatch.warehouseId)?.name ??
+      '',
+  );
+  const [error, setError] = useState<unknown>(null);
+  const finalSource = sourceChoice === 'Otro' ? customSource.trim() : sourceChoice;
+  const ready = Boolean(available && finalSource && location.trim());
+  return (
+    <details
+      className="details route-verify-box"
+      open={p.primary || undefined}
+      id={!p.dispatch.withdrawnAt && needsAccessCheck(p.dispatch) ? 'operation-prerequisite' : undefined}
+    >
+      <summary>Comprobar acceso</summary>
+      <ErrorBox error={error} />
+      <form
+        className="route-verify-form"
+        onSubmit={e => {
+          e.preventDefault();
+          if (!ready) return;
+          void p
+            .command('VERIFY_ROUTE', {
+              id: p.dispatch.id,
+              version: p.dispatch.version ?? 1,
+              available: available === 'yes',
+              source: finalSource,
+              location: location.trim(),
+            })
+            .then(() => {
+              setError(null);
+              p.onSaved?.();
+            })
+            .catch(setError);
+        }}
+      >
+        <div className="route-verify-step">
+          <span className="route-verify-label">1. ¿La ruta está transitable?</span>
+          <div className="route-passable-choices" role="group" aria-label="Estado de la ruta">
+            <button
+              type="button"
+              className={`route-passable-btn is-open${available === 'yes' ? ' active' : ''}`}
+              aria-pressed={available === 'yes'}
+              disabled={p.busy}
+              onClick={() => setAvailable('yes')}
+            >
+              Sí, transitable
+            </button>
+            <button
+              type="button"
+              className={`route-passable-btn is-blocked${available === 'no' ? ' active' : ''}`}
+              aria-pressed={available === 'no'}
+              disabled={p.busy}
+              onClick={() => setAvailable('no')}
+            >
+              No, bloqueada
+            </button>
+          </div>
+        </div>
+
+        <div className="route-verify-step">
+          <QuickChips
+            label="2. ¿Cómo lo confirmaste?"
+            options={[...routeSourcePresets, 'Otro']}
+            value={sourceChoice}
+            onSelect={value => {
+              setSourceChoice(value);
+              if (value !== 'Otro') setCustomSource('');
+            }}
+          />
+          {sourceChoice === 'Otro' && (
+            <label>
+              Indica cómo se confirmó
+              <input
+                required
+                autoFocus
+                placeholder="Ej. Policía de carreteras o foto local"
+                value={customSource}
+                onChange={e => setCustomSource(e.target.value)}
+              />
+            </label>
+          )}
+        </div>
+
+        <label className="route-verify-location">
+          3. Punto o tramo verificado
+          <input required value={location} onChange={e => setLocation(e.target.value)} />
+        </label>
+
+        <button className="btn primary route-verify-submit" disabled={p.busy || !ready}>
+          {available === 'yes'
+            ? 'Confirmar vía transitable'
+            : available === 'no'
+              ? 'Reportar vía bloqueada'
+              : 'Guardar comprobación'}
+        </button>
+      </form>
+    </details>
+  );
 }

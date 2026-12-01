@@ -106,14 +106,33 @@ function NgoSetup({ needsWarehouse, inventory, secondary = false }: { needsWareh
 export function NgoRequestsPage({ data }: PageProps) {
   const action = canNgo(data, 'contributions') ? 'Apoyar esta necesidad' : 'Ver solicitud';
   return <div className="ngo-list-shell"><Header title="Atender"/><ContributionNavigation active="needs"/>
-    {data.requests.length ? <ul className="ngo-needs-list">{data.requests.map((request, index) => <li key={request.id}>
-      <div className="ngo-need">
-        <h2>{communeName(data, request.communeId)}</h2>
-        <LineItems data={data} lines={request.balance.filter(line => line.unassigned > 0).map(line => ({ productId: line.productId, quantity: line.unassigned }))}/>
-        {request.priority === 'Alta' && <small className="ngo-priority">Prioridad alta</small>}
-      </div>
-      <Link className={index === 0 ? 'btn primary ngo-need-cta' : 'btn secondary ngo-need-cta'} to={`/ong/solicitudes/${request.id}`}>{action}</Link>
-    </li>)}</ul> : <Empty title="No hay necesidades pendientes"/>}
+    {data.requests.length ? <ul className="ngo-needs-list">{data.requests.map((request, index) => {
+      const requested = request.balance.reduce((sum, l) => sum + l.requested, 0);
+      const covered = request.balance.reduce((sum, l) => sum + Math.min(Math.max(l.approved, l.received), l.requested), 0);
+      const received = request.balance.reduce((sum, l) => sum + Math.min(l.received, l.requested), 0);
+      const coveredPct = requested > 0 ? Math.min(100, Math.round((covered / requested) * 100)) : 0;
+      const receivedPct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
+      return <li key={request.id}>
+        <div className="ngo-need">
+          <h2>{communeName(data, request.communeId)}</h2>
+          <LineItems data={data} lines={request.balance.filter(line => line.unassigned > 0).map(line => ({ productId: line.productId, quantity: line.unassigned }))}/>
+          {requested > 0 && (
+            <div className="request-preview-progress" aria-label={`Cobertura del paquete: ${coveredPct}%`}>
+              <div className="request-progress-track">
+                <span className="request-progress-committed" style={{ width: `${coveredPct}%` }} />
+                <span className="request-progress-received" style={{ width: `${receivedPct}%` }} />
+              </div>
+              <div className="request-progress-meta">
+                <span>{coveredPct}% cubierto ({covered}/{requested})</span>
+                {receivedPct > 0 && <span>{receivedPct}% recibido</span>}
+              </div>
+            </div>
+          )}
+          {request.priority === 'Alta' && <small className="ngo-priority">Prioridad alta</small>}
+        </div>
+        <Link className={index === 0 ? 'btn primary ngo-need-cta' : 'btn secondary ngo-need-cta'} to={`/ong/solicitudes/${request.id}`}>{action}</Link>
+      </li>;
+    })}</ul> : <Empty title="No hay necesidades pendientes"/>}
   </div>;
 }
 function ContributionNavigation({ active }: { active: 'needs' | 'confirmed' }) {

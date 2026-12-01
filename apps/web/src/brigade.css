@@ -48,3 +48,24 @@
 .brigade-home .pickup-offer{padding-inline:0}
 .brigade-home .pickup-offer>button{min-height:44px}
 @media(max-width:600px){.brigade-dispatch-list>li{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}.brigade-dispatch-list>li>a{width:100%;white-space:normal}}
+
+.route-verify-form { display: grid; gap: 14px; padding-top: 8px; }
+.route-verify-step { display: grid; gap: 8px; }
+.route-verify-label { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.route-passable-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.route-passable-btn {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbdbe0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.route-passable-btn.is-open.active { background: #e6f6ef; border-color: #16794f; color: #11583a; }
+.route-passable-btn.is-blocked.active { background: #fff3dc; border-color: #c26d0b; color: #8c4a00; }
+.route-verify-submit { min-height: 48px; width: 100%; justify-content: center; }

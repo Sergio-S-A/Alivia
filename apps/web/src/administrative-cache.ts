@@ -14,7 +14,12 @@ function read<T>(path: string): Promise<T> {
   cache.set(path, request);
   return request;
 }
+export interface TerritorySearchItem extends AdministrativeArea {
+  label: string;
+}
 export const administrativeList = (level: string, parent = '') => read<AdministrativeList>(`/territory/${level}${parent ? '?parent=' + encodeURIComponent(parent) : ''}`);
 export const administrativeGeometry = (area: AdministrativeArea) => read<FeatureCollection>(`/territory/district/${area.districtCode}`);
+export const searchTerritory = (query = '') => read<{ version: string; items: TerritorySearchItem[] }>(`/territory/search${query ? '?q=' + encodeURIComponent(query) : ''}`);
+export const locateTerritoryPoint = (lat: number, lng: number) => api<{ version: string; area: AdministrativeArea | null }>(`/territory/locate?lat=${encodeURIComponent(lat.toFixed(6))}&lng=${encodeURIComponent(lng.toFixed(6))}`);
 export const emptyAdministrativeArea: AdministrativeArea = { countryCode: 'PE', departmentCode: '', provinceCode: '', districtCode: '', catalogVersion: '' };
 export const administrativePayload = (area: AdministrativeArea) => ({ countryCode: area.countryCode, departmentCode: area.departmentCode, provinceCode: area.provinceCode, districtCode: area.districtCode, catalogVersion: area.catalogVersion });

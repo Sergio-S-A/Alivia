@@ -14,13 +14,29 @@ export function revealInvalidControl(event: FormEvent<HTMLFormElement>) {
 export function CommunityResult({ message }: { message?: string }) {
   const result = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState<string>();
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (!message) return;
+    if (!message || paused) return;
     setDismissed(undefined);
-    const timer = setTimeout(() => setDismissed(message), 5500);
+    const timer = setTimeout(() => setDismissed(message), 4500);
     return () => clearTimeout(timer);
-  }, [message]);
-  return message && message !== dismissed ? <div ref={result} className="community-result floating-toast" tabIndex={-1} role="status"><Alert tone="success">{message}</Alert><button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setDismissed(message)}><X size={16}/></button></div> : null;
+  }, [message, paused]);
+  return message && message !== dismissed ? (
+    <div className="live-toast-layer" aria-live="polite" aria-atomic="true">
+      <div
+        ref={result}
+        className="community-result floating-toast"
+        role="status"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+      >
+        <Alert tone="success">{message}</Alert>
+        <button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setDismissed(message)}>
+          <X size={16} />
+        </button>
+      </div>
+    </div>
+  ) : null;
 }
 
 export function CommunityDialog({ title, children, busy = false, close, map = false }: { title: string; children: ReactNode; busy?: boolean; close: () => void; map?: boolean }) {

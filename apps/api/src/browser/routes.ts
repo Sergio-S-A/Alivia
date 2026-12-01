@@ -8,6 +8,7 @@ import * as identity from '../modules/identity/repository.ts';
 import { idempotent } from '../modules/audit/repository.ts';
 import { need, requireAdmin, type Actor } from '../modules/identity/permissions.ts';
 import { signedDownload } from '../modules/receipts/repository.ts';
+import { locatePiuraPoint, searchPiuraTerritory } from '../modules/territory/repository.ts';
 import { receiptDocument } from '../modules/transparency/read.ts';
 import {
   browserCommand,
@@ -133,6 +134,24 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     return result;
   });
 
+  app.get('/api/territory/search', rate(120), (request, reply) => {
+    const { q } = browserInput(
+      z.object({ q: z.string().trim().max(120).optional() }),
+      request.query,
+    );
+    reply.header('Cache-Control', 'public, max-age=3600');
+    return searchPiuraTerritory(q ?? '');
+  });
+  app.get('/api/territory/locate', rate(120), (request) => {
+    const { lat, lng } = browserInput(
+      z.object({
+        lat: z.coerce.number().min(-90).max(90),
+        lng: z.coerce.number().min(-180).max(180),
+      }),
+      request.query,
+    );
+    return locatePiuraPoint(lat, lng);
+  });
   app.get('/api/territory/:level', rate(90), (request) => {
     const { level } = browserInput(
       z.object({ level: z.enum(['departments', 'provinces', 'districts']) }),

@@ -23,6 +23,76 @@ const departments = catalog.departments.filter((row) => row.code === PIURA_DEPAR
 const provinces = catalog.provinces.filter((row) => row.departmentCode === PIURA_DEPARTMENT_CODE);
 const districts = catalog.districts.filter((row) => row.departmentCode === PIURA_DEPARTMENT_CODE);
 const districtsByCode = new Map(districts.map((d) => [d.code, d]));
+const provincesByCode = new Map(provinces.map((p) => [p.code, p]));
+const piuraDepartment = departments[0];
+const normalizeSearch = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+export function searchPiuraTerritory(rawQuery = '') {
+  const query = normalizeSearch(rawQuery);
+  const matches = districts
+    .map((district) => {
+      const province = provincesByCode.get(district.provinceCode ?? '');
+      return {
+        countryCode: 'PE' as const,
+        catalogVersion: catalog.metadata.version,
+        departmentCode: piuraDepartment?.code ?? PIURA_DEPARTMENT_CODE,
+        departmentName: piuraDepartment?.name ?? 'PIURA',
+        provinceCode: district.provinceCode ?? '',
+        provinceName: province?.name ?? '',
+        districtCode: district.code,
+        districtName: district.name,
+        bounds: district.bounds,
+        label: province ? `${district.name}, ${province.name}` : district.name,
+      };
+    })
+    .filter((entry) => {
+      if (!query) return true;
+      const haystack = normalizeSearch(
+        `${entry.districtName} ${entry.provinceName} ${entry.departmentName}`,
+      );
+      return query.split(/\s+/).every((part) => haystack.includes(part));
+    })
+    .sort((a, b) => {
+      if (query) {
+        const aStarts = normalizeSearch(a.districtName).startsWith(query) ? 0 : 1;
+        const bStarts = normalizeSearch(b.districtName).startsWith(query) ? 0 : 1;
+        if (aStarts !== bStarts) return aStarts - bStarts;
+      }
+      return a.districtName.localeCompare(b.districtName, 'es');
+    });
+  return { version: catalog.metadata.version, items: matches.slice(0, query ? 12 : 70) };
+}
+
+export function locatePiuraPoint(latitude: number, longitude: number) {
+  for (const row of districts) {
+    const [west, south, east, north] = row.bounds;
+    if (longitude < west || latitude < south || longitude > east || latitude > north) continue;
+    const feature = districtFeature(row.code);
+    if (feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true) {
+      const province = provincesByCode.get(row.provinceCode ?? '');
+      return {
+        version: catalog.metadata.version,
+        area: {
+          countryCode: 'PE' as const,
+          catalogVersion: catalog.metadata.version,
+          departmentCode: piuraDepartment?.code ?? PIURA_DEPARTMENT_CODE,
+          departmentName: piuraDepartment?.name ?? 'PIURA',
+          provinceCode: row.provinceCode ?? '',
+          provinceName: province?.name ?? '',
+          districtCode: row.code,
+          districtName: row.name,
+          bounds: row.bounds,
+        },
+      };
+    }
+  }
+  return { version: catalog.metadata.version, area: null };
+}
 type Geometry = Parameters<typeof pointWithinGeometry>[0];
 let features: Record<string, { geometry: Geometry }> | undefined;
 const geometryCache = new Map<string, Buffer>();

@@ -5,7 +5,7 @@ import type { AdministrativeArea, Commune, MapConfig, Point, MapContext } from '
 import { Alert, ErrorBox, FieldError } from './ui';
 import IntegerInput from './IntegerInput';
 import TerritorySelector from './TerritorySelector';
-import { administrativePayload, emptyAdministrativeArea } from './administrative-cache';
+import { administrativePayload, emptyAdministrativeArea, locateTerritoryPoint } from './administrative-cache';
 import { useTerritoryCheck } from './useTerritoryCheck';
 import { CommunityDialog } from './CommunityFeedback';
 
@@ -54,6 +54,7 @@ export function PlaceFields({
   error,
   context,
   administrativeArea,
+  onAutoArea,
   alwaysVisible = true,
   hideReference = false,
 }: {
@@ -63,18 +64,20 @@ export function PlaceFields({
   error?: unknown;
   context?: MapContext;
   administrativeArea?: AdministrativeArea;
+  onAutoArea?: (area: AdministrativeArea) => void;
   alwaysVisible?: boolean;
   hideReference?: boolean;
 }) {
   const [requested, setRequested] = useState(alwaysVisible);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
+  const [detectedLabel, setDetectedLabel] = useState('');
   const mapRegion = useRef<HTMLDivElement>(null);
   const point = draftPoint(value);
   const showMap = alwaysVisible || requested;
   const territoryCheck = useTerritoryCheck(administrativeArea, point);
 
-  function pickCoordinates(position: Point) {
+  function pickCoordinates(position: Point, fromGps = false) {
     setGeoError('');
     onChange({
       ...value,
@@ -82,6 +85,17 @@ export function PlaceFields({
       longitude: position[1].toFixed(6),
       locationConfirmed: true,
     });
+    if (onAutoArea && (fromGps || !administrativeArea?.districtCode)) {
+      locateTerritoryPoint(position[0], position[1])
+        .then(result => {
+          if (!result.area) return;
+          onAutoArea(result.area);
+          setDetectedLabel(
+            [result.area.districtName, result.area.provinceName].filter(Boolean).join(', '),
+          );
+        })
+        .catch(() => {});
+    }
   }
 
   function useCurrentLocation() {
@@ -94,7 +108,7 @@ export function PlaceFields({
     navigator.geolocation.getCurrentPosition(
       pos => {
         setLocating(false);
-        pickCoordinates([pos.coords.latitude, pos.coords.longitude]);
+        pickCoordinates([pos.coords.latitude, pos.coords.longitude], true);
       },
       () => {
         setLocating(false);
@@ -180,7 +194,9 @@ export function PlaceFields({
         {point && value.locationConfirmed ? (
           <>
             <CheckCircle2 size={16} aria-hidden="true" />
-            <span>Ubicación marcada en el mapa</span>
+            <span>
+              Ubicación marcada en el mapa{detectedLabel ? ` · ${detectedLabel}` : ''}
+            </span>
           </>
         ) : (
           <span>Falta marcar el punto en el mapa.</span>
@@ -386,6 +402,11 @@ export function CommunityForm({
             value={draft}
             onChange={({ latitude, longitude, locationConfirmed }) =>
               setDraft(current => ({ ...current, latitude, longitude, locationConfirmed }))
+            }
+            onAutoArea={
+              territoryRequired
+                ? area => setDraft(current => ({ ...current, administrativeArea: area }))
+                : undefined
             }
             map={map}
             error={error}

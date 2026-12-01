@@ -239,11 +239,13 @@ export default function App() {
   const [recoveryLink, setRecoveryLink] = useState<string>();
   const [online, setOnline] = useState(navigator.onLine);
   const [sessionNotice, setSessionNotice] = useState(false);
+  const [toastPaused, setToastPaused] = useState(false);
+  const liveSnapshot = useRef<{ userId: string; pendingReceipts: number; memberships: number } | null>(null);
   useEffect(() => {
-    if (!toast || recoveryLink) return;
-    const timer = setTimeout(() => setToast(''), 5500);
+    if (!toast || recoveryLink || toastPaused) return;
+    const timer = setTimeout(() => setToast(''), 4500);
     return () => clearTimeout(timer);
-  }, [toast, recoveryLink]);
+  }, [toast, recoveryLink, toastPaused]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update);
@@ -251,7 +253,6 @@ export default function App() {
     return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
   }, []);
   useEffect(() => {
-    if (path !== resultPath.current) setToast('');
     setMenu(false);
     if (previousPath.current !== path) {
       previousPath.current = path;
@@ -298,7 +299,31 @@ export default function App() {
       }
       const screen = current + window.location.search;
       const [result] = await Promise.all([readWorkspace<Data>(`/api/workspace?screen=${encodeURIComponent(screen)}`), preloadScreen(current)]);
-      if (version === refreshVersion.current && screen === window.location.pathname + window.location.search) { setData(result); setCheckedAt(new Date()); setError(null); }
+      if (version === refreshVersion.current && screen === window.location.pathname + window.location.search) {
+        const nextMemberships =
+          (result.memberships?.length ?? 0) +
+          (result.ngoMemberships?.length ?? 0) +
+          (result.brigadeMemberships?.length ?? 0);
+        const nextPendingReceipts = result.workspace.summary.pendingReceipts ?? 0;
+        const previous = liveSnapshot.current;
+        if (previous && previous.userId === result.user.id) {
+          if (nextMemberships > previous.memberships) {
+            resultVersion.current++;
+            setToast('Tu nuevo acceso fue aprobado.');
+          } else if (result.user.role === 'COM' && nextPendingReceipts > previous.pendingReceipts) {
+            resultVersion.current++;
+            setToast('Llegó una entrega lista para confirmar.');
+          }
+        }
+        liveSnapshot.current = {
+          userId: result.user.id,
+          pendingReceipts: nextPendingReceipts,
+          memberships: nextMemberships,
+        };
+        setData(result);
+        setCheckedAt(new Date());
+        setError(null);
+      }
     } catch (e) {
       if (version !== refreshVersion.current) return;
       if (e instanceof ApiError && e.status === 401) {
@@ -370,7 +395,6 @@ export default function App() {
       invalidateWorkspace();
       if (sameScreen && destination && screen !== destination) navigate(destination);
       else await refresh();
-      requestAnimationFrame(() => resultNotice.current?.focus());
     } catch (e) {
       if (sessionOwner.current !== owner || recoveryCheck.current !== check) return;
       setRecoveryState(e instanceof ApiError && e.status === 404 ? 'missing' : 'waiting');
@@ -437,7 +461,6 @@ export default function App() {
       if (nextContext[type]) navigate(nextContext[type], true);
       invalidateWorkspace();
       await refresh();
-      if (options?.feedback !== 'local') requestAnimationFrame(() => { resultNotice.current?.focus(); resultNotice.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
       return result;
     } catch (e) {
       if (pending && e instanceof ApiError && [400, 403, 404, 409, 410, 422].includes(e.status)) {
@@ -484,5 +507,5 @@ export default function App() {
   const switching = allowed && loadedPath !== path && path !== '/acceso-denegado' && refreshing;
   const activePath = switching ? loadedPath : path;
   const renderReady = allowed && (loadedPath === path || path === '/acceso-denegado' || switching);
-  return <EnvironmentProvider training={Boolean(data.trainingWorkspace)}><WorkspaceRefreshContext.Provider value={{ refresh, refreshing, checkedAt, unavailable }}><LocationProvider key={data.user.id} enabled={data.user.role !== 'COM'}><div className={`app-shell${data.user.role === 'ADMIN' ? ' admin-workspace' : data.user.role === 'ONG' ? ' ngo-workspace' : ''}`}><a href="#main" className="skip-link">Ir al contenido</a><Sidebar data={data} command={command} busy={busy} path={path} open={menu} close={() => setMenu(false)} logout={async () => { if (inFlight.current) return; try { await post('/logout', {}); await clearOperationalAccount(data.user.id).catch(() => {}); try { sessionStorage.removeItem('alivia:invitation'); } catch { /* Optional cleanup. */ } refreshVersion.current++; setRefreshing(false); clearReadCache(); setData(null); setToast(''); pendingCommand.current = null; navigate('/'); } catch (e) { setError(e); } }}/><header className={`mobile-bar${data.trainingWorkspace ? ' practice-session' : ''}`} aria-label="Cuenta y navegación" inert={menu || undefined}><AliviaLogo/><SessionIdentity data={data}/><button className="mobile-menu btn secondary" onClick={() => setMenu(true)} aria-expanded={menu} aria-controls="navigation-panel"><Menu size={17} aria-hidden="true"/>Menú</button><EnvironmentNotice/></header><main inert={menu || undefined} id="main" tabIndex={-1} className="main-content">{toast && <div ref={resultNotice} tabIndex={-1} className="operation-result" role="status" data-result-version={resultVersion.current}><PackageCheck size={20}/><div><p>{toast}</p>{recoveryLink && <Link to={recoveryLink}>Consultar registro</Link>}</div><button className="icon-btn" aria-label="Cerrar resultado" onClick={() => setToast('')}><X size={18}/></button></div>}<ErrorBox error={error instanceof PageLoadError || !online ? null : error} reveal={false}/>{unavailable && <div className="continuity-notice" role="status">{!online ? 'Sin conexión. Puedes guardar borradores y enviar al reconectar.' : 'Sin respuesta del servidor. Los datos pueden estar desactualizados.'}{checkedAt && <> ({checkedAt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })})</>}</div>}{invited && data.user.role !== "PENDING" && <Suspense fallback={null}><InvitationAcceptance data={data} command={command} busy={busy}/></Suspense>}{recovery && !busy && <Alert tone="warning"><strong>{recoveryState === 'missing' ? 'Sin confirmación del servidor' : 'Envío pendiente de comprobar'}</strong><p>{recoveryState !== 'missing' ? 'Comprueba el resultado antes de volver a enviar.' : canReplay ? 'El envío no figura en el servidor. Puedes reintentarlo.' : recovery.context && canRetryCommand(recovery) ? 'El envío no figura en el servidor. Puedes volver al formulario o descartar este envío pendiente.' : 'Envío en revisión o vencido. Puedes descartarlo para continuar.'}{!recovery.stored && ' No cierres esta pestaña.'}</p><button className="btn secondary" disabled={!online || recoveryState === 'checking'} onClick={() => void checkRecovery(recovery)}>{recoveryState === 'checking' ? 'Comprobando…' : 'Comprobar resultado'}</button>{recoveryState === 'missing' && (canReplay ? <button className="btn secondary" disabled={!online} onClick={() => void resendRecovery(recovery).catch(setError)}>Reintentar envío</button> : recovery.context?.workspace === workspace && recovery.context.screen?.startsWith('/') && !recovery.context.screen.startsWith('//') && !retryContext && <Link className="btn secondary" to={recovery.context.screen}>Volver al formulario</Link>)}{(recoveryState === 'missing' || !canRetryCommand(recovery)) && <button type="button" className="btn secondary" onClick={() => void discardRecovery(recovery)}>Descartar envío pendiente</button>}</Alert>}<div key={`${activePath}:${data.user.id}:${data.user.role}:${data.user.entityId}`} className={`workspace-stage${switching ? ' route-switching' : ''}`} aria-busy={refreshing}><PageBoundary path={activePath}><Suspense fallback={<PageLoading/>}>{error instanceof PageLoadError ? <PageRecovery/> : renderReady ? <>{renderPage(activePath, { data, command, busy, refreshError: error, refreshing })}<WorkspacePagination data={data}/></> : error instanceof ApiError && error.status === 404 ? <Missing/> : unavailable ? <Empty title="Pantalla no disponible" action={<button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar</button>}><Link to={data.workspace.screen}>Volver</Link></Empty> : <PageLoading/>}</Suspense></PageBoundary></div></main><MobileBottomNav data={data} path={path}/></div></LocationProvider></WorkspaceRefreshContext.Provider></EnvironmentProvider>;
+  return <EnvironmentProvider training={Boolean(data.trainingWorkspace)}><WorkspaceRefreshContext.Provider value={{ refresh, refreshing, checkedAt, unavailable }}><LocationProvider key={data.user.id} enabled={data.user.role !== 'COM'}><div className={`app-shell${data.user.role === 'ADMIN' ? ' admin-workspace' : data.user.role === 'ONG' ? ' ngo-workspace' : ''}`}><a href="#main" className="skip-link">Ir al contenido</a><Sidebar data={data} command={command} busy={busy} path={path} open={menu} close={() => setMenu(false)} logout={async () => { if (inFlight.current) return; try { await post('/logout', {}); await clearOperationalAccount(data.user.id).catch(() => {}); try { sessionStorage.removeItem('alivia:invitation'); } catch { /* Optional cleanup. */ } refreshVersion.current++; setRefreshing(false); clearReadCache(); setData(null); setToast(''); pendingCommand.current = null; navigate('/'); } catch (e) { setError(e); } }}/><header className={`mobile-bar${data.trainingWorkspace ? ' practice-session' : ''}`} aria-label="Cuenta y navegación" inert={menu || undefined}><AliviaLogo/><SessionIdentity data={data}/><button className="mobile-menu btn secondary" onClick={() => setMenu(true)} aria-expanded={menu} aria-controls="navigation-panel"><Menu size={17} aria-hidden="true"/>Menú</button><EnvironmentNotice/></header><main inert={menu || undefined} id="main" tabIndex={-1} className="main-content">{toast && <div className="live-toast-layer" aria-live="polite" aria-atomic="true"><div ref={resultNotice} className="operation-result" role="status" data-result-version={resultVersion.current} onMouseEnter={() => setToastPaused(true)} onMouseLeave={() => setToastPaused(false)}><PackageCheck size={19} aria-hidden="true"/><div><p>{toast}</p>{recoveryLink && <Link to={recoveryLink}>Consultar registro</Link>}</div><button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setToast('')}><X size={17}/></button></div></div>}<ErrorBox error={error instanceof PageLoadError || !online ? null : error} reveal={false}/>{unavailable && <div className="continuity-notice" role="status">{!online ? 'Sin conexión. Puedes guardar borradores y enviar al reconectar.' : 'Sin respuesta del servidor. Los datos pueden estar desactualizados.'}{checkedAt && <> ({checkedAt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })})</>}</div>}{invited && data.user.role !== "PENDING" && <Suspense fallback={null}><InvitationAcceptance data={data} command={command} busy={busy}/></Suspense>}{recovery && !busy && <Alert tone="warning"><strong>{recoveryState === 'missing' ? 'Sin confirmación del servidor' : 'Envío pendiente de comprobar'}</strong><p>{recoveryState !== 'missing' ? 'Comprueba el resultado antes de volver a enviar.' : canReplay ? 'El envío no figura en el servidor. Puedes reintentarlo.' : recovery.context && canRetryCommand(recovery) ? 'El envío no figura en el servidor. Puedes volver al formulario o descartar este envío pendiente.' : 'Envío en revisión o vencido. Puedes descartarlo para continuar.'}{!recovery.stored && ' No cierres esta pestaña.'}</p><button className="btn secondary" disabled={!online || recoveryState === 'checking'} onClick={() => void checkRecovery(recovery)}>{recoveryState === 'checking' ? 'Comprobando…' : 'Comprobar resultado'}</button>{recoveryState === 'missing' && (canReplay ? <button className="btn secondary" disabled={!online} onClick={() => void resendRecovery(recovery).catch(setError)}>Reintentar envío</button> : recovery.context?.workspace === workspace && recovery.context.screen?.startsWith('/') && !recovery.context.screen.startsWith('//') && !retryContext && <Link className="btn secondary" to={recovery.context.screen}>Volver al formulario</Link>)}{(recoveryState === 'missing' || !canRetryCommand(recovery)) && <button type="button" className="btn secondary" onClick={() => void discardRecovery(recovery)}>Descartar envío pendiente</button>}</Alert>}<div key={`${activePath}:${data.user.id}:${data.user.role}:${data.user.entityId}`} className={`workspace-stage${switching ? ' route-switching' : ''}`} aria-busy={refreshing}><PageBoundary path={activePath}><Suspense fallback={<PageLoading/>}>{error instanceof PageLoadError ? <PageRecovery/> : renderReady ? <>{renderPage(activePath, { data, command, busy, refreshError: error, refreshing })}<WorkspacePagination data={data}/></> : error instanceof ApiError && error.status === 404 ? <Missing/> : unavailable ? <Empty title="Pantalla no disponible" action={<button className="btn secondary" onClick={refresh} disabled={!online}>Reintentar</button>}><Link to={data.workspace.screen}>Volver</Link></Empty> : <PageLoading/>}</Suspense></PageBoundary></div></main><MobileBottomNav data={data} path={path}/></div></LocationProvider></WorkspaceRefreshContext.Provider></EnvironmentProvider>;
 }

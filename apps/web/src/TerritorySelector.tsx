@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
 import { PIURA_DEPARTMENT_CODE } from '@alivia/contracts/territory-scope.mjs';
 import type { AdministrativeArea } from './types';
 import {
   administrativeList,
+  searchTerritory,
   type AdministrativeMetadata,
   type AdministrativeOption,
+  type TerritorySearchItem,
 } from './administrative-cache';
 import { ErrorBox, FieldError } from './ui';
 
@@ -30,8 +33,51 @@ export default function TerritorySelector({
   const [metadata, setMetadata] = useState<AdministrativeMetadata>();
   const [error, setError] = useState<unknown>();
   const [retry, setRetry] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<TerritorySearchItem[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const listboxId = useId();
   const current = useRef({ value, change });
   current.current = { value, change };
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      searchTerritory(trimmed)
+        .then(result => {
+          if (active) setSuggestions(result.items);
+        })
+        .catch(() => {
+          if (active) setSuggestions([]);
+        });
+    }, 140);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  function applySuggestion(item: TerritorySearchItem) {
+    change({
+      countryCode: 'PE',
+      catalogVersion: metadata?.version ?? item.catalogVersion ?? value.catalogVersion,
+      departmentCode: item.departmentCode,
+      departmentName: item.departmentName,
+      provinceCode: item.provinceCode,
+      provinceName: item.provinceName,
+      districtCode: item.districtCode,
+      districtName: item.districtName,
+      bounds: item.bounds,
+    });
+    setSearchQuery('');
+    setSuggestions([]);
+    setSuggestionsOpen(false);
+  }
 
   useEffect(() => {
     let active = true;
@@ -109,6 +155,57 @@ export default function TerritorySelector({
         <button type="button" className="btn secondary" onClick={() => setRetry(retry + 1)}>
           Reintentar catálogo
         </button>
+      )}
+      {depth >= 3 && (
+        <div className="territory-autocomplete">
+          <label className="territory-autocomplete-field">
+            <Search size={15} aria-hidden="true" />
+            <input
+              type="search"
+              role="combobox"
+              aria-expanded={suggestionsOpen && suggestions.length > 0}
+              aria-controls={listboxId}
+              aria-autocomplete="list"
+              placeholder="Buscar distrito o provincia (ej. Catacaos, Sullana…)"
+              value={searchQuery}
+              onFocus={() => setSuggestionsOpen(true)}
+              onBlur={() => window.setTimeout(() => setSuggestionsOpen(false), 160)}
+              onChange={event => {
+                setSearchQuery(event.target.value);
+                setSuggestionsOpen(true);
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="territory-autocomplete-clear"
+                aria-label="Limpiar búsqueda de ubicación"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSuggestions([]);
+                }}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </label>
+          {suggestionsOpen && suggestions.length > 0 && (
+            <ul id={listboxId} role="listbox" className="territory-autocomplete-list">
+              {suggestions.map(item => (
+                <li key={item.districtCode} role="option" aria-selected={item.districtCode === value.districtCode}>
+                  <button
+                    type="button"
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={() => applySuggestion(item)}
+                  >
+                    <strong>{item.districtName}</strong>
+                    <small>{item.provinceName} · {item.departmentName}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <div className="territory-select-grid">
         <label>

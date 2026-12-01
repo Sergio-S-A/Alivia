@@ -52,6 +52,20 @@ export default function RequestOverview({
   }, [filteredBalance, currentPage]);
 
   const showSearch = request.balance.length > PRODUCTS_PAGE_SIZE;
+  const packageTotals = useMemo(() => {
+    const requested = request.balance.reduce((sum, l) => sum + l.requested, 0);
+    const receivedCapped = request.balance.reduce((sum, l) => sum + Math.min(l.received, l.requested), 0);
+    const received = request.balance.reduce((sum, l) => sum + l.received, 0);
+    const committedCapped = request.balance.reduce(
+      (sum, l) => sum + Math.min(Math.max(l.approved, l.received), l.requested),
+      0,
+    );
+    const committed = request.balance.reduce((sum, l) => sum + Math.max(l.approved, l.received), 0);
+    const receivedPct = requested > 0 ? Math.min(100, Math.round((receivedCapped / requested) * 100)) : 0;
+    const committedPct = requested > 0 ? Math.min(100, Math.round((committedCapped / requested) * 100)) : 0;
+    const extra = Math.max(0, Math.max(committed, received) - requested);
+    return { requested, received, committed, receivedPct, committedPct, extra };
+  }, [request.balance]);
 
   const stepCard = (
     <section
@@ -112,6 +126,39 @@ export default function RequestOverview({
           </label>
         )}
       </div>
+
+      {packageTotals.requested > 0 && (
+        <div
+          className="request-global-progress"
+          aria-label={`Avance global del paquete: ${packageTotals.receivedPct}% recibido, ${packageTotals.committedPct}% cubierto`}
+        >
+          <div className="request-global-progress-head">
+            <span>Avance del paquete</span>
+            <strong>{packageTotals.receivedPct}% recibido</strong>
+          </div>
+          <div className="request-progress-track">
+            <span
+              className="request-progress-committed"
+              style={{ width: `${packageTotals.committedPct}%` }}
+            />
+            <span
+              className="request-progress-received"
+              style={{ width: `${packageTotals.receivedPct}%` }}
+            />
+          </div>
+          <div className="request-progress-meta">
+            <span>
+              {num(packageTotals.received)}/{num(packageTotals.requested)} u. recibidas
+            </span>
+            {packageTotals.committedPct > packageTotals.receivedPct && (
+              <span>{packageTotals.committedPct}% en curso</span>
+            )}
+            {packageTotals.extra > 0 && (
+              <span className="request-progress-extra">+{num(packageTotals.extra)} extra</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {visibleLines.length === 0 ? (
         <p className="request-products-empty">
@@ -220,7 +267,13 @@ function RequestProduct({
   line: Balance;
   tracking: boolean;
 }) {
-  const received = line.received === line.requested && line.unsatisfied === 0;
+  const received = line.received >= line.requested && line.unsatisfied === 0;
+  const receivedPct =
+    line.requested > 0 ? Math.min(100, Math.round((Math.min(line.received, line.requested) / line.requested) * 100)) : 0;
+  const committedQty = Math.max(line.approved, line.received);
+  const committedPct =
+    line.requested > 0 ? Math.min(100, Math.round((Math.min(committedQty, line.requested) / line.requested) * 100)) : 0;
+  const extraUnits = Math.max(0, committedQty - line.requested);
   const counts: [string, number][] = [
     ['Confirmado', line.approved],
     ['Recibido', line.received],
@@ -246,6 +299,20 @@ function RequestProduct({
         <div className="request-compact-qty">
           <strong>{num(line.requested)}</strong>
           <span>solicitado</span>
+        </div>
+      </div>
+      <div
+        className="request-item-progress"
+        aria-label={`${productName(data, line.productId)}: ${receivedPct}% recibido`}
+      >
+        <div className="request-progress-track is-thin">
+          <span className="request-progress-committed" style={{ width: `${committedPct}%` }} />
+          <span className="request-progress-received" style={{ width: `${receivedPct}%` }} />
+        </div>
+        <div className="request-progress-meta">
+          <span>{receivedPct}% recibido</span>
+          {committedPct > receivedPct && <span>{committedPct}% cubierto</span>}
+          {extraUnits > 0 && <span className="request-progress-extra">+{num(extraUnits)} extra</span>}
         </div>
       </div>
       <dl className={`request-compact-counts${tracking ? ' is-expanded' : ''}`}>
