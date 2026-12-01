@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { config } from './infra/config.ts';
 import { connect } from './infra/database.ts';
+import { migrate } from './infra/migrate.ts';
 import { objectStorage } from './infra/storage.ts';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +16,11 @@ async function close() {
   await pool.end();
 }
 try {
-  await pool.query('SELECT name FROM public.alivia_migrations LIMIT 1');
+  if (options.autoMigrate) {
+    await migrate(pool);
+  } else {
+    await pool.query('SELECT name FROM public.alivia_migrations LIMIT 1');
+  }
   const app = await buildApp({
     ...options,
     pool,

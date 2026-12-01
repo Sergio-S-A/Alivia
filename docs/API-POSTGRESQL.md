@@ -16,7 +16,7 @@ npm run db:migrate:postgres
 
 Conserva la misma clave privada para firmar invitaciones entre arranques. Para crear la primera cuenta, asigna `ALIVIA_ADMIN_USERNAME`, `ALIVIA_ADMIN_NAME` y `ALIVIA_ADMIN_PASSWORD` en el entorno y ejecuta `npm run db:bootstrap:postgres`. Inicia el servicio con `npm run api:dev`. El comando de provisión requiere una base sin cuenta administrativa.
 
-Las migraciones SQL se ejecutan en orden, dentro de una transacción, con exclusión entre dos procesos y comprobación de sus huellas. La cuenta de base de datos que aplica migraciones necesita crear esquemas y tablas. La de ejecución necesita lectura y las mutaciones del dominio. Para la tabla de auditoría concede `SELECT`, `INSERT` y uso de su secuencia.
+Las migraciones SQL se ejecutan en orden, dentro de una transacción, con exclusión entre dos procesos y comprobación de sus huellas. La cuenta de base de datos que aplica migraciones necesita crear esquemas y tablas. La de ejecución necesita lectura y las mutaciones del dominio. Para la tabla de auditoría concede `SELECT`, `INSERT` y uso de su secuencia. Por seguridad, el arranque del servidor no aplica migraciones por defecto (`ALIVIA_AUTO_MIGRATE=false`); solo en entornos gestionados sin paso previo de migración puede habilitarse explícitamente `ALIVIA_AUTO_MIGRATE=true`.
 
 ## Abrir la aplicación web
 

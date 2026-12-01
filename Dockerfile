@@ -20,10 +20,10 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
     ALIVIA_API_HOST=0.0.0.0 \
-    ALIVIA_API_PORT=8080 \
     ALIVIA_SERVE_WEB=true \
     ALIVIA_TRUST_PROXY=true \
-    ALIVIA_DOCS_ENABLED=false
+    ALIVIA_DOCS_ENABLED=false \
+    ALIVIA_AUTO_MIGRATE=false
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/apps/web/dist ./apps/web/dist
 COPY apps/api/migrations ./apps/api/migrations
