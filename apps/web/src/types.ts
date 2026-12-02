@@ -863,6 +863,7 @@ export interface Workspace {
     balance: Pick<Balance, 'productId' | 'unsatisfied'>[];
   })[];
   receiptGroups?: { pending: number; expected: number; completed: number };
+  receiptSection?: 'pending' | 'expected' | 'completed';
   tasks?: { requests: string[]; proposals: string[]; assignments: string[]; dispatches: string[] };
   emergencyContext?: string;
   lotOptions: Pick<

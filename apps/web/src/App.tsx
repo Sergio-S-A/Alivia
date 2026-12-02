@@ -40,6 +40,7 @@ import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 import Missing from './Missing';
 import Login from './landing/Login';
+import PublicAccess from './PublicAccess';
 import PublicTracking from './PublicTracking';
 import PublicTransactions from './PublicTransactions';
 import {
@@ -104,9 +105,6 @@ const BrigadeDispatches = deferredPage('BrigadeDispatches', () =>
 );
 const BrigadeDispatchDetail = deferredPage('BrigadeDispatchDetail', () =>
   import('./BrigadaPages').then((m) => m.BrigadeDispatchDetail),
-);
-const PublicAccess = deferredPage('PublicAccess', () =>
-  import('./PublicAccess').then((m) => m.default),
 );
 const AccountDashboard = deferredPage('AccountDashboard', () =>
   import('./CommunityPages').then((m) => m.AccountDashboard),
@@ -1055,17 +1053,15 @@ export default function App() {
   if (publicAccessPaths.includes(path))
     return (
       <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <PublicAccess
-            path={path}
-            complete={async () => {
-              clearReadCache();
-              setData(null);
-              setLoading(true);
-              await refresh();
-            }}
-          />
-        </Suspense>
+        <PublicAccess
+          path={path}
+          complete={async () => {
+            clearReadCache();
+            setData(null);
+            setLoading(true);
+            await refresh();
+          }}
+        />
       </PageBoundary>
     );
   const onProtectedRoute = Boolean(routeRole(path) || path === '/acceso-denegado');

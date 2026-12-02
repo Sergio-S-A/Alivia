@@ -121,3 +121,27 @@ test('retiro cancelado no se presenta como entrega esperada ni como recepción c
     f.store.close();
   }
 });
+
+test('recepciones elige automáticamente la primera sección con entregas cuando no se indica pestaña', () => {
+  const f = operationalFixture();
+  try {
+    const event = f.create(),
+      expected = f.authorize(f.accept(f.request(event, 1)));
+    const first = screen(f);
+    assert.equal(first.workspace.receiptSection, 'expected');
+    assert.deepEqual(
+      first.dispatches.map((x) => x.id),
+      [expected],
+    );
+    assert.equal(screen(f, '?receiptSection=pending').dispatches.length, 0);
+    f.deliver(expected);
+    const second = screen(f);
+    assert.equal(second.workspace.receiptSection, 'completed');
+    assert.deepEqual(
+      second.dispatches.map((x) => x.id),
+      [expected],
+    );
+  } finally {
+    f.store.close();
+  }
+});
