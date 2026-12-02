@@ -34,6 +34,7 @@ export function browserUser(actor) {
     name: actor.name,
     username: actor.username,
     role: actor.role,
+    ...(actor.role === 'ADMIN' ? { adminLevel: actor.adminLevel ?? 'ROOT' } : {}),
     entityId: actor.organizationId,
     active: true,
     identityType: actor.role === 'ADMIN' ? 'ADMIN' : actor.primaryRole,
@@ -148,6 +149,7 @@ export async function directoryScope(db, actor, secret) {
     invitations: [],
     ngoInvitations: [],
     responderInvitations: [],
+    adminInvitations: [],
     emergencies: [],
     supervisionAccesses: [],
     coordinationAccesses: [],
@@ -208,6 +210,9 @@ export async function directoryScope(db, actor, secret) {
   }
   if (!actor) return scope;
 
+  const isRoot = role === 'ADMIN' && actor.adminLevel !== 'OPERATOR';
+  const isOperator = role === 'ADMIN' && actor.adminLevel === 'OPERATOR';
+  const adminScope = isRoot ? 'ROOT' : isOperator ? 'OPERATOR' : role;
   const params = [role, actor.id, actor.organizationId];
   const [memberships, people, admissions, invitations, aliases, operationId] = await Promise.all([
     rows(
@@ -218,11 +223,15 @@ export async function directoryScope(db, actor, secret) {
     ),
     rows(
       db,
-      `SELECT u.id,u.name,u.username,u.admin,u.primary_role,u.state,u.version
-      ,u.extra_roles::text[] AS extra_roles FROM identity.users u WHERE $1='ADMIN' OR u.id=$2 OR EXISTS
-        (SELECT FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
-          WHERE m.user_id=u.id AND (m.organization_id=$3 OR o.kind='BRI')) ORDER BY u.created_at NULLS FIRST,u.id`,
-      params,
+      `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,u.state,u.version
+      ,u.extra_roles::text[] AS extra_roles FROM identity.users u
+      WHERE $1='ROOT'
+        OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2))
+        OR u.id=$2
+        OR EXISTS (SELECT FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
+          WHERE m.user_id=u.id AND (m.organization_id=$3 OR o.kind='BRI'))
+      ORDER BY u.created_at NULLS FIRST,u.id`,
+      [adminScope, actor.id, actor.organizationId],
     ),
     rows(
       db,
@@ -234,17 +243,21 @@ export async function directoryScope(db, actor, secret) {
     role === 'ADMIN' || actor.permissions.includes('members')
       ? rows(
           db,
-          `SELECT i.id,i.kind,i.organization_id,i.username,i.permissions,i.issuer,i.succession,
+          `SELECT i.id,i.kind,i.invite_admin_level,i.organization_id,i.username,i.permissions,i.issuer,i.succession,
           i.expires_at,i.revoked_at,i.accepted_by,i.created_at FROM identity.invitations i
-          WHERE ($1='ADMIN' OR (i.issuer=$2 AND i.organization_id=$3)) ORDER BY i.created_at,i.id`,
-          params,
+          WHERE $1='ROOT'
+            OR ($1='OPERATOR' AND i.invite_admin_level IS NULL AND NOT i.succession AND i.organization_id IS NULL)
+            OR (i.issuer=$2 AND i.organization_id=$3)
+          ORDER BY i.created_at,i.id`,
+          [adminScope, actor.id, actor.organizationId],
         )
       : [],
     rows(
       db,
       `SELECT a.username,a.user_id,a.access_type FROM identity.login_aliases a
-      WHERE $1='ADMIN' OR a.user_id=$2`,
-      params.slice(0, 2),
+      JOIN identity.users u ON u.id=a.user_id
+      WHERE $1='ROOT' OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2)) OR a.user_id=$2`,
+      [adminScope, actor.id],
     ),
     browserInstallation(db),
   ]);
@@ -263,10 +276,12 @@ export async function directoryScope(db, actor, secret) {
             username: person.username,
             active: person.state === 'ACTIVE',
             role: person.admin ? 'ADMIN' : 'PENDING',
+            ...(person.admin ? { adminLevel: person.admin_level ?? 'ROOT' } : {}),
             entityId: null,
           };
     scope.users.push({
       ...current,
+      ...(person.admin ? { adminLevel: person.admin_level ?? 'ROOT' } : {}),
       accountState: person.state,
       accountVersion: person.version,
       primaryRole: person.admin ? 'ADMIN' : person.primary_role,
@@ -333,14 +348,41 @@ export async function directoryScope(db, actor, secret) {
   );
   const now = Date.now();
   for (const row of invitations) {
+    if (row.invite_admin_level === 'OPERATOR') {
+      if (!isRoot) continue;
+      let shareToken;
+      if (!row.accepted_by && !row.revoked_at && row.expires_at.getTime() > now) {
+        const issuer = peopleById.get(row.issuer);
+        const issuerActive = issuer ? issuer.state === 'ACTIVE' : row.issuer === actor.id;
+        const issuerRoot = issuer
+          ? issuer.admin && (issuer.admin_level ?? 'ROOT') === 'ROOT'
+          : isRoot && row.issuer === actor.id;
+        if (issuerActive && issuerRoot) shareToken = signInvite(secret, row.id);
+      }
+      scope.adminInvitations.push({
+        id: row.id,
+        kind: 'ADMIN_OPERATOR',
+        username: row.username,
+        accessType: 'ADMIN',
+        createdBy: row.issuer,
+        shareToken,
+        createdAt: iso(row.created_at),
+        expiresAt: iso(row.expires_at),
+        revokedAt: iso(row.revoked_at),
+        acceptedAt: row.accepted_by ? iso(row.created_at) : undefined,
+      });
+      continue;
+    }
     const config = group[row.kind];
+    if (!config) continue;
     let shareToken;
     if (!row.accepted_by && !row.revoked_at && row.expires_at.getTime() > now) {
       const issuer = peopleById.get(row.issuer);
       const issuerActive = issuer ? issuer.state === 'ACTIVE' : row.issuer === actor.id;
       const issuerAdmin = issuer ? issuer.admin : actor.role === 'ADMIN' && row.issuer === actor.id;
       const canManage =
-        actor.role === 'ADMIN' ||
+        isRoot ||
+        (isOperator && !row.succession && !row.organization_id && row.issuer === actor.id) ||
         (row.organization_id &&
           row.organization_id === actor.organizationId &&
           row.issuer === actor.id &&
@@ -378,7 +420,7 @@ export async function directoryScope(db, actor, secret) {
       accessType: row.kind,
       [config.key]: row.organization_id,
       permissions: row.permissions,
-      createdBy: row.issuer,
+      createdBy: isOperator && row.issuer !== actor.id ? undefined : row.issuer,
       shareToken,
       createdAt: iso(row.created_at),
       expiresAt: iso(row.expires_at),

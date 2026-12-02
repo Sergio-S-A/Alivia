@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation } from 'react-router';
 import { clearOperationalAccount, flushOperationalStorage } from './operational-storage';
 import {
+  Activity,
   Boxes,
   Building2,
   ClipboardList,
@@ -147,6 +148,9 @@ const BrigadeTeam = deferredPage('BrigadeTeam', () =>
 const AdminAccounts = deferredPage('AdminAccounts', () =>
   import('./IdentityPages').then((m) => m.AdminAccounts),
 );
+const AdminActivityPage = deferredPage('AdminActivityPage', () =>
+  import('./AdminActivityPage').then((m) => m.default),
+);
 const AdminNgos = deferredPage('AdminNgos', () => import('./NgoPages').then((m) => m.AdminNgos));
 const InvitationAcceptance = deferredPage('InvitationAcceptance', () =>
   import('./CommunityPages').then((m) => m.InvitationAcceptance),
@@ -189,12 +193,18 @@ function guidedLoginPathFor(path: string) {
   const role = routeRole(path);
   return role === 'admin' ? ADMIN_LOGIN_PATH : '/';
 }
+function homePathFor(user: User) {
+  return user.role === 'ADMIN' && user.adminLevel === 'OPERATOR'
+    ? '/admin/comunidades'
+    : `${prefixes[user.role]}/dashboard`;
+}
 const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> = {
   ADMIN: [
     { path: '/admin/usuarios', label: 'Usuarios', icon: Users },
     { path: '/admin/comunidades', label: 'Comunidades', icon: Building2 },
     { path: '/admin/ong', label: 'ONG', icon: HandHeart },
     { path: '/admin/brigadas', label: 'Brigadas', icon: Truck },
+    { path: '/admin/actividad', label: 'Actividad', icon: Activity },
   ],
   PENDING: [{ path: '/cuenta/dashboard', label: 'Mi cuenta', icon: Building2 }],
   COM: [
@@ -241,8 +251,10 @@ function Sidebar({
   const user = data.user;
   const [contextError, setContextError] = useState<unknown>();
   const contexts = workspaceContexts(data);
+  const isOperator = user.role === 'ADMIN' && user.adminLevel === 'OPERATOR';
   const entries = nav[user.role].filter(
     (item) =>
+      (!isOperator || !['/admin/usuarios', '/admin/actividad'].includes(item.path)) &&
       (data.responderAccessVersion ||
         ![
           '/admin/brigadas',
@@ -426,7 +438,7 @@ function MobileBottomNav({ data, path }: { data: Data; path: string }) {
             ]
           : role === 'ADMIN'
             ? [
-                ...(data.identityAccessVersion
+                ...(data.identityAccessVersion && data.user.adminLevel !== 'OPERATOR'
                   ? [
                       {
                         path: '/admin/usuarios',
@@ -444,6 +456,9 @@ function MobileBottomNav({ data, path }: { data: Data; path: string }) {
                   : []),
                 ...(data.responderAccessVersion
                   ? [{ path: '/admin/brigadas', label: 'Brigadas', icon: Truck }]
+                  : []),
+                ...(data.user.adminLevel !== 'OPERATOR'
+                  ? [{ path: '/admin/actividad', label: 'Actividad', icon: Activity }]
                   : []),
               ]
             : [];
@@ -480,6 +495,7 @@ const screenPages: Record<string, ReturnType<typeof deferredPage<PageProps>>> = 
   '/admin/ong': AdminNgos,
   '/admin/usuarios': AdminAccounts,
   '/admin/brigadas': AdminBrigades,
+  '/admin/actividad': AdminActivityPage,
   '/brigada/alta': BrigadeAdmissionPage,
   '/comuna/brigada-alta': BrigadeAdmissionPage,
   '/ong/brigada-alta': BrigadeAdmissionPage,
@@ -564,7 +580,7 @@ function renderPage(path: string, p: PageProps) {
         <Empty
           title="Tu cuenta tiene un espacio propio"
           action={
-            <Link className="btn primary" to={`${prefixes[p.data.user.role]}/dashboard`}>
+            <Link className="btn primary" to={homePathFor(p.data.user)}>
               Volver al inicio
             </Link>
           }
@@ -587,7 +603,7 @@ export default function App() {
     [menu, setMenu] = useState(false);
   useEffect(() => {
     document.title = data ? `${sessionRole(data.user)} · Alivía` : 'Alivía';
-  }, [data?.user.role]);
+  }, [data?.user.role, data?.user.adminLevel]);
   const inFlight = useRef(false),
     refreshVersion = useRef(0),
     pendingCommand = useRef<{ owner: string; command: PendingCommand } | null>(null);
@@ -686,7 +702,7 @@ export default function App() {
         if (sessionMatchesGuidedAccess(session.user, window.location.search, current)) {
           setLoading(true);
           refreshVersion.current++;
-          navigate(`${prefixes[session.user.role]}/dashboard`, true);
+          navigate(homePathFor(session.user), true);
           return;
         }
         setData(null);
@@ -746,11 +762,16 @@ export default function App() {
         try {
           const session = await api<{ user: User }>('/session');
           if (version !== refreshVersion.current) return;
-          const ownPrefix = prefixes[session.user.role];
-          if (current.startsWith('/cuenta/') || session.user.role === 'PENDING') {
+          if (
+            current.startsWith('/cuenta/') ||
+            session.user.role === 'PENDING' ||
+            (session.user.role === 'ADMIN' &&
+              session.user.adminLevel === 'OPERATOR' &&
+              current === '/admin/dashboard')
+          ) {
             setLoading(true);
             refreshVersion.current++;
-            navigate(`${ownPrefix}/dashboard`, true);
+            navigate(homePathFor(session.user), true);
           } else navigate('/acceso-denegado', true);
         } catch (sessionError) {
           if (version !== refreshVersion.current) return;
@@ -800,8 +821,18 @@ export default function App() {
       isLoginRoute(path) &&
       sessionMatchesGuidedAccess(data.user, search, path)
     )
-      navigate(`${prefixes[data.user.role]}/dashboard`, true);
+      navigate(homePathFor(data.user), true);
   }, [data, path, search, loading]);
+  useEffect(() => {
+    if (
+      !loading &&
+      data &&
+      data.user.role === 'ADMIN' &&
+      data.user.adminLevel === 'OPERATOR' &&
+      path === '/admin/dashboard'
+    )
+      navigate('/admin/comunidades', true);
+  }, [data, path, loading]);
   function storedPending() {
     if (!userId) return null;
     const saved = readPending(commandStorage(), userId, operationId);
@@ -1088,7 +1119,7 @@ export default function App() {
               setLoading(true);
               if (user) {
                 refreshVersion.current++;
-                navigate(`${prefixes[user.role]}/dashboard`, true);
+                navigate(homePathFor(user), true);
                 return;
               }
               await refresh();

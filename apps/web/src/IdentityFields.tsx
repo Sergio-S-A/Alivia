@@ -1,4 +1,4 @@
-import type { AccessType, User } from './types';
+import type { AccessType, AdminLevel, User } from './types';
 import { FieldError } from './ui';
 
 export const accessLabels: Record<AccessType, string> = {
@@ -8,10 +8,18 @@ export const accessLabels: Record<AccessType, string> = {
   BRI: 'Brigada',
   DC: 'Defensa Civil',
 };
+export function isRootAdmin(user?: User | null) {
+  return user?.role === 'ADMIN' && user.adminLevel !== 'OPERATOR';
+}
+export function accessLabelFor(accessType: AccessType, adminLevel?: AdminLevel | null) {
+  if (accessType === 'ADMIN' && adminLevel === 'OPERATOR') return 'Gestor de accesos';
+  return accessLabels[accessType];
+}
 export interface InvitationPreview {
   email?: string;
   username?: string;
   accessType?: AccessType;
+  adminLevel?: AdminLevel;
   targetUserId?: string | null;
   kind: string;
   communeName: string | null;

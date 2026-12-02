@@ -26,10 +26,13 @@ import {
   type PoolClient,
 } from '../../infra/database.ts';
 import {
+  isRootAdmin,
   mayDelegate,
   rolePermissions,
   requireAdmin,
+  requireRootAdmin,
   type Actor,
+  type AdminLevel,
   type Role,
   type Permission,
 } from './permissions.ts';
@@ -44,6 +47,7 @@ interface UserRow {
   name: string;
   username: string;
   admin: boolean;
+  admin_level: AdminLevel | null;
   primary_role: Role | null;
 }
 interface Context {
@@ -57,7 +61,8 @@ interface Context {
 interface InviteRow {
   id: string;
   username: string;
-  kind: Role;
+  kind: Role | null;
+  invite_admin_level: 'OPERATOR' | null;
   organization_id: string | null;
   permissions: Permission[];
   issuer: string;
@@ -87,6 +92,7 @@ function sessionView(user: UserRow, options: Context[], current?: Context): Acto
     name: user.name,
     username: user.username,
     role: user.admin ? 'ADMIN' : (current?.role ?? 'PENDING'),
+    adminLevel: user.admin ? (user.admin_level ?? 'ROOT') : null,
     primaryRole: user.primary_role,
     membershipId: current?.membershipId ?? null,
     organizationId: current?.organizationId ?? null,
@@ -111,7 +117,7 @@ export async function readSession(db: Queryable, token?: string, lock = false) {
     rows: [row],
   } = await db.query<UserRow & { membership_id: string | null }>(
     `
-    SELECT u.id,u.name,u.username,u.admin,u.primary_role,s.membership_id
+    SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,s.membership_id
     FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
     WHERE s.token_hash=$1 AND s.expires_at>now() AND u.state='ACTIVE'
     ${lock ? 'FOR UPDATE OF s' : ''}`,
@@ -161,11 +167,24 @@ export async function hashPassword(password: string): Promise<PasswordCredential
 
 async function createUser(
   db: PoolClient,
-  user: { name: string; username: string; password: string; role?: Role },
+  user: {
+    name: string;
+    username: string;
+    password: string;
+    role?: Role;
+    adminLevel?: AdminLevel;
+  },
   precomputed?: PasswordCredentials,
 ) {
-  if (!user.role && user.password.length < 12)
-    fail(422, 'La contraseña de Superadministrador requiere al menos 12 caracteres.');
+  const isAdmin = !user.role;
+  const adminLevel = isAdmin ? (user.adminLevel ?? 'ROOT') : null;
+  if (isAdmin && user.password.length < 12)
+    fail(
+      422,
+      adminLevel === 'OPERATOR'
+        ? 'La contraseña de gestor administrativo requiere al menos 12 caracteres.'
+        : 'La contraseña de Superadministrador requiere al menos 12 caracteres.',
+    );
   if (user.password.trim().toLowerCase() === user.username.trim().toLowerCase())
     fail(422, 'La contraseña no puede ser igual a tu usuario.');
   await lockUsername(db, user.username);
@@ -176,9 +195,9 @@ async function createUser(
   const { salt, passwordHash } = precomputed ?? (await hashPassword(user.password));
   const row = await required<UserRow>(
     db,
-    `INSERT INTO identity.users(name,username,admin,primary_role) VALUES ($1,$2,$3,$4)
-    RETURNING id,name,username,admin,primary_role`,
-    [user.name, user.username, !user.role, user.role ?? null],
+    `INSERT INTO identity.users(name,username,admin,admin_level,primary_role) VALUES ($1,$2,$3,$4,$5)
+    RETURNING id,name,username,admin,admin_level,primary_role`,
+    [user.name, user.username, isAdmin, adminLevel, user.role ?? null],
   );
   await db.query('INSERT INTO identity.credentials(user_id,salt,password_hash) VALUES ($1,$2,$3)', [
     row.id,
@@ -196,7 +215,7 @@ export async function bootstrapAdministrator(
   await db.query('SELECT pg_advisory_xact_lock(16223302)');
   const { rows } = await db.query('SELECT 1 FROM identity.users WHERE admin LIMIT 1');
   if (rows.length) fail(409, 'La administración ya está provisionada.');
-  const account = await createUser(db, user, precomputed);
+  const account = await createUser(db, { ...user, adminLevel: 'ROOT' }, precomputed);
   await audit(db, null, 'ADMIN_PROVISIONADO', account.id);
   return account.id;
 }
@@ -205,7 +224,7 @@ export async function authenticate(pool: Pool, input: z.infer<typeof login>, pre
   const {
     rows: [row],
   } = await pool.query<UserRow & { salt: string; password_hash: string; state: string }>(
-    `SELECT u.id,u.name,u.username,u.admin,u.primary_role,u.state,c.salt,c.password_hash
+    `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,u.state,c.salt,c.password_hash
        FROM identity.users u JOIN identity.credentials c ON c.user_id=u.id
        WHERE u.username=$1 OR u.id=(SELECT user_id FROM identity.login_aliases WHERE username=$1)`,
     [input.username],
@@ -222,7 +241,7 @@ export async function authenticate(pool: Pool, input: z.infer<typeof login>, pre
     const {
       rows: [live],
     } = await db.query<UserRow & { state: string }>(
-      'SELECT id,name,username,admin,primary_role,state FROM identity.users WHERE id=$1 FOR SHARE',
+      'SELECT id,name,username,admin,admin_level,primary_role,state FROM identity.users WHERE id=$1 FOR SHARE',
       [row.id],
     );
     if (!live || live.state !== 'ACTIVE') fail(401, 'Usuario o contraseña incorrectos.');
@@ -234,7 +253,7 @@ export async function logIn(db: PoolClient, input: z.infer<typeof login>, previo
   const {
     rows: [row],
   } = await db.query<UserRow & { salt: string; password_hash: string; state: string }>(
-    `SELECT u.id,u.name,u.username,u.admin,u.primary_role,u.state,c.salt,c.password_hash
+    `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,u.state,c.salt,c.password_hash
        FROM identity.users u JOIN identity.credentials c ON c.user_id=u.id
        WHERE u.username=$1 OR u.id=(SELECT user_id FROM identity.login_aliases WHERE username=$1)
        FOR SHARE OF u`,
@@ -274,7 +293,12 @@ export async function changeContext(
     current?.membershipId ?? null,
   ]);
   return sessionView(
-    { ...actor, admin: actor.role === 'ADMIN', primary_role: actor.primaryRole },
+    {
+      ...actor,
+      admin: actor.role === 'ADMIN',
+      admin_level: actor.role === 'ADMIN' ? (actor.adminLevel ?? 'ROOT') : null,
+      primary_role: actor.primaryRole,
+    },
     options,
     current,
   );
@@ -302,13 +326,21 @@ export async function changeAccount(
   userId: string,
   input: z.infer<typeof accountState>,
 ) {
-  requireAdmin(actor);
-  const account = await required<{ admin: boolean; version: number; state: string }>(
-    db,
-    'SELECT admin,version,state FROM identity.users WHERE id=$1 FOR UPDATE',
-    [userId],
-  );
-  if (account.admin || account.state === 'DELETED') fail(403, 'Esta cuenta no admite ese cambio.');
+  requireRootAdmin(actor);
+  const account = await required<{
+    admin: boolean;
+    admin_level: AdminLevel | null;
+    version: number;
+    state: string;
+  }>(db, 'SELECT admin,admin_level,version,state FROM identity.users WHERE id=$1 FOR UPDATE', [
+    userId,
+  ]);
+  if (
+    userId === actor.id ||
+    (account.admin && account.admin_level !== 'OPERATOR') ||
+    account.state === 'DELETED'
+  )
+    fail(403, 'Esta cuenta no admite ese cambio.');
   if (account.version !== input.version) fail(409, 'La cuenta cambió. Actualiza su versión.');
   if (input.state !== 'ACTIVE') {
     const responsible = await db.query(
@@ -345,13 +377,20 @@ export const signInvite = (secret: string, id: string) =>
     .update('alivia:invitation:' + id)
     .digest('base64url');
 async function inviteAuthorized(db: Queryable, invite: InviteRow) {
-  const issuer = await required<{ admin: boolean; state: string }>(
+  const issuer = await required<{ admin: boolean; admin_level: AdminLevel | null; state: string }>(
     db,
-    'SELECT admin,state FROM identity.users WHERE id=$1',
+    'SELECT admin,admin_level,state FROM identity.users WHERE id=$1',
     [invite.issuer],
     'Invitación no disponible.',
   );
   if (issuer.state !== 'ACTIVE') fail(410, 'La autorización de la invitación venció.');
+  if (invite.invite_admin_level === 'OPERATOR') {
+    if (!issuer.admin || issuer.admin_level !== 'ROOT')
+      fail(410, 'La autorización de la invitación venció.');
+    return;
+  }
+  if (invite.succession && (!issuer.admin || issuer.admin_level !== 'ROOT'))
+    fail(410, 'La autorización de la invitación venció.');
   if (!invite.organization_id) {
     if (!issuer.admin) fail(410, 'La autorización de la invitación venció.');
     return;
@@ -393,7 +432,8 @@ async function liveInvitation(db: Queryable, token: string, lock: boolean) {
 export async function previewInvite(db: Queryable, value: string) {
   const invite = await liveInvitation(db, value, false);
   return {
-    role: invite.kind,
+    role: invite.kind ?? 'ADMIN',
+    adminLevel: invite.invite_admin_level,
     organizationId: invite.organization_id,
     expiresAt: invite.expires_at.toISOString(),
   };
@@ -410,12 +450,49 @@ export async function browserInvitation(db: Queryable, value: string) {
   );
   return {
     role: invite.kind,
+    adminLevel: invite.invite_admin_level,
     username: invite.username,
     organizationId: invite.organization_id,
     targetUserId: recipient?.id ?? null,
     succession: invite.succession,
     expiresAt: invite.expires_at.toISOString(),
   };
+}
+
+export async function makeAdminOperatorInvitation(
+  db: PoolClient,
+  actor: Actor,
+  username: string,
+  secret: string,
+) {
+  requireRootAdmin(actor);
+  await lockUsername(db, username);
+  const { rows: existing } = await db.query(
+    `SELECT 1 FROM identity.users WHERE lower(username)=lower($1)
+     UNION ALL
+     SELECT 1 FROM identity.login_aliases WHERE lower(username)=lower($1)
+     LIMIT 1`,
+    [username],
+  );
+  if (existing.length)
+    fail(409, 'Ese usuario ya pertenece a una cuenta. Elige un usuario exclusivo para el gestor.');
+  const { rows: pending } = await db.query(
+    `SELECT 1 FROM identity.invitations
+     WHERE lower(username)=lower($1) AND accepted_by IS NULL AND revoked_at IS NULL AND expires_at>now()
+     LIMIT 1`,
+    [username],
+  );
+  if (pending.length) fail(409, 'Ya hay una invitación vigente para ese usuario.');
+  const id = randomUUID(),
+    token = signInvite(secret, id);
+  await db.query(
+    `INSERT INTO identity.invitations
+      (id,token_hash,username,kind,invite_admin_level,organization_id,permissions,issuer,expires_at,succession)
+     VALUES ($1,$2,$3,NULL,'OPERATOR',NULL,'{}',$4,now()+interval '72 hours',false)`,
+    [id, hash(token), username, actor.id],
+  );
+  await audit(db, actor, 'INVITACION_GESTOR_CREADA', id, { data: { username } });
+  return { id };
 }
 
 export async function makeInvitation(
@@ -426,7 +503,7 @@ export async function makeInvitation(
 ) {
   let successionVersion: number | null = null;
   if (input.succession) {
-    requireAdmin(actor);
+    requireRootAdmin(actor);
     if (!input.organizationId || input.permissions.length)
       fail(422, 'El relevo requiere una organización y un motivo.');
   }
@@ -435,6 +512,8 @@ export async function makeInvitation(
     if (input.permissions.length)
       fail(422, 'El alta de una organización no usa permisos de equipo.');
   } else {
+    if (actor.role === 'ADMIN' && !isRootAdmin(actor))
+      fail(403, 'Acción reservada al Superadministrador titular.');
     if (
       actor.role !== 'ADMIN' &&
       (actor.organizationId !== input.organizationId || !actor.permissions.includes('members'))
@@ -457,7 +536,8 @@ export async function makeInvitation(
   await lockUsername(db, input.username);
   const { rows: pending } = await db.query(
     `SELECT 1 FROM identity.invitations
-    WHERE username=$1 AND kind=$2 AND organization_id IS NOT DISTINCT FROM $3
+    WHERE username=$1
+      AND ((kind=$2 AND organization_id IS NOT DISTINCT FROM $3) OR invite_admin_level IS NOT NULL)
       AND accepted_by IS NULL AND revoked_at IS NULL AND expires_at>now() LIMIT 1`,
     [input.username, input.role, input.organizationId ?? null],
   );
@@ -481,12 +561,25 @@ export async function makeInvitation(
       input.succession ?? null,
     ],
   );
-  await audit(db, actor, 'INVITACION_CREADA', id, { organizationId: input.organizationId });
+  await audit(db, actor, 'INVITACION_CREADA', id, {
+    organizationId: input.organizationId,
+    data: { username: input.username, role: input.role, succession: Boolean(input.succession) },
+  });
   return { id };
 }
 
 function managesInvite(actor: Actor, invite: InviteRow) {
-  if (actor.role === 'ADMIN') return;
+  if (isRootAdmin(actor)) return;
+  if (actor.role === 'ADMIN') {
+    if (
+      invite.invite_admin_level ||
+      invite.succession ||
+      invite.organization_id ||
+      invite.issuer !== actor.id
+    )
+      fail(403, 'Solo puedes gestionar las invitaciones que emitiste.');
+    return;
+  }
   if (
     !invite.organization_id ||
     invite.organization_id !== actor.organizationId ||
@@ -517,6 +610,11 @@ export async function revokeInvitation(db: PoolClient, actor: Actor, id: string)
   await db.query('UPDATE identity.invitations SET revoked_at=now() WHERE id=$1', [id]);
   await audit(db, actor, 'INVITACION_REVOCADA', id, {
     organizationId: invite.organization_id ?? undefined,
+    data: {
+      username: invite.username,
+      role: invite.kind,
+      inviteAdminLevel: invite.invite_admin_level,
+    },
   });
   return { id };
 }
@@ -625,6 +723,36 @@ export async function registerAccount(pool: Pool, input: z.infer<typeof register
   return transaction(pool, (client) => signUp(client, input, credentials));
 }
 
+export async function registerAdminOperator(
+  db: PoolClient,
+  input: { name: string; username: string; password: string; invitationToken: string },
+  precomputed?: PasswordCredentials,
+) {
+  await lockUsername(db, input.username);
+  const invite = await liveInvitation(db, input.invitationToken, true);
+  if (invite.invite_admin_level !== 'OPERATOR')
+    fail(403, 'La invitación no corresponde a un acceso de gestor administrativo.');
+  if (invite.username !== input.username) fail(403, 'La invitación corresponde a otro usuario.');
+  const user = await createUser(
+    db,
+    {
+      name: input.name,
+      username: input.username,
+      password: input.password,
+      adminLevel: 'OPERATOR',
+    },
+    precomputed,
+  );
+  await db.query('UPDATE identity.invitations SET accepted_by=$2 WHERE id=$1', [
+    invite.id,
+    user.id,
+  ]);
+  await audit(db, sessionView(user, []), 'GESTOR_REGISTRADO', user.id, {
+    data: { username: user.username, name: user.name, issuer: invite.issuer },
+  });
+  return newSession(db, user);
+}
+
 export async function signUp(
   db: PoolClient,
   input: z.infer<typeof register>,
@@ -642,6 +770,8 @@ export async function signUp(
   const invite = input.invitationToken
     ? await liveInvitation(db, input.invitationToken, true)
     : undefined;
+  if (invite?.invite_admin_level)
+    fail(403, 'Usa el enlace de activación de gestor para esta invitación.');
   if (invite && invite.kind !== input.role)
     fail(403, 'La invitación corresponde a otro tipo de acceso.');
   const user = await createUser(db, input, precomputed);
@@ -652,9 +782,16 @@ export async function signUp(
 
 export async function acceptInvitation(db: PoolClient, actor: Actor, token: string) {
   const invite = await liveInvitation(db, token, true);
+  if (invite.invite_admin_level)
+    fail(403, 'Las cuentas de gestor administrativo deben crearse con su propio usuario.');
   await applyInvite(
     db,
-    { ...actor, admin: actor.role === 'ADMIN', primary_role: actor.primaryRole },
+    {
+      ...actor,
+      admin: actor.role === 'ADMIN',
+      admin_level: actor.role === 'ADMIN' ? (actor.adminLevel ?? 'ROOT') : null,
+      primary_role: actor.primaryRole,
+    },
     invite,
   );
   return { id: invite.id };

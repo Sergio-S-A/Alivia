@@ -1,12 +1,13 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import './community.css';
 import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus, QrCode, X } from 'lucide-react';
 import type { AccessType, PageProps } from './types';
-import { Empty, ErrorBox, Header, Meta, Panel, date, Link, prefixes } from './ui';
+import { DetailDialog, Empty, ErrorBox, Header, Meta, Panel, date, Link, prefixes } from './ui';
 import { AdminDetails } from './AdminRecord';
 import AdminAccountDialog, { type AccountAction } from './AdminAccountDialog';
-import { accessLabels, UsernameField } from './IdentityFields';
+import { accessLabelFor, accessLabels, isRootAdmin, UsernameField } from './IdentityFields';
+import { InvitationShareCard } from './InvitationShareCard';
 import { setWorkspaceFilters, useWorkspaceFilter } from './WorkspaceControls';
 import { ListPagination } from './ListPagination';
 
@@ -68,6 +69,16 @@ export function AdminAccounts(p: PageProps) {
   const [localPage, setLocalPage] = useState(1);
   const [action, setAction] = useState<AccountAction | null>(null);
   const [detailId, setDetailId] = useState('');
+  const [invitingOperator, setInvitingOperator] = useState(false);
+  const [openOperatorQrId, setOpenOperatorQrId] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<unknown>();
+
+  const root = isRootAdmin(p.data.user);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const pendingOperatorInvites = (p.data.adminInvitations ?? []).filter(
+    (invite) =>
+      !invite.acceptedAt && !invite.revokedAt && Date.parse(invite.expiresAt) > Date.now(),
+  );
 
   useEffect(() => {
     setQueryInput(urlQuery);
@@ -148,11 +159,86 @@ export function AdminAccounts(p: PageProps) {
   };
   if (!p.data.identityAccessVersion)
     return <Empty title="Gestión de usuarios no disponible en esta instalación" />;
+  if (!root) return <Empty title="Esta sección está reservada al Superadministrador titular" />;
 
   return (
     <>
-      <Header title="Usuarios" />
+      <Header
+        title="Usuarios"
+        action={
+          <button className="btn primary" onClick={() => setInvitingOperator(true)}>
+            <Plus size={17} />
+            Invitar gestor
+          </button>
+        }
+      />
       <AdminAccessNavigation active="usuarios" />
+      {pendingOperatorInvites.length > 0 && (
+        <section
+          className="operator-invites-section"
+          aria-label="Invitaciones de gestores pendientes"
+        >
+          <ErrorBox error={inviteError} />
+          <Panel title={`Invitaciones de gestores por aceptar (${pendingOperatorInvites.length})`}>
+            {pendingOperatorInvites.map((invite) => {
+              const qrOpen = openOperatorQrId === invite.id && Boolean(invite.shareToken);
+              return (
+                <article
+                  className={`compact-record compact-record-expandable${qrOpen ? ' is-expanded' : ''}`}
+                  key={invite.id}
+                >
+                  <div className="compact-record-row">
+                    <div>
+                      <strong>@{invite.username}</strong>
+                      <small>Gestor de accesos · Vence {date(invite.expiresAt)}</small>
+                    </div>
+                    <div className="record-actions">
+                      <span className="badge amber">Por aceptar</span>
+                      {invite.shareToken && (
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          aria-expanded={qrOpen}
+                          onClick={() => setOpenOperatorQrId(qrOpen ? null : invite.id)}
+                        >
+                          <QrCode size={16} aria-hidden="true" />
+                          {qrOpen ? 'Ocultar QR' : 'Ver QR'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={p.busy}
+                        onClick={async () => {
+                          setInviteError(undefined);
+                          try {
+                            await p.command('REVOKE_OPERATOR_INVITATION', { id: invite.id });
+                            if (openOperatorQrId === invite.id) setOpenOperatorQrId(null);
+                          } catch (err) {
+                            setInviteError(err);
+                          }
+                        }}
+                      >
+                        Cancelar invitación
+                      </button>
+                    </div>
+                  </div>
+                  {qrOpen && invite.shareToken && (
+                    <div className="invitation-row-qr">
+                      <InvitationShareCard
+                        compact
+                        heading="Código QR y enlace de gestor"
+                        description={`Vence ${date(invite.expiresAt)} · Escanea el QR o copia el enlace.`}
+                        link={`${origin}/invitacion#${invite.shareToken}`}
+                      />
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </Panel>
+        </section>
+      )}
       {pendingAdmissions.length > 0 && (
         <section className="attention-list" aria-label="Altas por revisar">
           {pendingAdmissions.map((item) => (
@@ -211,7 +297,7 @@ export function AdminAccounts(p: PageProps) {
             <option value="">Todos</option>
             {visibleAdminAccessTypes.map((type) => (
               <option value={type} key={type}>
-                {accessLabels[type]}
+                {type === 'ADMIN' ? 'Administración' : accessLabels[type]}
               </option>
             ))}
           </select>
@@ -233,6 +319,9 @@ export function AdminAccounts(p: PageProps) {
             const visibleAccesses = person.accesses.filter((a) => a.accessType !== 'DC');
             const nextState = person.accountState === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
             const statusBadge = person.accountState ? stateBadges[person.accountState] : undefined;
+            const isProtectedRoot =
+              person.id === p.data.user.id ||
+              (person.role === 'ADMIN' && person.adminLevel !== 'OPERATOR');
             const note = person.id === p.data.user.id ? 'Tu cuenta' : '';
             return (
               <article className="admin-account-row" key={person.id}>
@@ -240,7 +329,10 @@ export function AdminAccounts(p: PageProps) {
                   type="button"
                   className="admin-account-main"
                   aria-label={`Ver detalles de ${person.name}: ${visibleAccesses
-                    .map((access) => `${access.username} (${accessLabels[access.accessType]})`)
+                    .map(
+                      (access) =>
+                        `${access.username} (${accessLabelFor(access.accessType, person.adminLevel)})`,
+                    )
                     .join(', ')}${note ? `. ${note}` : ''}`}
                   onClick={() => setDetailId(person.id)}
                 >
@@ -254,14 +346,14 @@ export function AdminAccounts(p: PageProps) {
                   <span className="admin-account-accesses">
                     {visibleAccesses.map((access) => (
                       <small key={access.accessType}>
-                        {access.username} · {accessLabels[access.accessType]}
+                        {access.username} · {accessLabelFor(access.accessType, person.adminLevel)}
                       </small>
                     ))}
                   </span>
                   {note && <small>{note}</small>}
                 </button>
                 <div className="admin-account-actions">
-                  {person.id !== p.data.user.id && (
+                  {!isProtectedRoot && (
                     <>
                       <button
                         className="btn secondary"
@@ -312,7 +404,10 @@ export function AdminAccounts(p: PageProps) {
                 .filter((access) => access.accessType !== 'DC')
                 .map(
                   (access) =>
-                    [accessLabels[access.accessType], access.username] as [string, string],
+                    [accessLabelFor(access.accessType, detail.adminLevel), access.username] as [
+                      string,
+                      string,
+                    ],
                 ),
             ]}
           />
@@ -325,7 +420,77 @@ export function AdminAccounts(p: PageProps) {
           )}
         </AdminDetails>
       )}
+      {invitingOperator && (
+        <DetailDialog
+          className="form-dialog"
+          label="Invitar gestor de accesos"
+          busy={p.busy}
+          onClose={() => setInvitingOperator(false)}
+        >
+          <div className="dialog-title">
+            <h2>Invitar gestor de accesos</h2>
+            <button
+              className="icon-btn"
+              aria-label="Cerrar invitación"
+              disabled={p.busy}
+              onClick={() => setInvitingOperator(false)}
+            >
+              <X size={20} />
+            </button>
+          </div>
+          <OperatorInviteForm {...p} />
+        </DetailDialog>
+      )}
       {action && <AdminAccountDialog {...p} action={action} close={() => setAction(null)} />}
     </>
+  );
+}
+
+function OperatorInviteForm(p: PageProps) {
+  const [username, setUsername] = useState(''),
+    [link, setLink] = useState(''),
+    [error, setError] = useState<unknown>();
+  return (
+    <div className="invite-form">
+      <ErrorBox error={error} />
+      {!link ? (
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (p.busy) return;
+            setError(null);
+            try {
+              const result = await p.command('INVITE_OPERATOR', { username });
+              setLink(`${window.location.origin}/invitacion#${result.invitationToken}`);
+              setUsername('');
+            } catch (err) {
+              setError(err);
+            }
+          }}
+        >
+          <p className="field-hint">
+            Podrá invitar y aprobar comunidades, ONG y brigadas. No podrá eliminar cuentas ni ver a
+            otros gestores o al Superadministrador.
+          </p>
+          <UsernameField
+            label="Usuario del gestor"
+            placeholder="ej. ana.gestora"
+            value={username}
+            change={setUsername}
+            error={error}
+          />
+          <button className="btn primary" disabled={p.busy}>
+            {p.busy ? 'Generando enlace…' : 'Generar enlace y QR'}
+          </button>
+        </form>
+      ) : (
+        <InvitationShareCard
+          heading="Invitación de gestor lista"
+          description="Envía este enlace o QR. La persona elegirá su contraseña (mín. 12 caracteres)."
+          link={link}
+          onCreateAnother={() => setLink('')}
+        />
+      )}
+    </div>
   );
 }

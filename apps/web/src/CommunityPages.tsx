@@ -34,7 +34,12 @@ import {
   WorkspaceRefreshContext,
 } from './ui';
 import { post } from './api';
-import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
+import {
+  AccountStatus,
+  isRootAdmin,
+  UsernameField,
+  type InvitationPreview,
+} from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog, CommunityResult } from './CommunityFeedback';
 import { InvitationShareCard } from './InvitationShareCard';
@@ -237,26 +242,29 @@ export function InvitationsList(p: PageProps & { includeClosed?: boolean }) {
                     {qrOpen ? 'Ocultar QR' : 'Ver QR'}
                   </button>
                 )}
-                {pending && (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={p.busy}
-                    onClick={async () => {
-                      setError(undefined);
-                      setMessage('');
-                      try {
-                        const result = await p.command('REVOKE_INVITATION', { id: invite.id });
-                        if (openQrId === invite.id) setOpenQrId(null);
-                        if (p.data.user.role === 'COM') setMessage(result.message);
-                      } catch (error) {
-                        setError(error);
-                      }
-                    }}
-                  >
-                    Cancelar invitación
-                  </button>
-                )}
+                {pending &&
+                  (p.data.user.role !== 'ADMIN' ||
+                    isRootAdmin(p.data.user) ||
+                    Boolean(invite.shareToken)) && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={p.busy}
+                      onClick={async () => {
+                        setError(undefined);
+                        setMessage('');
+                        try {
+                          const result = await p.command('REVOKE_INVITATION', { id: invite.id });
+                          if (openQrId === invite.id) setOpenQrId(null);
+                          if (p.data.user.role === 'COM') setMessage(result.message);
+                        } catch (error) {
+                          setError(error);
+                        }
+                      }}
+                    >
+                      Cancelar invitación
+                    </button>
+                  )}
               </div>
             </div>
             {qrOpen && invite.shareToken && (

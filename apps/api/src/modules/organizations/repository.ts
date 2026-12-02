@@ -12,9 +12,11 @@ import type {
 import { audit } from '../audit/repository.ts';
 import { enrollmentInvitation } from '../identity/repository.ts';
 import {
+  isRootAdmin,
   mayDelegate,
   need,
   requireAdmin,
+  requireRootAdmin,
   type Actor,
   type Permission,
   type Role,
@@ -137,14 +139,16 @@ export async function applyForOrganization(
       input.locality ?? null,
     ],
   );
-  await audit(db, actor, 'ALTA_SOLICITADA', row.id);
+  await audit(db, actor, 'ALTA_SOLICITADA', row.id, {
+    data: { kind: row.kind, name: row.name },
+  });
   const invitation = await enrollmentInvitation(db, actor, input.kind);
   if (invitation) {
     const { issuer } = invitation;
     const orgId = await approve(db, row, issuer);
     await audit(db, actor, 'ALTA_POR_INVITACION', row.id, {
       organizationId: orgId,
-      data: { issuer },
+      data: { issuer, kind: row.kind, name: row.name },
     });
     return { id: row.id, organizationId: orgId };
   }
@@ -173,14 +177,19 @@ export async function decideAdmission(
   if (!input.approved && !input.reason) fail(422, 'Indica el motivo del rechazo.');
   if (input.approved) {
     const orgId = await approve(db, row, actor.id);
-    await audit(db, actor, 'ALTA_APROBADA', id, { organizationId: orgId });
+    await audit(db, actor, 'ALTA_APROBADA', id, {
+      organizationId: orgId,
+      data: { kind: row.kind, name: row.name },
+    });
     return { id, organizationId: orgId };
   }
   await db.query(
     "UPDATE org.admissions SET state='REJECTED',reason=$2,reviewed_by=$3,reviewed_at=now() WHERE id=$1",
     [id, input.reason, actor.id],
   );
-  await audit(db, actor, 'ALTA_RECHAZADA', id);
+  await audit(db, actor, 'ALTA_RECHAZADA', id, {
+    data: { kind: row.kind, name: row.name, reason: input.reason },
+  });
   return { id };
 }
 
@@ -194,7 +203,7 @@ export async function organization(db: Queryable, id: string, lock = false) {
 }
 
 async function manager(db: Queryable, actor: Actor, orgId: string, permission: Permission) {
-  if (actor.role === 'ADMIN') return;
+  if (isRootAdmin(actor)) return;
   if (actor.organizationId !== orgId || !actor.permissions.includes(permission))
     fail(403, 'Tu cuenta no puede administrar esta organización.');
   const member = await required<{ responsible: boolean }>(
@@ -247,7 +256,7 @@ export async function setOrganizationActive(
   id: string,
   input: z.infer<typeof activeOrganization>,
 ) {
-  requireAdmin(actor);
+  requireRootAdmin(actor);
   const { kind, version } = await required<{ kind: Role; version: number }>(
     db,
     'SELECT kind,version FROM org.organizations WHERE id=$1 FOR UPDATE',
@@ -344,7 +353,7 @@ export async function handOverOrganization(
   orgId: string,
   input: z.infer<typeof transferResponsible>,
 ) {
-  requireAdmin(actor);
+  requireRootAdmin(actor);
   const org = await required<{ version: number }>(
     db,
     'SELECT version FROM org.organizations WHERE id=$1 FOR UPDATE',
