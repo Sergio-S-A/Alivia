@@ -21,6 +21,12 @@ interface PublicStatus {
   setupUsername?: string;
 }
 
+const defaultPublicStatus: PublicStatus = {
+  setupPending: false,
+  registrationEnabled: true,
+  usernameAccess: true,
+};
+
 function initialPublicType(): AccessType {
   if (typeof window === 'undefined') return 'COM';
   const raw = new URLSearchParams(window.location.search).get('tipo')?.toUpperCase();
@@ -36,7 +42,9 @@ export default function PublicAccess({
 }) {
   const token = useRef(path === '/invitacion' ? window.location.hash.slice(1) : '');
   const [preview, setPreview] = useState<InvitationPreview>();
-  const [status, setStatus] = useState<PublicStatus>();
+  const [status, setStatus] = useState<PublicStatus>(defaultPublicStatus);
+  const [statusReady, setStatusReady] = useState(false);
+  const [statusError, setStatusError] = useState(false);
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [accessType, setAccessType] = useState<AccessType>(initialPublicType);
@@ -51,18 +59,37 @@ export default function PublicAccess({
   const setup = path === '/configuracion';
 
   useEffect(() => {
-    api<PublicStatus>('/public-status').then(setStatus).catch(setError);
+    let cancelled = false;
+    setError(undefined);
+    setStatusError(false);
+    api<PublicStatus>('/public-status')
+      .then((value) => {
+        if (cancelled) return;
+        setStatus(value);
+        setStatusReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStatusError(true);
+        setError(err);
+      });
     if (path === '/invitacion') {
       post<InvitationPreview>('/invitations/preview', { token: token.current })
         .then((value) => {
+          if (cancelled) return;
           setPreview(value);
           setEmail(value.email ?? '');
           setUsername(value.username ?? '');
           if (value.accessType) setAccessType(value.accessType);
           sessionStorage.setItem('alivia:invitation', token.current);
         })
-        .catch(setError);
+        .catch((err) => {
+          if (!cancelled) setError(err);
+        });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [path]);
 
   const isOperatorInvite = preview?.kind === 'ADMIN_OPERATOR';
@@ -119,7 +146,9 @@ export default function PublicAccess({
           ? 'Solo ingresa tu nombre y una contraseña para empezar a operar de inmediato.'
           : isOrgRegistrationInvite
             ? 'Tu invitación ya está aprobada. Crea tu contraseña y en el siguiente paso completa los datos de tu organización.'
-            : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
+            : path === '/invitacion'
+              ? 'Estamos validando los detalles de tu enlace de invitación.'
+              : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
 
   const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter((role) => role !== accessType);
   const minPasswordLength = setup || isOperatorInvite ? 12 : 8;
@@ -194,19 +223,23 @@ export default function PublicAccess({
         {path === '/invitacion' && !preview && Boolean(error) && (
           <p className="field-hint">Solicita un enlace o código QR vigente a quien te invitó.</p>
         )}
-        {!status && !error && <p role="status">Cargando acceso…</p>}
-        {!status && Boolean(error) && (
+        {path === '/invitacion' && !preview && !error && (
+          <p role="status">Comprobando invitación…</p>
+        )}
+        {setup && !statusReady && !error && <p role="status">Comprobando configuración…</p>}
+        {statusError && !statusReady && (
           <button className="btn secondary" onClick={() => window.location.reload()}>
             Reintentar
           </button>
         )}
 
-        {setup && status?.setupPending === false ? (
+        {setup && statusReady && status.setupPending === false ? (
           <Alert>La configuración inicial ya terminó. Ingresa con la cuenta activada.</Alert>
         ) : (
-          status &&
+          (!setup || statusReady) &&
           !existingInvite &&
-          (path !== '/invitacion' || Boolean(preview)) && (
+          (path !== '/invitacion' || Boolean(preview)) &&
+          !(statusError && !statusReady) && (
             <form
               className="access-form"
               onSubmit={async (event) => {

@@ -308,7 +308,8 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
     );
   let requestIds = null,
     dispatchIds = null,
-    receiptGroups;
+    receiptGroups,
+    receiptSection;
   if (path.endsWith('/disponibles') && data.availablePickups)
     data.availablePickups = paginate('availablePickups', data.availablePickups);
   let tasks;
@@ -394,8 +395,17 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
           finalized.has(x.id) ? 'completed' : x.arrivedAt ? 'pending' : 'expected';
         receiptGroups = { pending: 0, expected: 0, completed: 0 };
         for (const row of rows) receiptGroups[section(row)]++;
-        const selected = search.get('receiptSection') || 'pending';
+        const defaultSection =
+          receiptGroups.pending > 0
+            ? 'pending'
+            : receiptGroups.expected > 0
+              ? 'expected'
+              : receiptGroups.completed > 0
+                ? 'completed'
+                : 'pending';
+        const selected = search.get('receiptSection') || defaultSection;
         if (!Object.hasOwn(receiptGroups, selected)) fail('Sección de recepciones inválida.', 422);
+        receiptSection = selected;
         rows = rows.filter((x) => section(x) === selected);
       }
       data[listKey] = paginate(listKey, rows);
@@ -483,6 +493,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
       ...(requestWarnings ? { requestWarnings } : {}),
       ...(tasks ? { tasks } : {}),
       ...(receiptGroups ? { receiptGroups } : {}),
+      ...(receiptSection ? { receiptSection } : {}),
     },
   };
 }

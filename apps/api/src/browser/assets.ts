@@ -49,7 +49,7 @@ export function browserAssets(directory: string, origin: string) {
             'Cache-Control',
             relative.startsWith('assets/')
               ? 'public, max-age=31536000, immutable'
-              : relative === 'og-preview.jpg'
+              : relative === 'og-preview.jpg' || relative.startsWith('brand/')
                 ? 'public, max-age=86400'
                 : 'no-cache',
           );

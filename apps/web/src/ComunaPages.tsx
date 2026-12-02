@@ -3,7 +3,7 @@ import { useWorkspaceFilter } from './WorkspaceControls';
 import RequestCorrection from './RequestCorrection';
 export { ReceiptDetail } from './ReceptionForm';
 import { PriorityReason } from './AssessmentSummary';
-import { useContext, useEffect, useId } from 'react';
+import { useContext, useId } from 'react';
 import { communityRequestStep } from './request-progress';
 import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
@@ -361,18 +361,23 @@ export function RequestDetail({
   );
 }
 export function ReceiptsPage({ data }: PageProps) {
-  const [section, setSection] = useWorkspaceFilter('receiptSection', 'pending'),
+  const groups = data.workspace.receiptGroups ?? { pending: 0, expected: 0, completed: 0 };
+  const defaultSection =
+    data.workspace.receiptSection ??
+    (groups.pending > 0
+      ? 'pending'
+      : groups.expected > 0
+        ? 'expected'
+        : groups.completed > 0
+          ? 'completed'
+          : 'pending');
+  const [section, setSection] = useWorkspaceFilter('receiptSection', defaultSection),
     tabsId = useId();
   const workspace = useContext(WorkspaceRefreshContext);
-  const groups = data.workspace.receiptGroups ?? { pending: 0, expected: 0, completed: 0 };
   const labels = { pending: 'Por confirmar', expected: 'Esperadas', completed: 'Finalizadas' };
-  const current = Object.hasOwn(labels, section) ? (section as keyof typeof labels) : 'pending';
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).has('receiptSection')) return;
-    if (groups.pending > 0) return;
-    const next = groups.expected > 0 ? 'expected' : groups.completed > 0 ? 'completed' : null;
-    if (next && next !== current) setSection(next);
-  }, [groups.pending, groups.expected, groups.completed, current, setSection]);
+  const current = Object.hasOwn(labels, section)
+    ? (section as keyof typeof labels)
+    : defaultSection;
   return (
     <>
       <WorkspaceRefreshContext.Provider
