@@ -1,0 +1,341 @@
+.login-page.unified-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  grid-template-columns: none;
+  min-height: 100svh;
+  padding: max(clamp(1.2rem, 4svh, 2.8rem), env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(clamp(1.2rem, 3svh, 2.4rem), env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
+  background: linear-gradient(180deg, #f3f7f9 0%, #f8fafb 100%);
+  color: #0f172a;
+}
+
+.unified-login-shell {
+  width: min(100%, 27rem);
+  margin-inline: auto;
+  display: grid;
+  gap: 1.05rem;
+}
+
+.unified-login .login-box {
+  width: 100%;
+  margin: 0;
+  padding: 1.65rem 1.55rem 1.3rem;
+  background: #ffffff;
+  border: 1px solid #dbe6eb;
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.055);
+}
+
+.unified-login.is-admin-login .login-box {
+  border-top: 4px solid #084d5b;
+}
+
+.unified-login-brand {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #edf3f5;
+  color: #0a5c6b;
+}
+
+.unified-login-brand .public-wordmark {
+  --wordmark-width: 8.2rem;
+}
+
+.unified-login-tagline {
+  margin: 0;
+  font-size: 0.84rem;
+  color: #5b707d;
+}
+
+.guided-login-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin-block-end: 1rem;
+  padding-block-end: 0.75rem;
+  border-bottom: 1px solid #ebf1f4;
+  color: #0a5c6b;
+}
+
+.guided-login-brand {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: #0a5c6b;
+}
+
+.guided-login-header .public-wordmark {
+  --wordmark-width: 7rem;
+}
+
+.guided-login-header .login-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.22rem 0.65rem;
+  border-radius: 9px;
+  border: 1px solid #dbe6eb;
+  background: #f8fafc;
+  margin: 0;
+  color: #0a5c6b;
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.guided-login-header .login-home:hover {
+  background: #ecf5f7;
+  border-color: #b4d2da;
+}
+
+.unified-login h1 {
+  margin: 0 0 0.85rem;
+  color: #0f172a;
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+}
+
+.unified-login.is-admin-login h1 {
+  margin-bottom: 0.28rem;
+}
+
+.unified-login .guided-login-hint {
+  margin: 0 0 0.9rem;
+  color: #475569;
+  font-size: 0.88rem;
+  line-height: 1.42;
+}
+
+.login-loading-status {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.9rem;
+  color: #5b707d;
+}
+
+.unified-login .login-box form {
+  display: grid;
+  gap: 0.82rem;
+}
+
+.unified-login .login-box form label {
+  display: grid;
+  gap: 0.32rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.unified-login :is(input, select, .login-submit) {
+  min-height: 45px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+
+.unified-login .login-submit:not(:disabled) {
+  margin-top: 0.2rem;
+  border-color: #084d5b;
+  background: linear-gradient(135deg, #0b6d7f 0%, #084d5b 100%);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(8, 77, 91, 0.18);
+}
+
+.unified-login .login-submit:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.unified-login-register {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #edf3f5;
+  font-size: 0.86rem;
+  color: #526576;
+}
+
+.unified-login-register a {
+  color: #0a5c6b;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.unified-demo-picker {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #edf3f5;
+}
+
+.unified-demo-picker > summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5b707d;
+  min-height: 28px;
+}
+
+.unified-demo-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+
+.unified-demo-chip {
+  display: grid;
+  gap: 0.08rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 9px;
+  border: 1px solid #d5e4e9;
+  background: #f6fbfc;
+  color: #0f172a;
+  text-align: left;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.unified-demo-chip:hover {
+  background: #e7f4f6;
+  border-color: #8cbcc8;
+}
+
+.unified-demo-chip strong {
+  font-size: 0.78rem;
+  color: #0a5c6b;
+}
+
+.unified-demo-chip small {
+  font-size: 0.7rem;
+  color: #5b707d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unified-login .access-links {
+  gap: 0;
+  margin-top: 0.6rem;
+}
+
+.unified-login .access-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+.unified-login .login-privacy {
+  display: block;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+
+.unified-login .login-privacy > svg,
+.unified-login .login-privacy > div > p {
+  display: none;
+}
+
+.unified-login .privacy-link {
+  min-height: 32px;
+  font-size: 0.8rem;
+}
+
+.unified-public-access {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.unified-public-label {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5b707d;
+}
+
+.unified-public-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.unified-public-card {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 62px;
+  padding: 0.72rem 0.85rem;
+  border: 1px solid #d5e4e9;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #0f172a;
+  text-decoration: none;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease;
+}
+
+.unified-public-card:hover {
+  background: #f2fafb;
+  border-color: #8cbcc8;
+  transform: translateY(-1px);
+}
+
+.unified-public-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #e7f4f6;
+  color: #0a5c6b;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.unified-public-card > span:last-child {
+  display: grid;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.unified-public-card strong {
+  font-size: 0.88rem;
+  line-height: 1.18;
+  color: #0f172a;
+}
+
+.unified-public-card small {
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: #5b707d;
+}
+
+@media (max-width: 440px) {
+  .unified-login .login-box {
+    padding: 1.35rem 1.2rem 1.15rem;
+  }
+
+  .unified-public-grid {
+    grid-template-columns: 1fr;
+  }
+}

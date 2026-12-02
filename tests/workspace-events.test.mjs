@@ -18,15 +18,23 @@ async function waitFor(predicate, timeout = 8000) {
   assert.fail('La actualización esperada no llegó.');
 }
 
-test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la sesión', async t => {
+test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la sesión', async (t) => {
   const probe = createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
-  const port = probe.address().port, base = `http://127.0.0.1:${port}`;
-  await new Promise(resolve => probe.close(resolve));
+  const port = probe.address().port,
+    base = `http://127.0.0.1:${port}`;
+  await new Promise((resolve) => probe.close(resolve));
   const directory = mkdtempSync(join(tmpdir(), 'alivia-events-'));
-  const server = spawn(process.execPath, ['server/index.mjs'], {
-    env: { ...process.env, RETO21_MODE: 'demo', NODE_ENV: 'test', HOST: '127.0.0.1',
-      PORT: String(port), PUBLIC_ORIGIN: base, RETO21_DATA_DIR: directory },
+  const server = spawn(process.execPath, ['apps/api/src/index.mjs'], {
+    env: {
+      ...process.env,
+      RETO21_MODE: 'demo',
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      PUBLIC_ORIGIN: base,
+      RETO21_DATA_DIR: directory,
+    },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const exited = once(server, 'exit');
@@ -37,15 +45,22 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
     await exited;
   });
   let started = false;
-  server.stdout.on('data', chunk => { if (chunk.toString().includes('Prototipo local:')) started = true; });
-  await waitFor(() => started);
-  const call = (path, cookie, body, key) => fetch(base + '/api' + path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'X-Request-ID': key } : {}) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  server.stdout.on('data', (chunk) => {
+    if (chunk.toString().includes('Prototipo local:')) started = true;
   });
-  const login = async email => {
+  await waitFor(() => started);
+  const call = (path, cookie, body, key) =>
+    fetch(base + '/api' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        Origin: base,
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(key ? { 'X-Request-ID': key } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const login = async (email) => {
     const res = await call('/login', null, { email, password: 'Demo2026!' });
     assert.equal(res.status, 200);
     await res.json();
@@ -58,12 +73,18 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
   const screen = encodeURIComponent('/comuna/solicitudes');
   const endpoint = `/workspace-events?screen=${screen}`;
   assert.equal((await call(endpoint)).status, 401);
-  assert.equal((await call('/workspace-events?screen=%2Fong%2Fdashboard', sameCommunity)).status, 403);
+  assert.equal(
+    (await call('/workspace-events?screen=%2Fong%2Fdashboard', sameCommunity)).status,
+    403,
+  );
 
   async function listen(cookie) {
     const controller = new AbortController();
     controllers.push(controller);
-    const response = await fetch(base + '/api' + endpoint, { headers: { Origin: base, Cookie: cookie }, signal: controller.signal });
+    const response = await fetch(base + '/api' + endpoint, {
+      headers: { Origin: base, Cookie: cookie },
+      signal: controller.signal,
+    });
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /^text\/event-stream/);
     assert.match(response.headers.get('cache-control'), /no-store/);
@@ -76,9 +97,13 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
         buffer = frames.pop();
         state.frames.push(...frames);
       }
-    })().catch(error => {
-      if (error.name !== 'AbortError') state.error = error;
-    }).finally(() => { state.closed = true; });
+    })()
+      .catch((error) => {
+        if (error.name !== 'AbortError') state.error = error;
+      })
+      .finally(() => {
+        state.closed = true;
+      });
     await waitFor(() => state.frames.includes(': connected'));
     return state;
   }
@@ -86,18 +111,30 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
   const watcher = await listen(sameCommunity);
   const unrelated = await listen(otherCommunity);
   const changedAt = performance.now();
-  const written = await call('/action', operator, { type: 'CREATE_REQUEST', payload: {
-    population: 2, situation: 'Caso de ensayo de actualizaciones', justification: 'Necesidad de prueba independiente',
-    duplicateReason: 'Ensayo de notificación entre dos sesiones',
-    lines: [{ productId: 'agua', quantity: 1 }],
-  } }, randomUUID());
+  const written = await call(
+    '/action',
+    operator,
+    {
+      type: 'CREATE_REQUEST',
+      payload: {
+        population: 2,
+        situation: 'Caso de ensayo de actualizaciones',
+        justification: 'Necesidad de prueba independiente',
+        duplicateReason: 'Ensayo de notificación entre dos sesiones',
+        lines: [{ productId: 'agua', quantity: 1 }],
+      },
+    },
+    randomUUID(),
+  );
   const result = await written.json();
   assert.equal(written.status, 200, result.message ?? result.error);
   await waitFor(() => watcher.frames.includes('event: workspace\ndata: {}'));
-  t.diagnostic(`Aviso observado ${Math.round(performance.now() - changedAt)} ms desde el inicio del envío.`);
+  t.diagnostic(
+    `Aviso observado ${Math.round(performance.now() - changedAt)} ms desde el inicio del envío.`,
+  );
   const visible = await call(`/workspace?screen=${screen}`, sameCommunity);
   assert.equal(visible.status, 200);
-  assert.ok((await visible.json()).requests.some(row => row.id === result.id));
+  assert.ok((await visible.json()).requests.some((row) => row.id === result.id));
 
   const logout = await call('/logout', sameCommunity, {});
   assert.equal(logout.status, 200);
@@ -106,5 +143,8 @@ test('SSE sólo notifica cambios proyectados y cierra el flujo al terminar la se
   assert.equal(watcher.error, undefined);
   assert.equal(unrelated.error, undefined);
   assert.equal(unrelated.closed, false);
-  assert.ok(unrelated.frames.every(frame => frame.startsWith(':')), 'La comunidad ajena sólo recibió comentarios de conexión.');
+  assert.ok(
+    unrelated.frames.every((frame) => frame.startsWith(':')),
+    'La comunidad ajena sólo recibió comentarios de conexión.',
+  );
 });

@@ -3,6 +3,9 @@
 **/dist
 **/.local
 **/.backups
+**/.aws
+**/.codex
+**/.agents
 **/.env
 **/.env.*
 **/accounts.json
@@ -14,3 +17,6 @@ tests
 **/*.sqlite
 **/*.sqlite-wal
 **/*.sqlite-shm
+
+apps/api/src/data/peru/districts-*.json.gz
+!apps/api/src/data/peru/districts-20.json.gz

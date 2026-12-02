@@ -11,7 +11,11 @@ if (codespaces) {
   const domain = process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN ?? '';
   const hostname = `${code}-${port}.${domain}`;
   const label = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i;
-  if (!label.test(code) || !domain.includes('.') || !hostname.split('.').every(part => label.test(part)))
+  if (
+    !label.test(code) ||
+    !domain.includes('.') ||
+    !hostname.split('.').every((part) => label.test(part))
+  )
     throw new Error('Faltan los datos del reenvío de puertos del Codespace.');
   origin = `https://${hostname}`;
 }
@@ -20,7 +24,7 @@ const npm = process.env.npm_execpath;
 if (!npm) throw new Error('Inicia la demostración con npm run demo.');
 const build = spawnSync(process.execPath, [npm, 'run', 'build'], {
   cwd: fileURLToPath(new URL('../', import.meta.url)),
-  env: { ...process.env, VITE_SHOW_PRACTICE_LABEL: 'true', VITE_DEMO_USERNAMES: '{}' },
+  env: { ...process.env, VITE_SHOW_PRACTICE_LABEL: 'true' },
   stdio: 'inherit',
 });
 if (build.error) throw build.error;

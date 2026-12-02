@@ -2,16 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { draftStorageKey, draftRetentionMs, hasPendingDraft, readStoredDraft, retireStoredDraft } from '../src/draft-storage.ts';
+import {
+  draftStorageKey,
+  draftRetentionMs,
+  hasPendingDraft,
+  readStoredDraft,
+  retireStoredDraft,
+} from '../apps/web/src/draft-storage.ts';
 
 function stored() {
   const entries = new Map();
   return {
-    get length() { return entries.size; },
-    key: index => [...entries.keys()][index] ?? null,
-    getItem: key => entries.get(key) ?? null,
+    get length() {
+      return entries.size;
+    },
+    key: (index) => [...entries.keys()][index] ?? null,
+    getItem: (key) => entries.get(key) ?? null,
     setItem: (key, value) => entries.set(key, value),
-    removeItem: key => entries.delete(key),
+    removeItem: (key) => entries.delete(key),
   };
 }
 const draft = draftStorageKey('persona:request:origen');
@@ -38,7 +46,13 @@ test('la caducidad protege los borradores asociados con un envío incierto', () 
 test('migrar un borrador conserva el original ante almacenamiento lleno o cambios concurrentes', () => {
   const storage = stored();
   storage.setItem(draft, rawDraft);
-  const reload = { ...storage, key: storage.key, setItem: () => { throw new Error('storage quota'); } };
+  const reload = {
+    ...storage,
+    key: storage.key,
+    setItem: () => {
+      throw new Error('storage quota');
+    },
+  };
   assert.throws(() => retireStoredDraft(reload, 'persona', draft, rawDraft, migrated), /quota/);
   assert.equal(storage.getItem(draft), rawDraft);
   storage.setItem(migrated, 'borrador nuevo');
@@ -52,23 +66,35 @@ test('migrar un borrador conserva el original ante almacenamiento lleno o cambio
 });
 
 test('el worker conserva un único documento público y deja fuera API, mapas y mutaciones', async () => {
-  const registered = new Map(), precached = [], removed = [];
+  const registered = new Map(),
+    precached = [],
+    removed = [];
   const origin = 'https://alivia.test';
   const publicFallback = 'Documento público de continuidad';
   let connected = true;
-  const worker = readFileSync(new URL('../public/alivia-offline-worker.js', import.meta.url), 'utf8');
+  const worker = readFileSync(
+    new URL('../apps/web/public/alivia-offline-worker.js', import.meta.url),
+    'utf8',
+  );
   runInNewContext(worker, {
-    self: { location: { origin }, addEventListener: (event, fn) => registered.set(event, fn),
-      skipWaiting: async () => {}, clients: { claim: async () => {} } },
+    self: {
+      location: { origin },
+      addEventListener: (event, fn) => registered.set(event, fn),
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    },
     caches: {
       open: async () => ({
-        add: async request => precached.push([request.url, request.credentials]),
-        match: async path => path === origin + '/alivia-sin-conexion.html' ? new Response(publicFallback) : undefined,
+        add: async (request) => precached.push([request.url, request.credentials]),
+        match: async (path) =>
+          path === origin + '/alivia-sin-conexion.html' ? new Response(publicFallback) : undefined,
       }),
       keys: async () => ['alivia-continuidad-v1', 'alivia-continuidad-anterior', 'otro-cache'],
-      delete: async name => removed.push(name),
+      delete: async (name) => removed.push(name),
     },
-    Response, Request, URL,
+    Response,
+    Request,
+    URL,
     fetch: async () => {
       if (!connected) throw new TypeError('Sin conexión');
       return new Response('Respuesta de red', { status: 503 });
@@ -76,7 +102,11 @@ test('el worker conserva un único documento público y deja fuera API, mapas y 
   });
   async function lifecycle(name) {
     let pending;
-    registered.get(name)({ waitUntil: value => { pending = value; } });
+    registered.get(name)({
+      waitUntil: (value) => {
+        pending = value;
+      },
+    });
     await pending;
   }
   await lifecycle('install');
@@ -86,8 +116,12 @@ test('el worker conserva un único documento público y deja fuera API, mapas y 
 
   function emit(path, method = 'GET', mode = 'navigate') {
     let response;
-    registered.get('fetch')({ request: { url: new URL(path, origin).href, method, mode },
-      respondWith: value => { response = value; } });
+    registered.get('fetch')({
+      request: { url: new URL(path, origin).href, method, mode },
+      respondWith: (value) => {
+        response = value;
+      },
+    });
     return response;
   }
   const navigation = '/comuna/solicitudes/una?n=1';

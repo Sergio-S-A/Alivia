@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.local/
+.backups/
+backups/
+.cache/
+.vite/
+tmp/
+test-results/
+playwright-report/
+.aws/
+.codex/
+.agents/
+package-lock.json
+docs/validation/
+apps/api/src/data/

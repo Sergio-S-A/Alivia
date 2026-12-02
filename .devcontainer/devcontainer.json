@@ -1,14 +1,22 @@
 {
   "name": "Alivía",
-  "build": { "dockerfile": "Dockerfile" },
+  "dockerComposeFile": ["../compose.yaml", "compose.yaml"],
+  "service": "workspace",
+  "runServices": ["postgres", "workspace"],
+  "workspaceFolder": "/workspace",
   "remoteUser": "node",
   "postCreateCommand": "npm ci",
-  "forwardPorts": [4173],
+  "forwardPorts": [4191, 5173],
   "portsAttributes": {
-    "4173": {
-      "label": "Alivía · demostración",
+    "4191": {
+      "label": "Alivía · API y web PostgreSQL",
       "protocol": "http",
       "onAutoForward": "openBrowserOnce"
+    },
+    "5173": {
+      "label": "Alivía · Vite",
+      "protocol": "http",
+      "onAutoForward": "notify"
     }
   },
   "otherPortsAttributes": { "onAutoForward": "ignore" }

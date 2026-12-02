@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AttemptLimits } from '../server/attempt-limits.mjs';
+import { AttemptLimits } from '../apps/api/src/attempt-limits.mjs';
 
 test('los intentos por cuenta y conexión mantienen ventanas independientes', () => {
   const attempts = new AttemptLimits();

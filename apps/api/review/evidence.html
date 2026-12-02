@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Alivía · Carga de evidencias</title>
+  <style>
+    body {
+      margin: 2rem auto;
+      padding: 0 1rem;
+      max-width: 38rem;
+      font:
+        1rem/1.5 system-ui,
+        sans-serif;
+      color: #163040;
+    }
+    form,
+    label {
+      display: grid;
+      gap: 0.5rem;
+    }
+    form {
+      gap: 0.9rem;
+    }
+    input,
+    button {
+      padding: 0.55rem;
+      font: inherit;
+    }
+    button {
+      color: white;
+      background: #005c70;
+      border: 0;
+      border-radius: 0.35rem;
+    }
+    output {
+      display: block;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      margin: 1rem 0;
+    }
+  </style>
+  <main>
+    <p><a href="/docs">Contratos de la API</a></p>
+    <h1>Cargar evidencia de recepción</h1>
+    <p>
+      Inicia sesión como Comunidad. Puedes reutilizar la sesión de OpenAPI y dejar vacíos los campos
+      de acceso.
+    </p>
+    <form>
+      <label>Usuario <input name="username" autocomplete="username" /></label>
+      <label
+        >Contraseña <input name="password" type="password" autocomplete="current-password"
+      /></label>
+      <label>Identificador del traslado <input name="dispatchId" required /></label>
+      <label
+        >Imagen o PDF <input name="file" type="file" accept="image/*,application/pdf" required
+      /></label>
+      <button>Cargar evidencia</button>
+    </form>
+    <output name="result" aria-live="polite"></output>
+  </main>
+  <script type="module" src="/revision/client.mjs"></script>
+</html>

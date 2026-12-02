@@ -1,0 +1,67 @@
+import { existsSync, statSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+// @ts-expect-error Both deployments share static asset compression and ETags.
+import { acceptsGzip, staticAsset } from '../static-assets.mjs';
+
+const mime: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+const route =
+  /^\/(?:$|(?:login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
+const asset =
+  /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|mark)\.jpg|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
+
+export function browserAssets(directory: string, origin: string) {
+  if (!existsSync(join(directory, 'index.html')))
+    throw new Error('Compila la web con npm run build.');
+  const tileOrigin = new URL(process.env.MAP_TILE_URL ?? 'https://tile.openstreetmap.org/').origin;
+  const isHttpsOrigin = new URL(origin).protocol === 'https:';
+  return (req: FastifyRequest, reply: FastifyReply) => {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const path = req.url.split('?')[0];
+      const page =
+        route.test(path) && !/^\/(?:admin\/emergencias|ong\/propuestas)(?:\/|$)/.test(path);
+      const relative = page ? 'index.html' : path.slice(1);
+      const file = join(directory, relative);
+      const type = mime[extname(relative)];
+      if (
+        (page || asset.test(relative)) &&
+        type &&
+        statSync(file, { throwIfNoEntry: false })?.isFile()
+      ) {
+        const { body, etag, gzip } = staticAsset(file, origin);
+        reply
+          .type(type)
+          .header('ETag', etag)
+          .header('Vary', 'Accept-Encoding')
+          .header('X-Frame-Options', 'DENY')
+          .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
+          .header(
+            'Cache-Control',
+            relative.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+          );
+        if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https')
+          reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+        if (type.startsWith('text/html'))
+          reply.header(
+            'Content-Security-Policy',
+            `default-src 'self'; img-src 'self' data: blob: ${tileOrigin}; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+          );
+        if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+        return gzip && acceptsGzip(req.headers['accept-encoding'])
+          ? reply.header('Content-Encoding', 'gzip').send(gzip)
+          : reply.send(body);
+      }
+    }
+    return reply.code(404).send({ error: 'Recurso no disponible.', code: 'HTTP_404' });
+  };
+}

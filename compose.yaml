@@ -7,9 +7,41 @@ services:
     environment:
       PUBLIC_ORIGIN: http://127.0.0.1:4180
     ports:
-      - "127.0.0.1:4180:8080"
+      - '127.0.0.1:4180:8080'
     volumes:
       - demo-data:/app/.local
 
+  postgres:
+    image: postgres:16-alpine
+    profiles: [desarrollo]
+    environment:
+      POSTGRES_DB: alivia_dev
+      POSTGRES_USER: alivia
+      POSTGRES_PASSWORD: alivia_dev
+    ports:
+      - '127.0.0.1:${ALIVIA_POSTGRES_PORT:-5434}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U alivia -d alivia_dev']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+
+  s3-local:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    profiles: [almacenamiento-pruebas]
+    command: ['mini', '-dir=/data']
+    environment:
+      AWS_ACCESS_KEY_ID: alivia-local
+      AWS_SECRET_ACCESS_KEY: alivia-local-synthetic-storage
+      S3_BUCKET: alivia-evidence
+    ports:
+      - '127.0.0.1:${ALIVIA_S3_PORT:-58333}:8333'
+    volumes:
+      - s3-test-data:/data
+
 volumes:
   demo-data:
+  postgres-dev-data:
+  s3-test-data:
