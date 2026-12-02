@@ -282,7 +282,7 @@ export function executeResponder(d, user, type, body) {
     );
     if (previous?.state === 'PENDING') fail('El registro de brigada ya está en revisión.', 409);
     const values = profile(body, true);
-    if (d.brigades.some((b) => sameBrigade(b, values)))
+    if (d.brigades.some((b) => b.active !== false && sameBrigade(b, values)))
       fail('Ya existe una brigada con ese nombre y zona. Solicita acceso a su equipo.', 409);
     const admission = previous ?? { id: id(), applicantId: user.id, createdAt: now() };
     Object.assign(admission, { profile: values, state: 'PENDING' });
@@ -510,7 +510,7 @@ export function executeResponder(d, user, type, body) {
       const next = profile(body);
       if (sameOrganizationProfile(brigade, next))
         return { message: 'No hay cambios para guardar.', unchanged: true };
-      if (d.brigades.some((b) => b.id !== brigade.id && sameBrigade(b, next)))
+      if (d.brigades.some((b) => b.id !== brigade.id && b.active !== false && sameBrigade(b, next)))
         fail('Ya existe una brigada con ese nombre y zona.', 409);
       delete brigade.administrativeArea;
       Object.assign(brigade, next);

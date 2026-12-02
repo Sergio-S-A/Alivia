@@ -51,7 +51,9 @@ export function BrigadeAdmissionPage(p: PageProps) {
   const homePath = canReturn ? `${prefixes[p.data.user.role]}/dashboard` : '/cuenta/dashboard';
   const approvedBrigade =
     p.data.user.role !== 'BRI' && pending?.state !== 'INVITED' && pending?.state !== 'PENDING'
-      ? p.data.brigadeMemberships?.at(-1)
+      ? p.data.brigadeMemberships
+          ?.filter((m) => p.data.brigades.find((b) => b.id === m.brigadeId)?.active !== false)
+          .at(-1)
       : undefined;
   return (
     <div className="focused-form-shell">
@@ -68,7 +70,7 @@ export function BrigadeAdmissionPage(p: PageProps) {
         </ol>
       )}
       <Header
-        title="Registrar mi brigada"
+        title={approvedBrigade ? 'Acceso de brigada' : 'Registrar mi brigada'}
         back={canReturn ? homePath : undefined}
         description={
           pending?.state === 'PENDING' || approvedBrigade
@@ -106,7 +108,7 @@ export function BrigadeAdmissionPage(p: PageProps) {
           </div>
         </Panel>
       ) : pending?.state === 'PENDING' ? (
-        <Panel title="Solicitud enviada · en revisión">
+        <Panel title="Solicitud enviada · en revisión" className="admission-status">
           <Meta
             items={[
               ['Brigada', pending.profile?.name],
@@ -637,6 +639,12 @@ export function AdminBrigades(p: PageProps) {
           <ErrorBox error={error} />
           <Meta
             items={[
+              ...(registered
+                ? ([['Estado', registered.active === false ? 'Desactivada' : 'Habilitada']] as [
+                    string,
+                    string,
+                  ][])
+                : []),
               ['Contacto', profile.contact ?? 'Sin dato'],
               [registered ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'],
               ['Usuario', person?.username ?? person?.email ?? 'Sin dato'],
@@ -653,11 +661,6 @@ export function AdminBrigades(p: PageProps) {
                 : []),
             ]}
           />
-          {registered && (
-            <span className={`badge ${registered.active === false ? 'neutral' : 'green'}`}>
-              {registered.active === false ? 'Desactivada' : 'Habilitada'}
-            </span>
-          )}
           {members.length > 0 && (
             <section className="admin-detail-section">
               <h3>Equipo de la brigada</h3>

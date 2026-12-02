@@ -73,6 +73,12 @@ function CommunityDetails({
         </section>
         <section className="admin-community-person" aria-label="Datos de la comunidad">
           <dl>
+            {community.active !== undefined && (
+              <div>
+                <dt>Estado</dt>
+                <dd>{community.active === false ? 'Desactivada' : 'Habilitada'}</dd>
+              </div>
+            )}
             <div>
               <dt>{personLabel}</dt>
               <dd>{person?.name ?? 'Sin dato'}</dd>
@@ -345,6 +351,9 @@ export function AdminCommunities(p: PageProps) {
 function RegisteredCommunities(p: PageProps) {
   const root = isRootAdmin(p.data.user);
   const [selected, setSelected] = useState<Commune | null>(null),
+    [status, setStatus] = useState<Commune | null>(null),
+    [reason, setReason] = useState(''),
+    [error, setError] = useState<unknown>(),
     [detailId, setDetailId] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 10;
@@ -355,6 +364,7 @@ function RegisteredCommunities(p: PageProps) {
     p.data.team?.find((m) => m.communeId === id && m.active && m.role === 'REPRESENTATIVE')?.person;
   return (
     <>
+      <ErrorBox error={error} />
       <Panel>
         {!p.data.communes.length && (
           <p className="empty-inline">Aún no hay comunidades registradas.</p>
@@ -363,6 +373,11 @@ function RegisteredCommunities(p: PageProps) {
           <AdminRecord
             key={community.id}
             name={community.name}
+            status={
+              <span className={`badge ${community.active === false ? 'neutral' : 'green'}`}>
+                {community.active === false ? 'Desactivada' : 'Habilitada'}
+              </span>
+            }
             facts={[
               ['Ubicación', territory(community)],
               ['Población', community.population],
@@ -371,13 +386,26 @@ function RegisteredCommunities(p: PageProps) {
             onDetails={() => setDetailId(community.id)}
             actions={
               root ? (
-                <button
-                  className="btn secondary"
-                  disabled={p.busy}
-                  onClick={() => setSelected(community)}
-                >
-                  Cambiar representante
-                </button>
+                <>
+                  <button
+                    className="btn secondary"
+                    disabled={p.busy || community.active === false}
+                    onClick={() => setSelected(community)}
+                  >
+                    Cambiar representante
+                  </button>
+                  <button
+                    className="btn secondary"
+                    disabled={p.busy}
+                    onClick={() => {
+                      setError(undefined);
+                      setStatus(community);
+                      setReason('');
+                    }}
+                  >
+                    {community.active === false ? 'Habilitar' : 'Desactivar'}
+                  </button>
+                </>
               ) : undefined
             }
           />
@@ -419,6 +447,46 @@ function RegisteredCommunities(p: PageProps) {
           </div>
           <RepresentativeChange {...p} commune={selected} done={() => setSelected(null)} />
         </DetailDialog>
+      )}
+      {status && (
+        <ConfirmDialog
+          title={status.active === false ? 'Habilitar comunidad' : 'Desactivar comunidad'}
+          label={status.active === false ? 'Habilitar' : 'Desactivar'}
+          confirmDisabled={!reason.trim()}
+          danger={status.active !== false}
+          busy={p.busy}
+          onClose={() => setStatus(null)}
+          onConfirm={async () => {
+            try {
+              await p.command('SET_COMMUNE_ACTIVE', {
+                id: status.id,
+                version: status.version ?? 1,
+                active: status.active === false,
+                reason,
+              });
+              setStatus(null);
+            } catch (err) {
+              setError(err);
+              setStatus(null);
+            }
+          }}
+        >
+          <p>{status.name}</p>
+          <label>
+            Motivo
+            <textarea
+              required
+              maxLength={2000}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+          <p className="field-hint">
+            {status.active === false
+              ? 'La comunidad volverá a quedar disponible para operar si su representante está activo.'
+              : 'Baja lógica reversible: se conserva todo el historial y solo procede sin aportes ni traslados pendientes.'}
+          </p>
+        </ConfirmDialog>
       )}
     </>
   );

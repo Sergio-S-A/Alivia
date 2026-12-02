@@ -451,7 +451,9 @@ function CommunityAdmissionPage(p: PageProps) {
   const homePath = canReturn ? `${prefixes[p.data.user.role]}/dashboard` : '/cuenta/dashboard';
   const approvedCommunity =
     p.data.user.role !== 'COM' && pending?.state !== 'INVITED' && pending?.state !== 'PENDING'
-      ? p.data.memberships?.at(-1)
+      ? p.data.memberships
+          ?.filter((m) => p.data.communes.find((c) => c.id === m.communeId)?.active !== false)
+          .at(-1)
       : undefined;
   return (
     <div className="focused-form-shell">
@@ -468,7 +470,7 @@ function CommunityAdmissionPage(p: PageProps) {
         </ol>
       )}
       <Header
-        title="Registrar mi comunidad"
+        title={approvedCommunity ? 'Acceso de comunidad' : 'Registrar mi comunidad'}
         back={canReturn ? homePath : undefined}
         description={
           pending?.state === 'PENDING' || approvedCommunity

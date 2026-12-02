@@ -1,5 +1,6 @@
 import './admin.css';
 import { useEffect, useState } from 'react';
+import { FileSpreadsheet, FileText } from 'lucide-react';
 import { api } from './api';
 import type { AdminActivityPage as ActivityData, PageProps } from './types';
 import { isRootAdmin } from './IdentityFields';
@@ -26,8 +27,47 @@ export default function AdminActivityPage(p: PageProps) {
   const [activity, setActivity] = useState<ActivityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null);
+  const [exportError, setExportError] = useState<unknown>(null);
 
   const root = isRootAdmin(p.data.user);
+
+  async function exportActivity(format: 'pdf' | 'xlsx') {
+    if (exporting) return;
+    setExporting(format);
+    setExportError(null);
+    try {
+      const params = new URLSearchParams({ format, scope });
+      if (scope === 'access' && actorId) params.set('actorId', actorId);
+      if (scope === 'operation' && category) params.set('category', category);
+      const response = await fetch(`/api/admin/activity/export?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(
+          body?.error || 'No pudimos generar el archivo de actividad. Intenta nuevamente.',
+        );
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') ?? '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename =
+        match?.[1] ?? `alivia-actividad-${scope === 'access' ? 'accesos' : 'operacion'}.${format}`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   useEffect(() => {
     setPage(1);
@@ -91,7 +131,31 @@ export default function AdminActivityPage(p: PageProps) {
 
   return (
     <>
-      <Header title="Actividad" />
+      <Header
+        title="Actividad"
+        action={
+          <div className="activity-export-actions">
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={exporting !== null}
+              onClick={() => void exportActivity('xlsx')}
+            >
+              <FileSpreadsheet size={16} aria-hidden="true" />
+              {exporting === 'xlsx' ? 'Exportando…' : 'Exportar Excel'}
+            </button>
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={exporting !== null}
+              onClick={() => void exportActivity('pdf')}
+            >
+              <FileText size={16} aria-hidden="true" />
+              {exporting === 'pdf' ? 'Exportando…' : 'Exportar PDF'}
+            </button>
+          </div>
+        }
+      />
 
       <div
         className="tabs registration-tabs"
@@ -121,7 +185,7 @@ export default function AdminActivityPage(p: PageProps) {
       </div>
 
       <section id="activity-panel" role="tabpanel" aria-labelledby={`activity-tab-${scope}`}>
-        <ErrorBox error={error} />
+        <ErrorBox error={exportError ?? error} />
 
         {scope === 'access' && summaries.length > 0 && (
           <div className="activity-actor-strip" aria-label="Resumen por administrador y gestor">

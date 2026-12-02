@@ -104,6 +104,7 @@ export const accountState = z.strictObject({
   version,
   state: z.enum(['ACTIVE', 'SUSPENDED', 'DELETED']),
   reason,
+  deactivateOwnedOrganizations: z.boolean().optional(),
 });
 export const tokenBody = z.strictObject({ token: invitationToken });
 export const invitation = z.strictObject({

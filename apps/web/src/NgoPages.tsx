@@ -205,7 +205,9 @@ export function NgoAdmissionPage(p: PageProps) {
   const homePath = canReturn ? `${prefixes[p.data.user.role]}/dashboard` : '/cuenta/dashboard';
   const approvedNgo =
     p.data.user.role !== 'ONG' && pending?.state !== 'INVITED' && pending?.state !== 'PENDING'
-      ? p.data.ngoMemberships?.at(-1)
+      ? p.data.ngoMemberships
+          ?.filter((m) => p.data.ngos.find((n) => n.id === m.ngoId)?.active !== false)
+          .at(-1)
       : undefined;
   return (
     <div className="focused-form-shell">
@@ -222,7 +224,7 @@ export function NgoAdmissionPage(p: PageProps) {
         </ol>
       )}
       <Header
-        title="Registrar mi ONG"
+        title={approvedNgo ? 'Acceso de ONG' : 'Registrar mi ONG'}
         back={canReturn ? homePath : undefined}
         description={
           pending?.state === 'PENDING' || approvedNgo
@@ -257,7 +259,7 @@ export function NgoAdmissionPage(p: PageProps) {
           </div>
         </Panel>
       ) : pending?.state === 'PENDING' ? (
-        <Panel title="Solicitud enviada · en revisión">
+        <Panel title="Solicitud enviada · en revisión" className="admission-status">
           <p>
             <strong>{pending.profile?.name}</strong>
           </p>
@@ -1023,7 +1025,8 @@ export function AdminNgos(p: PageProps) {
     : defaultTab;
   const [invite, setInvite] = useState(false),
     [rejected, setRejected] = useState<NgoAdmission | null>(null),
-    [selected, setSelected] = useState<NGO | null>(null);
+    [selected, setSelected] = useState<NGO | null>(null),
+    [status, setStatus] = useState<NGO | null>(null);
   const [detailId, setDetailId] = useState(''),
     [reason, setReason] = useState(''),
     [error, setError] = useState<unknown>();
@@ -1126,6 +1129,11 @@ export function AdminNgos(p: PageProps) {
                 <AdminRecord
                   key={ngo.id}
                   name={ngo.name}
+                  status={
+                    <span className={`badge ${ngo.active === false ? 'neutral' : 'green'}`}>
+                      {ngo.active === false ? 'Desactivada' : 'Habilitada'}
+                    </span>
+                  }
                   facts={[
                     ['Localidad', formatPlace(ngo.zone) || ngo.zone],
                     ['Responsable', responsible(ngo.id)?.name],
@@ -1133,13 +1141,25 @@ export function AdminNgos(p: PageProps) {
                   onDetails={() => showDetails(ngo.id)}
                   actions={
                     isRootAdmin(p.data.user) ? (
-                      <button
-                        className="btn secondary"
-                        disabled={p.busy}
-                        onClick={() => setSelected(ngo)}
-                      >
-                        Cambiar responsable
-                      </button>
+                      <>
+                        <button
+                          className="btn secondary"
+                          disabled={p.busy || ngo.active === false}
+                          onClick={() => setSelected(ngo)}
+                        >
+                          Cambiar responsable
+                        </button>
+                        <button
+                          className="btn secondary"
+                          disabled={p.busy}
+                          onClick={() => {
+                            setStatus(ngo);
+                            setReason('');
+                          }}
+                        >
+                          {ngo.active === false ? 'Habilitar' : 'Desactivar'}
+                        </button>
+                      </>
                     ) : undefined
                   }
                 />
@@ -1187,6 +1207,12 @@ export function AdminNgos(p: PageProps) {
           <ErrorBox error={error} />
           <Meta
             items={[
+              ...(organization
+                ? ([['Estado', organization.active === false ? 'Desactivada' : 'Habilitada']] as [
+                    string,
+                    string,
+                  ][])
+                : []),
               ['Localidad', formatPlace(profile.zone) || 'Sin dato'],
               ['Contacto', profile.contact ?? 'Sin dato'],
               [organization ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'],
@@ -1264,6 +1290,46 @@ export function AdminNgos(p: PageProps) {
         <Editor title="Cambiar responsable de ONG" busy={p.busy} close={() => setSelected(null)}>
           <ResponsibleChange {...p} ngo={selected} done={() => setSelected(null)} />
         </Editor>
+      )}
+      {status && (
+        <ConfirmDialog
+          title={status.active === false ? 'Habilitar ONG' : 'Desactivar ONG'}
+          label={status.active === false ? 'Habilitar' : 'Desactivar'}
+          confirmDisabled={!reason.trim()}
+          danger={status.active !== false}
+          busy={p.busy}
+          onClose={() => setStatus(null)}
+          onConfirm={async () => {
+            try {
+              await p.command('SET_NGO_ACTIVE', {
+                id: status.id,
+                version: status.version ?? 1,
+                active: status.active === false,
+                reason,
+              });
+              setStatus(null);
+            } catch (error) {
+              setError(error);
+              setStatus(null);
+            }
+          }}
+        >
+          <p>{status.name}</p>
+          <label>
+            Motivo
+            <textarea
+              required
+              maxLength={2000}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+          <p className="field-hint">
+            {status.active === false
+              ? 'La ONG volverá a quedar disponible para operar si su responsable está activo.'
+              : 'Baja lógica reversible: se conserva todo el historial y solo procede sin aportes ni traslados pendientes.'}
+          </p>
+        </ConfirmDialog>
       )}
     </>
   );

@@ -71,6 +71,8 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 | `SET_BRIGADE_ACTIVE`           | Operativo | [responders](../../apps/api/src/responders.mjs)           |
 | `SET_CAP`                      | Operativo | [inventory](../../apps/api/src/inventory.mjs)             |
 | `SET_CENTER_ACTIVE`            | Operativo | [communities](../../apps/api/src/communities.mjs)         |
+| `SET_COMMUNE_ACTIVE`           | Operativo | [communities](../../apps/api/src/communities.mjs)         |
+| `SET_NGO_ACTIVE`               | Operativo | [ngos](../../apps/api/src/ngos.mjs)                       |
 | `SET_PRIMARY_ROLE`             | Operativo | [identity-access](../../apps/api/src/identity-access.mjs) |
 | `SET_WAREHOUSE_ACTIVE`         | Operativo | [ngos](../../apps/api/src/ngos.mjs)                       |
 | `SUBMIT_BRIGADE`               | Operativo | [responders](../../apps/api/src/responders.mjs)           |

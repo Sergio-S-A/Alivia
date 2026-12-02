@@ -114,7 +114,9 @@ function admit(d, admission, actor) {
   if (
     d.ngos.some(
       (n) =>
-        sameName(n.name, admission.profile.name) && sameName(n.zone ?? '', admission.profile.zone),
+        n.active !== false &&
+        sameName(n.name, admission.profile.name) &&
+        sameName(n.zone ?? '', admission.profile.zone),
     )
   )
     fail('Ya existe una ONG con ese nombre y localidad. Solicita acceso a su equipo.', 409);
@@ -221,6 +223,7 @@ export const ngoCommands = new Set([
   'UPDATE_NGO_MEMBER',
   'TRANSFER_NGO_RESPONSIBLE',
   'UPDATE_NGO',
+  'SET_NGO_ACTIVE',
   'SAVE_WAREHOUSE',
   'SET_WAREHOUSE_ACTIVE',
   'SWITCH_NGO',
@@ -242,7 +245,14 @@ export function executeNgo(d, user, type, body) {
       ...profile({ ...body, zone: administrativeArea.districtName }),
       administrativeArea,
     };
-    if (d.ngos.some((n) => sameName(n.name, values.name) && sameName(n.zone ?? '', values.zone)))
+    if (
+      d.ngos.some(
+        (n) =>
+          n.active !== false &&
+          sameName(n.name, values.name) &&
+          sameName(n.zone ?? '', values.zone),
+      )
+    )
       fail('Ya existe una ONG con ese nombre y localidad. Solicita acceso a su equipo.', 409);
     const admission = previous ?? { id: id(), applicantId: user.id, createdAt: now() };
     admission.profile = values;
@@ -532,6 +542,68 @@ export function executeNgo(d, user, type, body) {
             : 'Almacén desactivado.',
     };
   }
+  if (type === 'SET_NGO_ACTIVE') {
+    requireRole(user, 'ADMIN');
+    only(body, ['id', 'version', 'active', 'reason']);
+    const ngo = d.ngos.find((n) => n.id === body.id);
+    if (!ngo) fail('ONG no disponible.', 404);
+    if ((ngo.version ?? 1) !== body.version) fail('La ONG cambió. Revisa la versión vigente.', 409);
+    if (
+      typeof body.active !== 'boolean' ||
+      body.active === (ngo.active !== false) ||
+      !text(body.reason, 2000)
+    )
+      fail('Indica el estado y el motivo del cambio.', 422);
+    if (!body.active) {
+      const hasOpen =
+        d.assignments.some(
+          (a) =>
+            a.ngoId === ngo.id &&
+            ['RESERVADA', 'SALIDA_AUTORIZADA', 'EN_ENTREGA'].includes(a.state),
+        ) ||
+        d.dispatches.some(
+          (x) =>
+            x.ngoId === ngo.id &&
+            !['CANCELADO', 'DEVUELTO', 'CONCILIADO', 'RETIRO_IMPOSIBLE'].includes(x.state) &&
+            !d.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
+        );
+      if (hasOpen) fail('Concilia los aportes o traslados pendientes antes de desactivar.', 409);
+    } else {
+      const activeResp = d.ngoMemberships.some(
+        (m) =>
+          m.ngoId === ngo.id &&
+          m.active &&
+          m.role === 'RESPONSIBLE' &&
+          d.users.some((u) => u.id === m.userId && u.active),
+      );
+      if (!activeResp) fail('La organización requiere una persona responsable activa.', 409);
+      if (
+        d.ngos.some(
+          (n) =>
+            n.id !== ngo.id &&
+            n.active !== false &&
+            sameName(n.name, ngo.name) &&
+            sameName(n.zone ?? '', ngo.zone ?? ''),
+        )
+      )
+        fail('Ya existe otra organización activa con ese nombre en el mismo distrito.', 409);
+    }
+    ngo.active = body.active;
+    ngo.version = (ngo.version ?? 1) + 1;
+    for (const member of d.ngoMemberships.filter((m) => m.ngoId === ngo.id && m.active)) {
+      const person = d.users.find((u) => u.id === member.userId);
+      if (!person) continue;
+      person.authVersion = (person.authVersion ?? 0) + 1;
+      if (!body.active && person.role === 'ONG' && person.entityId === ngo.id)
+        selectRemainingContext(d, person);
+    }
+    audit(d, user, 'ORGANIZACION_ESTADO_ACTUALIZADO', ngo.id, {
+      kind: 'ONG',
+      active: ngo.active,
+      reason: body.reason.trim(),
+    });
+    return { message: ngo.active ? 'ONG habilitada.' : 'ONG desactivada.' };
+  }
   fail('Operación desconocida.', 404);
 }
 export function ngoView(d, user) {
@@ -541,7 +613,12 @@ export function ngoView(d, user) {
   return {
     ngoAccessVersion: d.ngoAccessVersion ?? null,
     ngoMemberships: (d.ngoMemberships ?? [])
-      .filter((m) => m.userId === user.id && m.active)
+      .filter(
+        (m) =>
+          m.userId === user.id &&
+          m.active &&
+          d.ngos.some((n) => n.id === m.ngoId && n.active !== false),
+      )
       .map((m) => ({ ...m, ngoName: d.ngos.find((n) => n.id === m.ngoId)?.name })),
     ngoTeam: manage
       ? d.ngoMemberships
