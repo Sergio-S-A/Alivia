@@ -9,6 +9,6 @@ export const piuraArea = {
 };
 
 export function supportPayload(state, requestId, warehouseId, lines) {
-  const request = state.requests.find(row => row.id === requestId);
+  const request = state.requests.find((row) => row.id === requestId);
   return { id: request.id, version: request.version, warehouseId, lines: lines ?? request.lines };
 }

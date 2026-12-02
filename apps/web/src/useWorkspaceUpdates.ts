@@ -12,8 +12,13 @@ export function useWorkspaceUpdates(
   useEffect(() => {
     if (!identity || !screen) return;
     let source: EventSource | undefined;
-    let connected = false, openedOnce = false, retryAt = 0, refreshTimer: number | undefined;
-    let pending = false, refreshing = false, disposed = false;
+    let connected = false,
+      openedOnce = false,
+      retryAt = 0,
+      refreshTimer: number | undefined;
+    let pending = false,
+      refreshing = false,
+      disposed = false;
     const visible = () => document.visibilityState === 'visible' && navigator.onLine;
 
     function flush() {
@@ -25,10 +30,13 @@ export function useWorkspaceUpdates(
       }
       pending = false;
       refreshing = true;
-      void callbacks.current.refresh().catch(() => {}).finally(() => {
-        refreshing = false;
-        if (pending && !disposed) enqueueRefresh();
-      });
+      void callbacks.current
+        .refresh()
+        .catch(() => {})
+        .finally(() => {
+          refreshing = false;
+          if (pending && !disposed) enqueueRefresh();
+        });
     }
 
     function enqueueRefresh() {
@@ -43,7 +51,8 @@ export function useWorkspaceUpdates(
     }
 
     function connect() {
-      if (!visible() || source || Date.now() < retryAt || typeof EventSource === 'undefined') return;
+      if (!visible() || source || Date.now() < retryAt || typeof EventSource === 'undefined')
+        return;
       const stream = new EventSource(`/api/workspace-events?screen=${encodeURIComponent(screen!)}`);
       source = stream;
       stream.onopen = () => {
@@ -53,7 +62,9 @@ export function useWorkspaceUpdates(
         // Catch the gap between the previous workspace read and subscribing.
         enqueueRefresh();
       };
-      stream.addEventListener('workspace', () => { if (source === stream) enqueueRefresh(); });
+      stream.addEventListener('workspace', () => {
+        if (source === stream) enqueueRefresh();
+      });
       stream.onerror = () => {
         if (source !== stream) return;
         const wasOpen = connected;
@@ -64,7 +75,10 @@ export function useWorkspaceUpdates(
     }
 
     function visibility() {
-      if (!visible()) { close(); return; }
+      if (!visible()) {
+        close();
+        return;
+      }
       connect();
       enqueueRefresh();
     }

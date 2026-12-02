@@ -15,11 +15,13 @@ export function workspaceFingerprint(entry) {
   return fingerprints.get(entry);
 }
 
-const scope = user => JSON.stringify([user.id, user.role, user.entityId]);
+const scope = (user) => JSON.stringify([user.id, user.role, user.entityId]);
 
 export function createWorkspaceEvents({ revision, snapshot, authenticate, activeSession }) {
-  const groups = new Map(), byUser = new Map();
-  let connections = 0, heartbeat = 0;
+  const groups = new Map(),
+    byUser = new Map();
+  let connections = 0,
+    heartbeat = 0;
 
   function write(res, frame) {
     if (!res.destroyed && !res.writableEnded && !res.write(frame)) res.destroy();
@@ -33,8 +35,9 @@ export function createWorkspaceEvents({ revision, snapshot, authenticate, active
     if (!groups.size) return;
     const pulse = ++heartbeat % 7 === 0;
     let current;
-    try { current = revision(); }
-    catch {
+    try {
+      current = revision();
+    } catch {
       for (const group of groups.values()) for (const { res } of group.clients) notifyAndClose(res);
       return;
     }
@@ -43,12 +46,22 @@ export function createWorkspaceEvents({ revision, snapshot, authenticate, active
       let user;
       for (const { req, res } of group.clients) {
         if (res.destroyed || res.writableEnded) continue;
-        if (!activeSession(req)) { notifyAndClose(res); continue; }
+        if (!activeSession(req)) {
+          notifyAndClose(res);
+          continue;
+        }
         if (changed || pulse) {
           let currentUser;
-          try { currentUser = authenticate(req); }
-          catch { notifyAndClose(res); continue; }
-          if (!currentUser || scope(currentUser) !== group.scope) { notifyAndClose(res); continue; }
+          try {
+            currentUser = authenticate(req);
+          } catch {
+            notifyAndClose(res);
+            continue;
+          }
+          if (!currentUser || scope(currentUser) !== group.scope) {
+            notifyAndClose(res);
+            continue;
+          }
           user ??= currentUser;
         }
         if (pulse) write(res, ': heartbeat\n\n');
@@ -71,13 +84,20 @@ export function createWorkspaceEvents({ revision, snapshot, authenticate, active
   timer.unref();
 
   function subscribe(req, res, user, screen) {
-    const authority = scope(user), key = JSON.stringify([authority, screen.pathname, screen.search]);
+    const authority = scope(user),
+      key = JSON.stringify([authority, screen.pathname, screen.search]);
     const count = byUser.get(user.id) ?? 0;
     let group = groups.get(key);
-    if (connections >= 192 || count >= 4 || !group && groups.size >= 48) return false;
+    if (connections >= 192 || count >= 4 || (!group && groups.size >= 48)) return false;
     if (!group) {
       const current = revision();
-      group = { scope: authority, screen, revision: current, fingerprint: snapshot(user, screen, current), clients: new Set() };
+      group = {
+        scope: authority,
+        screen,
+        revision: current,
+        fingerprint: snapshot(user, screen, current),
+        clients: new Set(),
+      };
       groups.set(key, group);
     }
     const client = { req, res };

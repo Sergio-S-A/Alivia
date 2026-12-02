@@ -24,7 +24,7 @@ const presetSet = new Set<string>(situationPresets);
 export function parseSituationValue(value: string): ParsedSituation {
   const parts = value
     .split(' · ')
-    .map(part => part.trim())
+    .map((part) => part.trim())
     .filter(Boolean);
   const selectedPresets: string[] = [];
   const customParts: string[] = [];
@@ -52,7 +52,7 @@ export function composeSituationValue(
   otherSelected: boolean,
   otherText: string,
 ): string {
-  const orderedPresets = situationPresets.filter(preset => selectedPresets.includes(preset));
+  const orderedPresets = situationPresets.filter((preset) => selectedPresets.includes(preset));
   const cleanedOther = otherSelected ? otherText.trim() : '';
   return cleanedOther ? [...orderedPresets, cleanedOther].join(' · ') : orderedPresets.join(' · ');
 }

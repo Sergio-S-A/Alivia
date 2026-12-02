@@ -137,7 +137,7 @@ export default function ExpiryDateInput({
           aria-label={label}
           disabled={disabled}
           value={text}
-          onChange={event => handleTextChange(event.target.value)}
+          onChange={(event) => handleTextChange(event.target.value)}
           className={invalid ? 'is-invalid' : undefined}
         />
         <div className="expiry-calendar-trigger">
@@ -159,7 +159,7 @@ export default function ExpiryDateInput({
             min={minDate}
             disabled={disabled}
             value={value}
-            onChange={event => {
+            onChange={(event) => {
               const next = event.target.value;
               setInvalid('');
               setText(isoToDisplay(next));

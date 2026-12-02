@@ -10,7 +10,7 @@ export function hasPendingDraft(storage: LocalDraftStorage, userId: string, key:
   const prefix = 'alivia:pending-command:' + userId;
   for (let index = 0; index < storage.length; index++) {
     const candidate = storage.key(index);
-    if (!candidate || candidate !== prefix && !candidate.startsWith(prefix + ':')) continue;
+    if (!candidate || (candidate !== prefix && !candidate.startsWith(prefix + ':'))) continue;
     const raw = storage.getItem(candidate);
     if (!raw) continue;
     try {
@@ -23,12 +23,18 @@ export function hasPendingDraft(storage: LocalDraftStorage, userId: string, key:
   return false;
 }
 
-export function readStoredDraft<T>(storage: LocalDraftStorage, userId: string, key: string, now = Date.now()): DraftRead<T> {
+export function readStoredDraft<T>(
+  storage: LocalDraftStorage,
+  userId: string,
+  key: string,
+  now = Date.now(),
+): DraftRead<T> {
   const raw = storage.getItem(key);
   if (raw === null) return { status: 'empty' };
   try {
     const parsed = JSON.parse(raw) as { value: T; savedAt: string };
-    if (!parsed || !Object.hasOwn(parsed, 'value') || typeof parsed.savedAt !== 'string') return { status: 'unreadable' };
+    if (!parsed || !Object.hasOwn(parsed, 'value') || typeof parsed.savedAt !== 'string')
+      return { status: 'unreadable' };
     const savedAt = Date.parse(parsed.savedAt);
     if (!Number.isFinite(savedAt)) return { status: 'unreadable' };
     const protectedDraft = hasPendingDraft(storage, userId, key);
@@ -43,7 +49,13 @@ export function readStoredDraft<T>(storage: LocalDraftStorage, userId: string, k
   }
 }
 
-export function retireStoredDraft(storage: LocalDraftStorage, userId: string, source: string, raw: string, destination?: string) {
+export function retireStoredDraft(
+  storage: LocalDraftStorage,
+  userId: string,
+  source: string,
+  raw: string,
+  destination?: string,
+) {
   if (storage.getItem(source) !== raw || hasPendingDraft(storage, userId, source)) return;
   if (destination) {
     if (storage.getItem(destination) !== null) return;

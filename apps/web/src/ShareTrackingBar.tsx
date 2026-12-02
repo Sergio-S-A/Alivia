@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { Check, Copy, ExternalLink, Share2, ShieldCheck } from 'lucide-react';
 import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
 
-export default function ShareTrackingBar({ requestId, communeName }: { requestId: string; communeName?: string }) {
+export default function ShareTrackingBar({
+  requestId,
+  communeName,
+}: {
+  requestId: string;
+  communeName?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const code = publicTrackingCode('request', requestId);
   const path = `/rastrear/${encodeURIComponent(code)}`;
@@ -19,22 +25,43 @@ export default function ShareTrackingBar({ requestId, communeName }: { requestId
     }
   }
 
-  return <section className="share-tracking-bar" aria-label="Enlace público de seguimiento">
-    <div className="share-tracking-info">
-      <span className="share-tracking-label"><ShieldCheck size={15} aria-hidden="true"/>Seguimiento público</span>
-      <code className="share-tracking-code">{code}</code>
-    </div>
-    <div className="share-tracking-actions">
-      <button type="button" className="btn secondary share-tracking-btn" onClick={() => void copy()}>
-        {copied ? <Check size={14} aria-hidden="true"/> : <Copy size={14} aria-hidden="true"/>}
-        {copied ? 'Copiado' : 'Copiar enlace'}
-      </button>
-      <a className="btn secondary share-tracking-btn" href={whatsapp} target="_blank" rel="noopener noreferrer">
-        <Share2 size={14} aria-hidden="true"/>WhatsApp
-      </a>
-      <a className="btn secondary share-tracking-btn" href={path} target="_blank" rel="noopener noreferrer">
-        <ExternalLink size={14} aria-hidden="true"/>Ver avance
-      </a>
-    </div>
-  </section>;
+  return (
+    <section className="share-tracking-bar" aria-label="Enlace público de seguimiento">
+      <div className="share-tracking-info">
+        <span className="share-tracking-label">
+          <ShieldCheck size={15} aria-hidden="true" />
+          Seguimiento público
+        </span>
+        <code className="share-tracking-code">{code}</code>
+      </div>
+      <div className="share-tracking-actions">
+        <button
+          type="button"
+          className="btn secondary share-tracking-btn"
+          onClick={() => void copy()}
+        >
+          {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          {copied ? 'Copiado' : 'Copiar enlace'}
+        </button>
+        <a
+          className="btn secondary share-tracking-btn"
+          href={whatsapp}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <Share2 size={14} aria-hidden="true" />
+          WhatsApp
+        </a>
+        <a
+          className="btn secondary share-tracking-btn"
+          href={path}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <ExternalLink size={14} aria-hidden="true" />
+          Ver avance
+        </a>
+      </div>
+    </section>
+  );
 }

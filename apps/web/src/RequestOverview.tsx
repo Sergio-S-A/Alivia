@@ -37,7 +37,7 @@ function isLineComplete(line: Balance) {
 }
 
 function productCategory(data: Data, productId: string) {
-  return data.products.find(p => p.id === productId)?.category?.trim() ?? '';
+  return data.products.find((p) => p.id === productId)?.category?.trim() ?? '';
 }
 
 export default function RequestOverview({
@@ -68,9 +68,9 @@ export default function RequestOverview({
   const hasTabs = Boolean(deliveriesPanel || detailsPanel);
 
   const currentStageIndex = useMemo(() => {
-    const active = stages.findIndex(s => s.status === 'current');
+    const active = stages.findIndex((s) => s.status === 'current');
     if (active >= 0) return active;
-    return stages.every(s => s.status === 'done') ? stages.length - 1 : 0;
+    return stages.every((s) => s.status === 'done') ? stages.length - 1 : 0;
   }, [stages]);
   const currentStage = stages[currentStageIndex];
 
@@ -96,7 +96,7 @@ export default function RequestOverview({
 
   const filteredBalance = useMemo(() => {
     const cleaned = query.trim().toLocaleLowerCase('es');
-    return request.balance.filter(line => {
+    return request.balance.filter((line) => {
       if (statusFilter === 'pending' && isLineComplete(line)) return false;
       if (statusFilter === 'complete' && !isLineComplete(line)) return false;
       const cat = productCategory(data, line.productId);
@@ -140,7 +140,7 @@ export default function RequestOverview({
   }, [request.balance]);
 
   function toggleRow(productId: string) {
-    setExpandedRows(prev => ({ ...prev, [productId]: !prev[productId] }));
+    setExpandedRows((prev) => ({ ...prev, [productId]: !prev[productId] }));
   }
 
   function resetProductFilters() {
@@ -224,8 +224,7 @@ export default function RequestOverview({
         <div>
           <h2>Productos solicitados</h2>
           <span className="request-products-count">
-            {request.balance.length}{' '}
-            {request.balance.length === 1 ? 'producto' : 'productos'}
+            {request.balance.length} {request.balance.length === 1 ? 'producto' : 'productos'}
           </span>
         </div>
         {showSearch && (
@@ -234,7 +233,7 @@ export default function RequestOverview({
             <input
               type="search"
               value={query}
-              onChange={event => {
+              onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(1);
               }}
@@ -324,7 +323,11 @@ export default function RequestOverview({
           )}
 
           {showCategoryFilters && (
-            <div className="request-filter-strip is-categories" role="group" aria-label="Filtrar por categoría">
+            <div
+              className="request-filter-strip is-categories"
+              role="group"
+              aria-label="Filtrar por categoría"
+            >
               <button
                 type="button"
                 className={`request-filter-pill is-subtle${categoryFilter === 'all' ? ' is-active' : ''}`}
@@ -357,9 +360,7 @@ export default function RequestOverview({
 
       {visibleLines.length === 0 ? (
         <div className="request-products-empty-box">
-          <p className="request-products-empty">
-            No hay productos que coincidan con este filtro.
-          </p>
+          <p className="request-products-empty">No hay productos que coincidan con este filtro.</p>
           {(query || statusFilter !== 'all' || categoryFilter !== 'all') && (
             <button type="button" className="btn text" onClick={resetProductFilters}>
               Mostrar todos los productos
@@ -371,7 +372,7 @@ export default function RequestOverview({
           id={productsId}
           className={`request-compact-list${visibleLines.length >= 4 ? ' is-grid' : ''}`}
         >
-          {visibleLines.map(line => (
+          {visibleLines.map((line) => (
             <RequestProduct
               key={line.productId}
               data={data}
@@ -569,7 +570,9 @@ function RequestProduct({
   ];
 
   return (
-    <li className={`request-compact-row${expanded ? ' is-open' : ''}${received ? ' is-complete' : ''}`}>
+    <li
+      className={`request-compact-row${expanded ? ' is-open' : ''}${received ? ' is-complete' : ''}`}
+    >
       <button
         type="button"
         className="request-row-trigger"
@@ -606,19 +609,10 @@ function RequestProduct({
           </div>
         </div>
 
-        <div
-          className="request-item-progress"
-          aria-label={`${name}: ${receivedPct}% recibido`}
-        >
+        <div className="request-item-progress" aria-label={`${name}: ${receivedPct}% recibido`}>
           <div className="request-progress-track is-thin">
-            <span
-              className="request-progress-committed"
-              style={{ width: `${committedPct}%` }}
-            />
-            <span
-              className="request-progress-received"
-              style={{ width: `${receivedPct}%` }}
-            />
+            <span className="request-progress-committed" style={{ width: `${committedPct}%` }} />
+            <span className="request-progress-received" style={{ width: `${receivedPct}%` }} />
           </div>
         </div>
       </button>

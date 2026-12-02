@@ -26,19 +26,19 @@ import { PriorityReason } from './AssessmentSummary';
 import { receiptStatus } from './ngo-workflow';
 
 const Support = deferredPage('SupportRequest', () =>
-  import('./SupportRequest').then(m => m.default),
+  import('./SupportRequest').then((m) => m.default),
 );
 const Assignment = deferredPage('AssignmentDetail', () =>
-  import('./OngPages').then(m => m.AssignmentDetail),
+  import('./OngPages').then((m) => m.AssignmentDetail),
 );
 const Dispatch = deferredPage('OngDispatchDetail', () =>
-  import('./OngPages').then(m => m.OngDispatchDetail),
+  import('./OngPages').then((m) => m.OngDispatchDetail),
 );
 const Receipt = deferredPage('ReceiptDetail', () =>
-  import('./ReceptionForm').then(m => m.ReceiptDetail),
+  import('./ReceptionForm').then((m) => m.ReceiptDetail),
 );
 const Brigade = deferredPage('BrigadeDispatchDetail', () =>
-  import('./BrigadaPages').then(m => m.BrigadeDispatchDetail),
+  import('./BrigadaPages').then((m) => m.BrigadeDispatchDetail),
 );
 
 export default function OperationCase(p: PageProps & { id: string; kind: string }) {
@@ -54,12 +54,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
       ...options,
       feedback: data.user.role === 'ONG' ? 'local' : options?.feedback,
     });
-    if (
-      data.user.role === 'ONG' &&
-      ['COMMIT_SUPPORT', 'PREPARE_DELIVERY'].includes(
-        type,
-      )
-    ) {
+    if (data.user.role === 'ONG' && ['COMMIT_SUPPORT', 'PREPARE_DELIVERY'].includes(type)) {
       setTransitionMessage(result.message);
     }
     if (type === 'COMMIT_SUPPORT' && result.id) setCommittedId(result.id);
@@ -68,26 +63,23 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   };
 
   const assignment = data.assignments.find(
-    x => x.id === (kind === 'asignaciones' ? id : committedId),
+    (x) => x.id === (kind === 'asignaciones' ? id : committedId),
   );
   const dispatch = data.dispatches.find(
-    x => x.id === (['despachos', 'recepciones'].includes(kind) ? id : assignment?.dispatchId),
+    (x) => x.id === (['despachos', 'recepciones'].includes(kind) ? id : assignment?.dispatchId),
   );
-  const requestId =
-    kind === 'solicitudes'
-      ? id
-      : (assignment?.requestId ?? dispatch?.requestId);
-  const request = data.requests.find(x => x.id === requestId);
-  const deliveries = data.dispatches.filter(x => x.requestId === requestId);
+  const requestId = kind === 'solicitudes' ? id : (assignment?.requestId ?? dispatch?.requestId);
+  const request = data.requests.find((x) => x.id === requestId);
+  const deliveries = data.dispatches.filter((x) => x.requestId === requestId);
   const [selected] = useState(dispatch?.id ?? '');
   const active =
-    deliveries.find(x => x.id === selected) ??
+    deliveries.find((x) => x.id === selected) ??
     dispatch ??
     deliveries.find(
-      x => x.arrivedAt && !data.receipts.some(r => r.dispatchId === x.id && r.final !== false),
+      (x) => x.arrivedAt && !data.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
     ) ??
-    deliveries.find(x => x.state === 'INTERRUMPIDO' || x.state === 'EN_TRANSITO') ??
-    deliveries.find(x => x.state === 'AUTORIZADO') ??
+    deliveries.find((x) => x.state === 'INTERRUMPIDO' || x.state === 'EN_TRANSITO') ??
+    deliveries.find((x) => x.state === 'AUTORIZADO') ??
     deliveries.at(-1);
 
   if (!requestId) {
@@ -142,7 +134,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           back={back}
           action={
             <div className="request-header-actions">
-              <Badge state={data.receipts.find(r => r.dispatchId === dispatch.id)?.state ?? dispatch.state} />
+              <Badge
+                state={
+                  data.receipts.find((r) => r.dispatchId === dispatch.id)?.state ?? dispatch.state
+                }
+              />
               <button
                 type="button"
                 className="btn secondary request-share-trigger"
@@ -177,16 +173,16 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
     const communeLabel = communeName(data, request.communeId);
     const requestHeading = request.situation?.trim() || 'Solicitud de ayuda';
     const arrivedPending = deliveries.find(
-      x =>
+      (x) =>
         x.state === 'LLEGADA_REGISTRADA' &&
         x.arrivedAt &&
-        !data.receipts.some(r => r.dispatchId === x.id && r.final !== false),
+        !data.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
     );
     const canConfirmInline = Boolean(
       arrivedPending &&
-        (!data.communityAccessVersion ||
-          data.user.communityRole === 'REPRESENTATIVE' ||
-          data.user.permissions?.includes('receipts')),
+      (!data.communityAccessVersion ||
+        data.user.communityRole === 'REPRESENTATIVE' ||
+        data.user.permissions?.includes('receipts')),
     );
 
     const headerActions = (
@@ -229,7 +225,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             <details className="request-revisions">
               <summary>Historial de correcciones ({request.revisions!.length})</summary>
               <ul>
-                {request.revisions!.map(revision => (
+                {request.revisions!.map((revision) => (
                   <li key={revision.version}>
                     Versión {revision.version}: {revision.reason}
                   </li>
@@ -245,9 +241,12 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
 
     const deliveriesList =
       deliveries.length > 0 ? (
-        <section className="request-deliveries community-deliveries" aria-label="Entregas asociadas">
+        <section
+          className="request-deliveries community-deliveries"
+          aria-label="Entregas asociadas"
+        >
           <h2>Entregas ({deliveries.length})</h2>
-          {deliveries.map(item => (
+          {deliveries.map((item) => (
             <Link
               className="community-delivery-link"
               key={item.id}
@@ -262,7 +261,8 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
               </div>
               <Badge
                 state={
-                  data.receipts.find(receipt => receipt.dispatchId === item.id)?.state ?? item.state
+                  data.receipts.find((receipt) => receipt.dispatchId === item.id)?.state ??
+                  item.state
                 }
               />
             </Link>
@@ -323,7 +323,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
 
   if (data.user.role === 'ONG' && request) {
     const state = receiptStatus(
-      data.receipts.find(r => r.dispatchId === dispatch?.id),
+      data.receipts.find((r) => r.dispatchId === dispatch?.id),
       dispatch?.preparationPending
         ? 'RESERVADA'
         : dispatch && !dispatch.withdrawnAt && !dispatch.acceptedAt

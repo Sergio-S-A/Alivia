@@ -83,11 +83,7 @@ export function InvitationShareCard({
   }
 
   return (
-    <div
-      ref={cardRef}
-      className={`invitation-result${compact ? ' is-compact' : ''}`}
-      role="status"
-    >
+    <div ref={cardRef} className={`invitation-result${compact ? ' is-compact' : ''}`} role="status">
       <div className="invitation-result-heading">
         <strong>{heading}</strong>
         <p>{description}</p>
@@ -119,16 +115,15 @@ export function InvitationShareCard({
         <div className="invitation-link-box">
           <label>
             Enlace de invitación
-            <input
-              ref={linkRef}
-              readOnly
-              value={link}
-              onFocus={event => event.target.select()}
-            />
+            <input ref={linkRef} readOnly value={link} onFocus={(event) => event.target.select()} />
           </label>
           <div className="invitation-actions">
             <button type="button" className="btn secondary" onClick={() => void copyLink()}>
-              {copied ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
+              {copied ? (
+                <Check size={17} aria-hidden="true" />
+              ) : (
+                <Copy size={17} aria-hidden="true" />
+              )}
               {copied ? 'Copiado' : 'Copiar enlace'}
             </button>
             {onCreateAnother && (

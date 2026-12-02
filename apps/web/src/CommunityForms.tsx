@@ -5,7 +5,11 @@ import type { AdministrativeArea, Commune, MapConfig, Point, MapContext } from '
 import { Alert, ErrorBox, FieldError } from './ui';
 import IntegerInput from './IntegerInput';
 import TerritorySelector from './TerritorySelector';
-import { administrativePayload, emptyAdministrativeArea, locateTerritoryPoint } from './administrative-cache';
+import {
+  administrativePayload,
+  emptyAdministrativeArea,
+  locateTerritoryPoint,
+} from './administrative-cache';
 import { useTerritoryCheck } from './useTerritoryCheck';
 import { CommunityDialog } from './CommunityFeedback';
 
@@ -87,7 +91,7 @@ export function PlaceFields({
     });
     if (onAutoArea && (fromGps || !administrativeArea?.districtCode)) {
       locateTerritoryPoint(position[0], position[1])
-        .then(result => {
+        .then((result) => {
           if (!result.area) return;
           onAutoArea(result.area);
           setDetectedLabel(
@@ -100,19 +104,23 @@ export function PlaceFields({
 
   function useCurrentLocation() {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoError('Tu navegador no permite obtener la ubicación automáticamente. Toca el mapa para marcar el punto.');
+      setGeoError(
+        'Tu navegador no permite obtener la ubicación automáticamente. Toca el mapa para marcar el punto.',
+      );
       return;
     }
     setLocating(true);
     setGeoError('');
     navigator.geolocation.getCurrentPosition(
-      pos => {
+      (pos) => {
         setLocating(false);
         pickCoordinates([pos.coords.latitude, pos.coords.longitude], true);
       },
       () => {
         setLocating(false);
-        setGeoError('No pudimos leer tu ubicación actual. Toca el mapa directamente para marcar el punto.');
+        setGeoError(
+          'No pudimos leer tu ubicación actual. Toca el mapa directamente para marcar el punto.',
+        );
       },
       { enableHighAccuracy: true, timeout: 10000 },
     );
@@ -130,7 +138,7 @@ export function PlaceFields({
             maxLength={600}
             placeholder="Ej. Local comunal o frente a la losa deportiva"
             value={value.reference}
-            onChange={e => onChange({ ...value, reference: e.target.value })}
+            onChange={(e) => onChange({ ...value, reference: e.target.value })}
           />
           <FieldError error={error} field="reference" />
         </label>
@@ -167,7 +175,8 @@ export function PlaceFields({
               onReady={
                 alwaysVisible
                   ? undefined
-                  : () => mapRegion.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                  : () =>
+                      mapRegion.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
               }
               point={point}
               map={map}
@@ -186,7 +195,9 @@ export function PlaceFields({
       )}
       {territoryCheck.status === 'outside' && (
         <Alert tone="warning">
-          El punto está fuera del límite referencial de {administrativeArea?.districtName ?? 'este distrito'}. Si es el lugar correcto, igual puedes guardar.
+          El punto está fuera del límite referencial de{' '}
+          {administrativeArea?.districtName ?? 'este distrito'}. Si es el lugar correcto, igual
+          puedes guardar.
         </Alert>
       )}
 
@@ -194,9 +205,7 @@ export function PlaceFields({
         {point && value.locationConfirmed ? (
           <>
             <CheckCircle2 size={16} aria-hidden="true" />
-            <span>
-              Ubicación marcada en el mapa{detectedLabel ? ` · ${detectedLabel}` : ''}
-            </span>
+            <span>Ubicación marcada en el mapa{detectedLabel ? ` · ${detectedLabel}` : ''}</span>
           </>
         ) : (
           <span>Falta marcar el punto en el mapa.</span>
@@ -251,7 +260,12 @@ export function DeclaredPoint({
   return (
     <div className="declared-point">
       <p>{place.geography?.reference}</p>
-      <button type="button" className="btn text" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="btn text"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
         Ver ubicación
       </button>
       {open && (
@@ -293,7 +307,7 @@ export function CommunityForm({
 }) {
   const [draft, setDraft, clear, warning, draftState] = useDraft(draftKey, {
     name: initial?.name ?? '',
-    zone: initial?.locality ?? (initial?.administrativeArea ? '' : initial?.zone ?? ''),
+    zone: initial?.locality ?? (initial?.administrativeArea ? '' : (initial?.zone ?? '')),
     administrativeArea: initial?.administrativeArea ?? emptyAdministrativeArea,
     population: initial?.population?.toString() ?? '',
     ...placeValues(initial),
@@ -304,21 +318,25 @@ export function CommunityForm({
 
   const hasUserChanges = Boolean(
     draft.name.trim() ||
-      draft.reference.trim() ||
-      draft.zone.trim() ||
-      draft.population.trim() ||
-      draft.latitude.trim() ||
-      draft.administrativeArea.departmentCode,
+    draft.reference.trim() ||
+    draft.zone.trim() ||
+    draft.population.trim() ||
+    draft.latitude.trim() ||
+    draft.administrativeArea.departmentCode,
   );
 
   return (
     <form
       className="community-form community-form-streamlined"
-      onSubmit={async e => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
         if (!point) {
-          setError(new Error('Toca el mapa o pulsa «Usar mi ubicación» para indicar dónde llegará la ayuda.'));
+          setError(
+            new Error(
+              'Toca el mapa o pulsa «Usar mi ubicación» para indicar dónde llegará la ayuda.',
+            ),
+          );
           return;
         }
         setError(null);
@@ -328,7 +346,9 @@ export function CommunityForm({
             zone: draft.zone,
             population: draft.population === '' ? null : Number(draft.population),
             ...placePayload({ ...draft, locationConfirmed: true }),
-            ...(territoryRequired ? { administrativeArea: administrativePayload(draft.administrativeArea) } : {}),
+            ...(territoryRequired
+              ? { administrativeArea: administrativePayload(draft.administrativeArea) }
+              : {}),
             ...(initial ? { version: initial.version } : {}),
           });
           clear();
@@ -341,7 +361,9 @@ export function CommunityForm({
       {warning && <p role="status">{warning}</p>}
       {(initial ? draftState.dirty : draftState.restored) && hasUserChanges && (
         <div className="draft-state" role="status">
-          <span>{draftState.restored ? 'Borrador recuperado · sin guardar' : 'Cambios sin guardar'}</span>
+          <span>
+            {draftState.restored ? 'Borrador recuperado · sin guardar' : 'Cambios sin guardar'}
+          </span>
           <button type="button" className="btn text" onClick={draftState.discard}>
             Descartar cambios
           </button>
@@ -359,9 +381,9 @@ export function CommunityForm({
               maxLength={180}
               placeholder="Ej. A.H. Campo Verde o Sector El Arenal"
               value={draft.name}
-              onChange={e => {
+              onChange={(e) => {
                 const name = e.target.value;
-                setDraft(current => ({ ...current, name }));
+                setDraft((current) => ({ ...current, name }));
               }}
             />
             <FieldError error={error} field="name" />
@@ -372,8 +394,8 @@ export function CommunityForm({
           {territoryRequired ? (
             <TerritorySelector
               value={draft.administrativeArea}
-              change={administrativeArea => {
-                setDraft(current => ({ ...current, administrativeArea }));
+              change={(administrativeArea) => {
+                setDraft((current) => ({ ...current, administrativeArea }));
               }}
               error={error}
               legend="¿Dónde está ubicada?"
@@ -388,7 +410,7 @@ export function CommunityForm({
                 maxLength={200}
                 placeholder="Ej. Castilla, Piura"
                 value={draft.zone}
-                onChange={e => setDraft({ ...draft, zone: e.target.value })}
+                onChange={(e) => setDraft({ ...draft, zone: e.target.value })}
               />
               <FieldError error={error} field="zone" />
             </label>
@@ -401,11 +423,11 @@ export function CommunityForm({
             hideReference
             value={draft}
             onChange={({ latitude, longitude, locationConfirmed }) =>
-              setDraft(current => ({ ...current, latitude, longitude, locationConfirmed }))
+              setDraft((current) => ({ ...current, latitude, longitude, locationConfirmed }))
             }
             onAutoArea={
               territoryRequired
-                ? area => setDraft(current => ({ ...current, administrativeArea: area }))
+                ? (area) => setDraft((current) => ({ ...current, administrativeArea: area }))
                 : undefined
             }
             map={map}
@@ -423,9 +445,9 @@ export function CommunityForm({
               maxLength={600}
               placeholder="Ej. Local comunal o frente a la losa deportiva"
               value={draft.reference}
-              onChange={e => {
+              onChange={(e) => {
                 const reference = e.target.value;
-                setDraft(current => ({ ...current, reference }));
+                setDraft((current) => ({ ...current, reference }));
               }}
             />
             <FieldError error={error} field="reference" />
@@ -439,9 +461,9 @@ export function CommunityForm({
                   maxLength={200}
                   placeholder="Ej. Etapa II, Barrio Norte"
                   value={draft.zone}
-                  onChange={e => {
+                  onChange={(e) => {
                     const zone = e.target.value;
-                    setDraft(current => ({ ...current, zone }));
+                    setDraft((current) => ({ ...current, zone }));
                   }}
                 />
                 <FieldError error={error} field="zone" />
@@ -455,7 +477,7 @@ export function CommunityForm({
                 max={Number.MAX_SAFE_INTEGER}
                 placeholder="Ej. 150"
                 value={draft.population}
-                onValueChange={population => setDraft(current => ({ ...current, population }))}
+                onValueChange={(population) => setDraft((current) => ({ ...current, population }))}
               />
               <FieldError error={error} field="population" />
             </label>

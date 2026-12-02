@@ -49,7 +49,7 @@ export default function TerritorySelector({
     let active = true;
     const timer = window.setTimeout(() => {
       searchTerritory(trimmed)
-        .then(result => {
+        .then((result) => {
           if (active) setSuggestions(result.items);
         })
         .catch(() => {
@@ -83,9 +83,11 @@ export default function TerritorySelector({
     let active = true;
     setError(null);
     administrativeList('departments')
-      .then(result => {
+      .then((result) => {
         if (!active) return;
-        const options = piuraOnly ? result.items.filter(row => row.code === PIURA_DEPARTMENT_CODE) : result.items;
+        const options = piuraOnly
+          ? result.items.filter((row) => row.code === PIURA_DEPARTMENT_CODE)
+          : result.items;
         setDepartments(options);
         setMetadata(result.metadata);
         if (!result.metadata) return;
@@ -105,7 +107,7 @@ export default function TerritorySelector({
           current.current.change({ ...previous, catalogVersion: result.metadata.version });
         }
       })
-      .catch(err => {
+      .catch((err) => {
         if (active) setError(err);
       });
     return () => {
@@ -118,10 +120,10 @@ export default function TerritorySelector({
     setProvinces([]);
     if (value.departmentCode) {
       administrativeList('provinces', value.departmentCode)
-        .then(result => {
+        .then((result) => {
           if (active) setProvinces(result.items);
         })
-        .catch(err => {
+        .catch((err) => {
           if (active) setError(err);
         });
     }
@@ -135,10 +137,10 @@ export default function TerritorySelector({
     setDistricts([]);
     if (value.provinceCode) {
       administrativeList('districts', value.provinceCode)
-        .then(result => {
+        .then((result) => {
           if (active) setDistricts(result.items);
         })
-        .catch(err => {
+        .catch((err) => {
           if (active) setError(err);
         });
     }
@@ -170,7 +172,7 @@ export default function TerritorySelector({
               value={searchQuery}
               onFocus={() => setSuggestionsOpen(true)}
               onBlur={() => window.setTimeout(() => setSuggestionsOpen(false), 160)}
-              onChange={event => {
+              onChange={(event) => {
                 setSearchQuery(event.target.value);
                 setSuggestionsOpen(true);
               }}
@@ -191,15 +193,21 @@ export default function TerritorySelector({
           </label>
           {suggestionsOpen && suggestions.length > 0 && (
             <ul id={listboxId} role="listbox" className="territory-autocomplete-list">
-              {suggestions.map(item => (
-                <li key={item.districtCode} role="option" aria-selected={item.districtCode === value.districtCode}>
+              {suggestions.map((item) => (
+                <li
+                  key={item.districtCode}
+                  role="option"
+                  aria-selected={item.districtCode === value.districtCode}
+                >
                   <button
                     type="button"
-                    onMouseDown={event => event.preventDefault()}
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => applySuggestion(item)}
                   >
                     <strong>{item.districtName}</strong>
-                    <small>{item.provinceName} · {item.departmentName}</small>
+                    <small>
+                      {item.provinceName} · {item.departmentName}
+                    </small>
                   </button>
                 </li>
               ))}
@@ -214,8 +222,8 @@ export default function TerritorySelector({
             required
             value={value.departmentCode}
             disabled={piuraOnly || !departments.length}
-            onChange={event => {
-              const department = departments.find(row => row.code === event.target.value);
+            onChange={(event) => {
+              const department = departments.find((row) => row.code === event.target.value);
               change({
                 countryCode: 'PE',
                 catalogVersion: metadata?.version ?? value.catalogVersion,
@@ -230,7 +238,7 @@ export default function TerritorySelector({
             }}
           >
             <option value="">Elegir</option>
-            {departments.map(row => (
+            {departments.map((row) => (
               <option value={row.code} key={row.code}>
                 {row.name}
               </option>
@@ -244,9 +252,9 @@ export default function TerritorySelector({
               required
               value={value.provinceCode}
               disabled={!value.departmentCode || !provinces.length}
-              onChange={event => {
-                const department = departments.find(row => row.code === value.departmentCode);
-                const province = provinces.find(row => row.code === event.target.value);
+              onChange={(event) => {
+                const department = departments.find((row) => row.code === value.departmentCode);
+                const province = provinces.find((row) => row.code === event.target.value);
                 change({
                   ...value,
                   departmentName: value.departmentName ?? department?.name,
@@ -260,8 +268,8 @@ export default function TerritorySelector({
             >
               <option value="">Elegir</option>
               {provinces
-                .filter(row => row.departmentCode === value.departmentCode)
-                .map(row => (
+                .filter((row) => row.departmentCode === value.departmentCode)
+                .map((row) => (
                   <option value={row.code} key={row.code}>
                     {row.name}
                   </option>
@@ -276,10 +284,10 @@ export default function TerritorySelector({
               required
               value={value.districtCode}
               disabled={!value.provinceCode || !districts.length}
-              onChange={event => {
-                const department = departments.find(row => row.code === value.departmentCode);
-                const province = provinces.find(row => row.code === value.provinceCode);
-                const district = districts.find(row => row.code === event.target.value);
+              onChange={(event) => {
+                const department = departments.find((row) => row.code === value.departmentCode);
+                const province = provinces.find((row) => row.code === value.provinceCode);
+                const district = districts.find((row) => row.code === event.target.value);
                 change({
                   ...value,
                   departmentName: value.departmentName ?? department?.name,
@@ -292,8 +300,8 @@ export default function TerritorySelector({
             >
               <option value="">Elegir</option>
               {districts
-                .filter(row => row.provinceCode === value.provinceCode)
-                .map(row => (
+                .filter((row) => row.provinceCode === value.provinceCode)
+                .map((row) => (
                   <option value={row.code} key={row.code}>
                     {row.name}
                   </option>

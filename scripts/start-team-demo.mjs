@@ -11,7 +11,11 @@ if (codespaces) {
   const domain = process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN ?? '';
   const hostname = `${code}-${port}.${domain}`;
   const label = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i;
-  if (!label.test(code) || !domain.includes('.') || !hostname.split('.').every(part => label.test(part)))
+  if (
+    !label.test(code) ||
+    !domain.includes('.') ||
+    !hostname.split('.').every((part) => label.test(part))
+  )
     throw new Error('Faltan los datos del reenvío de puertos del Codespace.');
   origin = `https://${hostname}`;
 }

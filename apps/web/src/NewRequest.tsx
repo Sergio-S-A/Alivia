@@ -55,12 +55,12 @@ function RequestForm({
   routeEvent,
 }: PageProps & { draftKey: string; routeEvent: string }) {
   const initialEvent = data.emergencyAccessVersion
-    ? (data.emergencies.find(e => e.id === routeEvent && e.state === 'ACTIVA')?.id ?? '')
+    ? (data.emergencies.find((e) => e.id === routeEvent && e.state === 'ACTIVA')?.id ?? '')
     : routeEvent;
   const legacyKey = data.communityAccessVersion
     ? `${data.user.id}:request:${data.user.entityId}`
     : `${data.user.id}:request:${data.activeEmergencyId}`;
-  const community = data.communes.find(c => c.id === data.user.entityId);
+  const community = data.communes.find((c) => c.id === data.user.entityId);
 
   const [draft, setDraft, clearDraft, draftWarning, draftState] = useDraft<RequestDraft>(
     draftKey,
@@ -77,7 +77,7 @@ function RequestForm({
     },
     {
       legacyKey,
-      accepts: previous => {
+      accepts: (previous) => {
         const destination = requestDestination(data, previous.centerId);
         return (
           (previous.emergencyId || '') === routeEvent &&
@@ -112,10 +112,11 @@ function RequestForm({
   const sending = useRef(false);
 
   const destination = requestDestination(data, draft.centerId);
-  const duplicateError = reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
+  const duplicateError =
+    reviewError instanceof ApiError && Boolean(reviewError.fields.duplicateReason);
   const staleReview = Boolean(review && requestReviewChanged(data, review));
   const selectedLines = useMemo(
-    () => draft.lines.filter(line => line.quantity > 0),
+    () => draft.lines.filter((line) => line.quantity > 0),
     [draft.lines],
   );
   const selectedCount = selectedLines.length;
@@ -136,13 +137,13 @@ function RequestForm({
   }, [data.products]);
 
   const selectedProductIds = useMemo(
-    () => new Set(selectedLines.map(line => line.productId)),
+    () => new Set(selectedLines.map((line) => line.productId)),
     [selectedLines],
   );
 
   const filteredProducts = useMemo(() => {
     const query = catalogQuery.trim().toLocaleLowerCase('es');
-    return data.products.filter(product => {
+    return data.products.filter((product) => {
       if (catalogFilter === 'selected' && !selectedProductIds.has(product.id)) return false;
       if (
         catalogFilter !== 'all' &&
@@ -174,9 +175,9 @@ function RequestForm({
     setManualSaved(false);
     const exists = parsedSituation.selectedPresets.includes(option);
     const nextPresets = exists
-      ? parsedSituation.selectedPresets.filter(item => item !== option)
+      ? parsedSituation.selectedPresets.filter((item) => item !== option)
       : [...parsedSituation.selectedPresets, option];
-    setDraft(previous => ({
+    setDraft((previous) => ({
       ...previous,
       situation: composeSituationValue(nextPresets, otherSituationOpen, otherSituationText),
     }));
@@ -188,7 +189,7 @@ function RequestForm({
     setOtherSituationOpen(nextOpen);
     if (!nextOpen) {
       setOtherSituationText('');
-      setDraft(previous => ({
+      setDraft((previous) => ({
         ...previous,
         situation: composeSituationValue(parsedSituation.selectedPresets, false, ''),
       }));
@@ -200,7 +201,7 @@ function RequestForm({
   function updateOtherSituationText(nextText: string) {
     setManualSaved(false);
     setOtherSituationText(nextText);
-    setDraft(previous => ({
+    setDraft((previous) => ({
       ...previous,
       situation: composeSituationValue(parsedSituation.selectedPresets, true, nextText),
     }));
@@ -216,7 +217,7 @@ function RequestForm({
   }, [duplicateError]);
 
   function clearEditing(productId: string) {
-    setEditingQty(prev => {
+    setEditingQty((prev) => {
       if (!(productId in prev)) return prev;
       const next = { ...prev };
       delete next[productId];
@@ -228,18 +229,18 @@ function RequestForm({
     clearEditing(productId);
     setManualSaved(false);
     const qty = Math.max(0, Math.min(1_000_000_000, Math.trunc(nextQty)));
-    setDraft(previous => {
-      const exists = previous.lines.some(line => line.productId === productId);
+    setDraft((previous) => {
+      const exists = previous.lines.some((line) => line.productId === productId);
       if (qty === 0) {
         return {
           ...previous,
-          lines: previous.lines.filter(line => line.productId !== productId),
+          lines: previous.lines.filter((line) => line.productId !== productId),
         };
       }
       if (exists) {
         return {
           ...previous,
-          lines: previous.lines.map(item =>
+          lines: previous.lines.map((item) =>
             item.productId === productId ? { ...item, quantity: qty } : item,
           ),
         };
@@ -251,7 +252,7 @@ function RequestForm({
   function handleManualQuantity(productId: string, raw: string) {
     setManualSaved(false);
     if (raw === '' || raw === '0') {
-      setEditingQty(prev => ({ ...prev, [productId]: raw }));
+      setEditingQty((prev) => ({ ...prev, [productId]: raw }));
       return;
     }
     setQuantity(productId, Number(raw));
@@ -271,7 +272,7 @@ function RequestForm({
 
   function chooseDestination(centerId: string) {
     setManualSaved(false);
-    setDraft(previous => ({
+    setDraft((previous) => ({
       ...previous,
       centerId,
       destinationVersion: requestDestination(data, centerId)?.version,
@@ -281,7 +282,7 @@ function RequestForm({
 
   function goToStep2(e?: { preventDefault?: () => void }) {
     e?.preventDefault?.();
-    if (!draft.lines.some(line => line.quantity > 0)) {
+    if (!draft.lines.some((line) => line.quantity > 0)) {
       setError(
         new ApiError('Selecciona al menos un producto.', 422, {
           lines: 'Selecciona al menos un producto.',
@@ -315,18 +316,17 @@ function RequestForm({
     setError(new ApiError('Revisa los campos señalados.', 422, result.fields));
     requestAnimationFrame(() => {
       const field = form.current?.elements.namedItem(firstField) as HTMLElement | null;
-      const target =
-        field?.focus
-          ? field
-          : document.getElementById(
-              firstField === 'centerId'
-                ? 'request-destination'
-                : firstField === 'emergencyId'
-                  ? 'request-event'
-                  : firstField === 'situation'
-                    ? 'request-situation-group'
-                    : 'request-products',
-            );
+      const target = field?.focus
+        ? field
+        : document.getElementById(
+            firstField === 'centerId'
+              ? 'request-destination'
+              : firstField === 'emergencyId'
+                ? 'request-event'
+                : firstField === 'situation'
+                  ? 'request-situation-group'
+                  : 'request-products',
+          );
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'nearest' });
     });
@@ -362,9 +362,7 @@ function RequestForm({
     }
   }
 
-  const allowed = data.communityAccessVersion
-    ? data.user.permissions?.includes('requests')
-    : true;
+  const allowed = data.communityAccessVersion ? data.user.permissions?.includes('requests') : true;
   const savedTime = formatSavedTime(draftState.savedAt);
   const draftStatusText = draftWarning
     ? ''
@@ -398,11 +396,7 @@ function RequestForm({
                 >
                   Paso 1 de 2 · Productos{selectedCount > 0 ? ` (${selectedCount})` : ''}
                 </button>
-                <button
-                  type="button"
-                  className={step === 2 ? 'active' : ''}
-                  onClick={goToStep2}
-                >
+                <button type="button" className={step === 2 ? 'active' : ''} onClick={goToStep2}>
                   Paso 2 de 2 · Situación
                 </button>
               </div>
@@ -416,7 +410,7 @@ function RequestForm({
                       <input
                         type="search"
                         value={catalogQuery}
-                        onChange={event => handleCatalogSearch(event.target.value)}
+                        onChange={(event) => handleCatalogSearch(event.target.value)}
                         placeholder="Buscar producto…"
                         aria-label="Buscar producto en el catálogo"
                       />
@@ -500,8 +494,8 @@ function RequestForm({
                       )}
                     </div>
                   ) : (
-                    visibleProducts.map(product => {
-                      const index = draft.lines.findIndex(line => line.productId === product.id);
+                    visibleProducts.map((product) => {
+                      const index = draft.lines.findIndex((line) => line.productId === product.id);
                       const line = draft.lines[index];
                       const qty = line?.quantity ?? 0;
                       const isEditing = product.id in editingQty;
@@ -541,7 +535,7 @@ function RequestForm({
                                 name={`lines.${index >= 0 ? index : 0}.quantity`}
                                 min={0}
                                 value={inputVal}
-                                onValueChange={value => handleManualQuantity(product.id, value)}
+                                onValueChange={(value) => handleManualQuantity(product.id, value)}
                                 onBlur={() => handleQuantityBlur(product.id)}
                                 aria-label={`Cantidad de ${product.name}`}
                                 aria-describedby={`error-lines.${index}.quantity`}
@@ -575,8 +569,10 @@ function RequestForm({
                   />
 
                   {draft.lines
-                    .filter(line => !data.products.some(product => product.id === line.productId))
-                    .map(line => (
+                    .filter(
+                      (line) => !data.products.some((product) => product.id === line.productId),
+                    )
+                    .map((line) => (
                       <div className="request-missing-product" key={line.productId}>
                         <span>No disponible: {line.productId}</span>
                         <button
@@ -594,7 +590,7 @@ function RequestForm({
                   <details
                     className="request-extra"
                     open={extraOpen}
-                    onToggle={event => setExtraOpen(event.currentTarget.open)}
+                    onToggle={(event) => setExtraOpen(event.currentTarget.open)}
                   >
                     <summary>¿Necesitas otro artículo o nota?</summary>
                     <QuickChips
@@ -602,9 +598,9 @@ function RequestForm({
                       options={extraNeedPresets}
                       value={draft.justification}
                       multi
-                      onSelect={justification => {
+                      onSelect={(justification) => {
                         setManualSaved(false);
-                        setDraft(previous => ({ ...previous, justification }));
+                        setDraft((previous) => ({ ...previous, justification }));
                       }}
                     />
                     <label>
@@ -613,9 +609,12 @@ function RequestForm({
                         maxLength={4000}
                         placeholder="Ej. 20 pañales talla M, medicinas…"
                         value={draft.justification}
-                        onChange={event => {
+                        onChange={(event) => {
                           setManualSaved(false);
-                          setDraft(previous => ({ ...previous, justification: event.target.value }));
+                          setDraft((previous) => ({
+                            ...previous,
+                            justification: event.target.value,
+                          }));
                         }}
                       />
                       <FieldError error={error} field="justification" />
@@ -626,7 +625,11 @@ function RequestForm({
 
               {step === 2 && (
                 <div className="request-essentials">
-                  <div className="request-situation-block" id="request-situation-group" tabIndex={-1}>
+                  <div
+                    className="request-situation-block"
+                    id="request-situation-group"
+                    tabIndex={-1}
+                  >
                     <span className="request-situation-label" id="request-situation-heading">
                       ¿Qué está pasando?
                     </span>
@@ -635,7 +638,7 @@ function RequestForm({
                       role="group"
                       aria-labelledby="request-situation-heading"
                     >
-                      {situationPresets.map(option => {
+                      {situationPresets.map((option) => {
                         const active = parsedSituation.selectedPresets.includes(option);
                         return (
                           <button
@@ -672,7 +675,7 @@ function RequestForm({
                           maxLength={4000}
                           placeholder="Ej. Techo colapsado o acceso cortado"
                           value={otherSituationText}
-                          onChange={event => updateOtherSituationText(event.target.value)}
+                          onChange={(event) => updateOtherSituationText(event.target.value)}
                           aria-describedby="error-situation"
                         />
                       </label>
@@ -683,17 +686,17 @@ function RequestForm({
                   <RequestPopulation
                     value={draft.population}
                     unknown={draft.populationUnknown === true}
-                    change={population => {
+                    change={(population) => {
                       setManualSaved(false);
-                      setDraft(previous => ({ ...previous, population }));
+                      setDraft((previous) => ({ ...previous, population }));
                     }}
-                    setUnknown={populationUnknown => {
+                    setUnknown={(populationUnknown) => {
                       setManualSaved(false);
-                      setDraft(previous => ({ ...previous, populationUnknown }));
+                      setDraft((previous) => ({ ...previous, populationUnknown }));
                     }}
                     onUpdate={({ population, populationUnknown }) => {
                       setManualSaved(false);
-                      setDraft(previous => ({ ...previous, population, populationUnknown }));
+                      setDraft((previous) => ({ ...previous, population, populationUnknown }));
                     }}
                     error={error}
                   />
@@ -748,8 +751,8 @@ function RequestForm({
               </p>
             ) : (
               <ul className="request-selected-list">
-                {selectedLines.map(line => {
-                  const product = data.products.find(p => p.id === line.productId);
+                {selectedLines.map((line) => {
+                  const product = data.products.find((p) => p.id === line.productId);
                   return (
                     <li key={line.productId}>
                       <span className="request-selected-qty">{num(line.quantity)}</span>
@@ -831,19 +834,18 @@ function RequestForm({
           </aside>
 
           {step === 1 && selectedCount > 0 && (
-            <div className="request-mobile-bar" role="region" aria-label="Resumen rápido de selección">
+            <div
+              className="request-mobile-bar"
+              role="region"
+              aria-label="Resumen rápido de selección"
+            >
               <div className="request-mobile-bar-info">
                 <strong>
                   {selectedCount} {selectedCount === 1 ? 'producto' : 'productos'}
                 </strong>
                 <span>{num(totalSelectedUnits)} unidades</span>
               </div>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={goToStep2}
-              >
+              <button type="button" className="btn primary" disabled={busy} onClick={goToStep2}>
                 Continuar
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
@@ -853,61 +855,56 @@ function RequestForm({
       )}
 
       {allowed && dialog && (
-        <CommunityDialog
-          title="Lugar de entrega"
-          busy={busy}
-          close={() => setDialog(undefined)}
-        >
+        <CommunityDialog title="Lugar de entrega" busy={busy} close={() => setDialog(undefined)}>
           <>
             <div className="request-place-options">
-                {[
-                  ...data.communes
-                    .filter(c => c.id === data.user.entityId)
-                    .map(c => ({ ...c, centerId: '' })),
-                  ...(data.centers
-                    ?.filter(c => c.active)
-                    .map(c => ({ ...c, centerId: c.id })) ?? []),
-                ].map(place => (
-                  <button
-                    type="button"
-                    className="request-place-option"
-                    key={place.id}
-                    onClick={() => chooseDestination(place.centerId)}
-                  >
-                    <span>
-                      <strong>{place.name}</strong>
-                      {place.geography?.reference && place.geography.reference !== place.name && (
-                        <small>{place.geography.reference}</small>
-                      )}
-                    </span>
-                    {draft.centerId === place.centerId && <Check size={18} />}
-                  </button>
-                ))}
-              </div>
-              <details
-                className="details request-destination-map"
-                onToggle={event => {
-                  if (event.currentTarget.open) requestMap(true);
-                }}
-              >
-                <summary>Ver mapa de lugares</summary>
-                {mapRequested && (
-                  <Suspense fallback={<p role="status">Cargando mapa…</p>}>
-                    <PointMap
-                      caption={<strong>{destination?.name}</strong>}
-                      exitFullscreenOnSiteSelect
-                      map={data.map}
-                      point={destination?.position ?? null}
-                      focusKey={destination?.id}
-                      sites={data.centers?.filter(c => c.active) ?? []}
-                      selectedSiteId={draft.centerId}
-                      onSiteSelect={chooseDestination}
-                      context={community}
-                      administrativeArea={destination?.administrativeArea}
-                    />
-                  </Suspense>
-                )}
-              </details>
+              {[
+                ...data.communes
+                  .filter((c) => c.id === data.user.entityId)
+                  .map((c) => ({ ...c, centerId: '' })),
+                ...(data.centers?.filter((c) => c.active).map((c) => ({ ...c, centerId: c.id })) ??
+                  []),
+              ].map((place) => (
+                <button
+                  type="button"
+                  className="request-place-option"
+                  key={place.id}
+                  onClick={() => chooseDestination(place.centerId)}
+                >
+                  <span>
+                    <strong>{place.name}</strong>
+                    {place.geography?.reference && place.geography.reference !== place.name && (
+                      <small>{place.geography.reference}</small>
+                    )}
+                  </span>
+                  {draft.centerId === place.centerId && <Check size={18} />}
+                </button>
+              ))}
+            </div>
+            <details
+              className="details request-destination-map"
+              onToggle={(event) => {
+                if (event.currentTarget.open) requestMap(true);
+              }}
+            >
+              <summary>Ver mapa de lugares</summary>
+              {mapRequested && (
+                <Suspense fallback={<p role="status">Cargando mapa…</p>}>
+                  <PointMap
+                    caption={<strong>{destination?.name}</strong>}
+                    exitFullscreenOnSiteSelect
+                    map={data.map}
+                    point={destination?.position ?? null}
+                    focusKey={destination?.id}
+                    sites={data.centers?.filter((c) => c.active) ?? []}
+                    selectedSiteId={draft.centerId}
+                    onSiteSelect={chooseDestination}
+                    context={community}
+                    administrativeArea={destination?.administrativeArea}
+                  />
+                </Suspense>
+              )}
+            </details>
           </>
         </CommunityDialog>
       )}
@@ -937,9 +934,7 @@ function RequestForm({
               )}
           </div>
           {staleReview && (
-            <Alert tone="warning">
-              El destino cambió. Vuelve a revisar antes de enviar.
-            </Alert>
+            <Alert tone="warning">El destino cambió. Vuelve a revisar antes de enviar.</Alert>
           )}
           <ErrorBox error={reviewError} reveal={!duplicateError} />
           {duplicateError && (
@@ -950,7 +945,9 @@ function RequestForm({
                 rows={2}
                 maxLength={2000}
                 value={draft.duplicateReason}
-                onChange={event => setDraft(previous => ({ ...previous, duplicateReason: event.target.value }))}
+                onChange={(event) =>
+                  setDraft((previous) => ({ ...previous, duplicateReason: event.target.value }))
+                }
               />
               <FieldError error={reviewError} field="duplicateReason" />
             </label>

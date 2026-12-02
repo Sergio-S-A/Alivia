@@ -94,14 +94,14 @@ export const brigadeRolePresets: RolePreset<BrigadePermission>[] = [
 function samePermissionSet<P extends string>(a: readonly P[], b: readonly P[]): boolean {
   if (a.length !== b.length) return false;
   const setA = new Set(a);
-  return b.every(item => setA.has(item));
+  return b.every((item) => setA.has(item));
 }
 
 export function matchRolePreset<P extends string>(
   permissions: readonly P[],
   presets: readonly RolePreset<P>[],
 ): RolePreset<P> | undefined {
-  return presets.find(preset => samePermissionSet(preset.permissions, permissions));
+  return presets.find((preset) => samePermissionSet(preset.permissions, permissions));
 }
 
 export function describeMemberRole<P extends string>(
@@ -115,7 +115,7 @@ export function describeMemberRole<P extends string>(
   }
   return {
     title: 'Rol personalizado',
-    summary: permissions.map(key => labels[key]).join(' · '),
+    summary: permissions.map((key) => labels[key]).join(' · '),
   };
 }
 
@@ -134,8 +134,8 @@ export function RolePresetSelector<P extends string>({
   labels: Record<P, string>;
   legend?: string;
 }) {
-  const availablePresets = presets.filter(preset =>
-    preset.permissions.every(permission => allowed.includes(permission)),
+  const availablePresets = presets.filter((preset) =>
+    preset.permissions.every((permission) => allowed.includes(permission)),
   );
   const matched = matchRolePreset(value, availablePresets);
   const [customOpen, setCustomOpen] = useState(!matched && value.length > 0);
@@ -145,13 +145,10 @@ export function RolePresetSelector<P extends string>({
     <fieldset className="permission-fields role-preset-fields">
       <legend>{legend}</legend>
       <div className="role-preset-grid" role="radiogroup" aria-label={legend}>
-        {availablePresets.map(preset => {
+        {availablePresets.map((preset) => {
           const active = matched?.id === preset.id;
           return (
-            <label
-              key={preset.id}
-              className={`role-preset-card${active ? ' is-selected' : ''}`}
-            >
+            <label key={preset.id} className={`role-preset-card${active ? ' is-selected' : ''}`}>
               <input
                 type="radio"
                 name={groupName}
@@ -173,23 +170,23 @@ export function RolePresetSelector<P extends string>({
             type="button"
             className="btn text role-custom-toggle"
             aria-expanded={customOpen}
-            onClick={() => setCustomOpen(open => !open)}
+            onClick={() => setCustomOpen((open) => !open)}
           >
             <SlidersHorizontal size={14} aria-hidden="true" />
             {customOpen ? 'Ocultar permisos puntuales' : 'Ajustar permisos puntuales'}
           </button>
           {customOpen && (
             <div className="role-custom-checks">
-              {allowed.map(permission => (
+              {allowed.map((permission) => (
                 <label key={permission} className="check">
                   <input
                     type="checkbox"
                     checked={value.includes(permission)}
-                    onChange={event =>
+                    onChange={(event) =>
                       onChange(
                         event.target.checked
                           ? [...value, permission]
-                          : value.filter(item => item !== permission),
+                          : value.filter((item) => item !== permission),
                       )
                     }
                   />

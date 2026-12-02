@@ -46,7 +46,7 @@ export default function RequestPopulation({
         label="Personas afectadas aproximadas"
         options={presets}
         value={active}
-        onSelect={picked => {
+        onSelect={(picked) => {
           if (!picked || picked === 'Por confirmar') {
             commit('', true);
             return;
@@ -63,7 +63,7 @@ export default function RequestPopulation({
             min={1}
             max={1_000_000}
             value={unknown ? '' : value}
-            onValueChange={next => {
+            onValueChange={(next) => {
               const cleaned = next.trim();
               if (!cleaned) {
                 commit('', true);

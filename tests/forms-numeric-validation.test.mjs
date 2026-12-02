@@ -24,13 +24,41 @@ test('sanitizeNonNegativeInteger bloquea negativos, letras, decimales y símbolo
   assert.deepEqual(sanitizeNonNegativeInteger('-5'), { value: '5', accepted: true, reason: 'ok' });
   assert.deepEqual(sanitizeNonNegativeInteger('-'), { value: '', accepted: true, reason: 'ok' });
   assert.deepEqual(sanitizeNonNegativeInteger('abc'), { value: '', accepted: true, reason: 'ok' });
-  assert.deepEqual(sanitizeNonNegativeInteger('1e5'), { value: '15', accepted: true, reason: 'ok' });
-  assert.deepEqual(sanitizeNonNegativeInteger('12.5'), { value: '125', accepted: true, reason: 'ok' });
-  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 0 }), { value: '0', accepted: true, reason: 'ok' });
-  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 1 }), { value: '', accepted: false, reason: 'min-zero' });
-  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 0, excludeZero: true }), { value: '', accepted: false, reason: 'min-zero' });
-  assert.deepEqual(sanitizeNonNegativeInteger('50', { min: 1, max: 20 }), { value: '50', accepted: false, reason: 'max' });
-  assert.deepEqual(sanitizeNonNegativeInteger('20', { min: 1, max: 20 }), { value: '20', accepted: true, reason: 'ok' });
+  assert.deepEqual(sanitizeNonNegativeInteger('1e5'), {
+    value: '15',
+    accepted: true,
+    reason: 'ok',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('12.5'), {
+    value: '125',
+    accepted: true,
+    reason: 'ok',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 0 }), {
+    value: '0',
+    accepted: true,
+    reason: 'ok',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 1 }), {
+    value: '',
+    accepted: false,
+    reason: 'min-zero',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('0', { min: 0, excludeZero: true }), {
+    value: '',
+    accepted: false,
+    reason: 'min-zero',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('50', { min: 1, max: 20 }), {
+    value: '50',
+    accepted: false,
+    reason: 'max',
+  });
+  assert.deepEqual(sanitizeNonNegativeInteger('20', { min: 1, max: 20 }), {
+    value: '20',
+    accepted: true,
+    reason: 'ok',
+  });
 });
 
 test('sanitizeCoordinate acepta latitudes y longitudes negativas con punto o coma y bloquea letras o notación científica', () => {
@@ -49,8 +77,14 @@ test('sessionMatchesGuidedAccess solo auto-reanuda cuando el acceso guiado coinc
   assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, '?acceso=aporte'), false);
   assert.equal(sessionMatchesGuidedAccess({ role: 'COM' }, '?acceso=comunidad'), true);
   assert.equal(sessionMatchesGuidedAccess({ role: 'ONG' }, '?acceso=aporte'), true);
-  assert.equal(sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=comunidad'), true);
-  assert.equal(sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=aporte'), false);
+  assert.equal(
+    sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=comunidad'),
+    true,
+  );
+  assert.equal(
+    sessionMatchesGuidedAccess({ role: 'PENDING', accessType: 'COM' }, '?acceso=aporte'),
+    false,
+  );
   assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, ''), true);
   assert.equal(sessionMatchesGuidedAccess(null, '?acceso=comunidad'), false);
   assert.equal(isLoginRoute('/'), true);
@@ -64,7 +98,11 @@ test('sessionMatchesGuidedAccess solo auto-reanuda cuando el acceso guiado coinc
 });
 
 test('situation-selection mantiene presets intactos y solo agrega texto libre cuando Otros está activo', () => {
-  assert.deepEqual(parseSituationValue(''), { selectedPresets: [], hasOther: false, otherText: '' });
+  assert.deepEqual(parseSituationValue(''), {
+    selectedPresets: [],
+    hasOther: false,
+    otherText: '',
+  });
   assert.deepEqual(parseSituationValue('Lluvias / inundación · Sin agua o luz'), {
     selectedPresets: ['Lluvias / inundación', 'Sin agua o luz'],
     hasOther: false,
@@ -75,8 +113,14 @@ test('situation-selection mantiene presets intactos y solo agrega texto libre cu
     hasOther: true,
     otherText: 'Puente caído en acceso norte',
   });
-  assert.equal(composeSituationValue(['Lluvias / inundación'], false, 'Texto residual que no debe entrar'), 'Lluvias / inundación');
-  assert.equal(composeSituationValue(['Lluvias / inundación'], true, '  Puente caído  '), 'Lluvias / inundación · Puente caído');
+  assert.equal(
+    composeSituationValue(['Lluvias / inundación'], false, 'Texto residual que no debe entrar'),
+    'Lluvias / inundación',
+  );
+  assert.equal(
+    composeSituationValue(['Lluvias / inundación'], true, '  Puente caído  '),
+    'Lluvias / inundación · Puente caído',
+  );
   assert.equal(composeSituationValue([], true, '  '), '');
 });
 
@@ -88,7 +132,12 @@ test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin A
     configFile: false,
     root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
     resolve: {
-      alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }],
+      alias: [
+        {
+          find: /^leaflet$/,
+          replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)),
+        },
+      ],
     },
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: 'custom',
@@ -96,10 +145,20 @@ test('Solicitar ayuda y Registrar ingreso usan retícula centrada, sin +5, sin A
   try {
     globalThis.location = new URL('http://localhost/comuna/solicitudes/nueva');
     const d = f.store.read();
-    const comUser = d.users.find(u => u.id === f.representative);
-    const ngoUser = d.users.find(u => u.id === f.ngo);
-    const comData = projectWorkspace(d, comUser, workspaceLocation('/comuna/solicitudes/nueva', comUser), 'test');
-    const ngoData = projectWorkspace(d, ngoUser, workspaceLocation('/ong/inventario/ingresos/nuevo', ngoUser), 'test');
+    const comUser = d.users.find((u) => u.id === f.representative);
+    const ngoUser = d.users.find((u) => u.id === f.ngo);
+    const comData = projectWorkspace(
+      d,
+      comUser,
+      workspaceLocation('/comuna/solicitudes/nueva', comUser),
+      'test',
+    );
+    const ngoData = projectWorkspace(
+      d,
+      ngoUser,
+      workspaceLocation('/ong/inventario/ingresos/nuevo', ngoUser),
+      'test',
+    );
 
     const { default: NewRequest } = await vite.ssrLoadModule('/src/NewRequest.tsx');
     const { StockEntry } = await vite.ssrLoadModule('/src/OngPages.tsx');

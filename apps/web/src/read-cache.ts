@@ -4,11 +4,22 @@ import { ApiError } from './api';
 type Entry = { value: unknown; etag: string; at: number; bytes: number };
 const entries = new Map<string, Entry>();
 const pending = new Map<string, Promise<unknown>>();
-let generation = 0, bytes = 0;
-export function clearReadCache() { generation++; entries.clear(); pending.clear(); bytes = 0; }
+let generation = 0,
+  bytes = 0;
+export function clearReadCache() {
+  generation++;
+  entries.clear();
+  pending.clear();
+  bytes = 0;
+}
 export function invalidateWorkspace() {
-  generation++; pending.clear();
-  for (const key of entries.keys()) if (key.startsWith('/api/workspace')) { bytes -= entries.get(key)!.bytes; entries.delete(key); }
+  generation++;
+  pending.clear();
+  for (const key of entries.keys())
+    if (key.startsWith('/api/workspace')) {
+      bytes -= entries.get(key)!.bytes;
+      entries.delete(key);
+    }
 }
 export async function cachedRead<T>(path: string, maxAge = 0, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new DOMException('Consulta sustituida.', 'AbortError');
@@ -18,28 +29,68 @@ export async function cachedRead<T>(path: string, maxAge = 0, signal?: AbortSign
   const epoch = generation;
   const promise = (async () => {
     let response: Response;
-    try { response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000), headers: cached?.etag ? { 'If-None-Match': cached.etag } : {} }); }
-    catch { if (signal?.aborted) throw new DOMException('Consulta sustituida.', 'AbortError'); throw new ApiError('No se pudo actualizar. Conservamos la última información; comprueba la conexión.', 0); }
-    if (response.status === 304 && cached) { cached.at = Date.now(); return cached.value as T; }
+    try {
+      response = await fetch(path, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(25000)])
+          : AbortSignal.timeout(25000),
+        headers: cached?.etag ? { 'If-None-Match': cached.etag } : {},
+      });
+    } catch {
+      if (signal?.aborted) throw new DOMException('Consulta sustituida.', 'AbortError');
+      throw new ApiError(
+        'No se pudo actualizar. Conservamos la última información; comprueba la conexión.',
+        0,
+      );
+    }
+    if (response.status === 304 && cached) {
+      cached.at = Date.now();
+      return cached.value as T;
+    }
     const text = await response.text();
     let value;
-    try { value = JSON.parse(text); } catch { throw new ApiError('Respuesta no válida al consultar información.', response.status); }
+    try {
+      value = JSON.parse(text);
+    } catch {
+      throw new ApiError('Respuesta no válida al consultar información.', response.status);
+    }
     if (!response.ok) {
       if (response.status === 401 && epoch === generation) clearReadCache();
-      throw new ApiError(value.error ?? 'No se pudo consultar información.', response.status, value.fields);
+      throw new ApiError(
+        value.error ?? 'No se pudo consultar información.',
+        response.status,
+        value.fields,
+      );
     }
     if (epoch === generation) {
       const size = new TextEncoder().encode(text).length;
       if (size <= 12 * 1024 * 1024) {
-        if (entries.has(path)) { bytes -= entries.get(path)!.bytes; entries.delete(path); }
-        while (entries.size && (bytes + size > 16 * 1024 * 1024 || entries.size >= 24)) {
-          const first = entries.keys().next().value!; bytes -= entries.get(first)!.bytes; entries.delete(first);
+        if (entries.has(path)) {
+          bytes -= entries.get(path)!.bytes;
+          entries.delete(path);
         }
-        entries.set(path, { value, etag: response.headers.get('ETag') ?? '', at: Date.now(), bytes: size }); bytes += size;
+        while (entries.size && (bytes + size > 16 * 1024 * 1024 || entries.size >= 24)) {
+          const first = entries.keys().next().value!;
+          bytes -= entries.get(first)!.bytes;
+          entries.delete(first);
+        }
+        entries.set(path, {
+          value,
+          etag: response.headers.get('ETag') ?? '',
+          at: Date.now(),
+          bytes: size,
+        });
+        bytes += size;
       }
     }
     return value as T;
   })();
   if (!signal) pending.set(path, promise);
-  try { return await promise; } finally { if (pending.get(path) === promise) pending.delete(path); }
+  try {
+    return await promise;
+  } finally {
+    if (pending.get(path) === promise) pending.delete(path);
+  }
 }

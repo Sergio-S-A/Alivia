@@ -16,17 +16,27 @@ import { configureNavigation } from './ui';
 import { configureCommandStorage } from './command-recovery';
 import { initializeOperationalStorage, operationalStorage } from './operational-storage';
 
-const router = createBrowserRouter([{ path: '*', element: <App/> }]);
-configureNavigation((path, replace) => { void router.navigate(path, { replace }); });
+const router = createBrowserRouter([{ path: '*', element: <App /> }]);
+configureNavigation((path, replace) => {
+  void router.navigate(path, { replace });
+});
 void initializeOperationalStorage().then(() => {
   configureCommandStorage(operationalStorage);
-  ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><RouterProvider router={router}/></React.StrictMode>);
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <RouterProvider router={router} />
+    </React.StrictMode>,
+  );
 });
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/alivia-offline-worker.js').catch(() => {
-      // The online application is available even when the browser declines offline storage.
-    });
-  }, { once: true });
+  window.addEventListener(
+    'load',
+    () => {
+      void navigator.serviceWorker.register('/alivia-offline-worker.js').catch(() => {
+        // The online application is available even when the browser declines offline storage.
+      });
+    },
+    { once: true },
+  );
 }

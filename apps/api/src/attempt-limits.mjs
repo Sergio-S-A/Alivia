@@ -24,10 +24,15 @@ export class AttemptLimits {
       }
     }
     if (attempt) this.#attempts.delete(key);
-    this.#attempts.set(key, { count: (attempt?.count ?? 0) + 1, until: attempt?.until ?? now + duration });
+    this.#attempts.set(key, {
+      count: (attempt?.count ?? 0) + 1,
+      until: attempt?.until ?? now + duration,
+    });
   }
 
-  clear(key) { this.#attempts.delete(key); }
+  clear(key) {
+    this.#attempts.delete(key);
+  }
 
   removeExpired(now) {
     for (const [key, attempt] of this.#attempts)

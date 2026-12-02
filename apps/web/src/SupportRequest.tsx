@@ -3,7 +3,16 @@ import { Search, X } from 'lucide-react';
 import type { Line, PageProps } from './types';
 import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
-import { Alert, ConfirmDialog, ErrorBox, FieldError, LineItems, num, productName, unit } from './ui';
+import {
+  Alert,
+  ConfirmDialog,
+  ErrorBox,
+  FieldError,
+  LineItems,
+  num,
+  productName,
+  unit,
+} from './ui';
 import { supportBounds } from './ngo-workflow';
 import { canNgo } from './ngo-permissions';
 
@@ -14,12 +23,14 @@ export default function SupportRequest({
   id,
   onWarehouseChange,
 }: PageProps & { id: string; onWarehouseChange?: (id: string) => void }) {
-  const request = data.requests.find(r => r.id === id)!;
-  const warehouses = data.warehouses.filter(w => w.active !== false);
-  const [draftId] = useState(`${data.user.id}:${data.user.entityId}:support:${id}:${request.version}`);
+  const request = data.requests.find((r) => r.id === id)!;
+  const warehouses = data.warehouses.filter((w) => w.active !== false);
+  const [draftId] = useState(
+    `${data.user.id}:${data.user.entityId}:support:${id}:${request.version}`,
+  );
   const [draft, setDraft, clear, warning] = useDraft(draftId, {
     warehouseId: warehouses.length === 1 ? warehouses[0].id : '',
-    lines: request.lines.map(l => ({ productId: l.productId, quantity: '' })),
+    lines: request.lines.map((l) => ({ productId: l.productId, quantity: '' })),
   });
   const [review, setReview] = useState<{
     signature: string;
@@ -42,17 +53,17 @@ export default function SupportRequest({
     request.balance,
     data.warehouses,
     data.warehouseStock,
-    data.assignments.map(a => [a.id, a.state, a.lines]),
+    data.assignments.map((a) => [a.id, a.state, a.lines]),
   ]);
   const open =
     request.emergencyId == null ||
-    data.emergencies.some(e => e.id === request.emergencyId && e.state === 'ACTIVA');
+    data.emergencies.some((e) => e.id === request.emergencyId && e.state === 'ACTIVA');
   const allowed = canNgo(data, 'contributions') && open;
   const changed = Boolean(review && (review.signature !== signature || !allowed));
 
-  const limits = request.balance.map(need => {
+  const limits = request.balance.map((need) => {
     const bounds = supportBounds(data, id, need.productId, draft.warehouseId);
-    const category = data.products.find(p => p.id === need.productId)?.category?.trim() ?? '';
+    const category = data.products.find((p) => p.id === need.productId)?.category?.trim() ?? '';
     return {
       ...need,
       category,
@@ -83,8 +94,8 @@ export default function SupportRequest({
     }
   }
 
-  const pendingLines = limits.filter(l => l.unassigned > 0);
-  const selectedLines = draft.lines.filter(l => Number(l.quantity) > 0);
+  const pendingLines = limits.filter((l) => l.unassigned > 0);
+  const selectedLines = draft.lines.filter((l) => Number(l.quantity) > 0);
   const selectedProducts = selectedLines.length;
   const selectedUnits = selectedLines.reduce((sum, l) => sum + Number(l.quantity), 0);
 
@@ -102,8 +113,8 @@ export default function SupportRequest({
 
   const visiblePending = useMemo(() => {
     const cleaned = query.trim().toLocaleLowerCase('es');
-    return pendingLines.filter(line => {
-      const qty = Number(draft.lines.find(l => l.productId === line.productId)?.quantity || 0);
+    return pendingLines.filter((line) => {
+      const qty = Number(draft.lines.find((l) => l.productId === line.productId)?.quantity || 0);
       if (filterMode === 'selected' && qty <= 0) return false;
       if (filterMode !== 'all' && filterMode !== 'selected' && line.category !== filterMode) {
         return false;
@@ -118,21 +129,21 @@ export default function SupportRequest({
   function setLineQty(productId: string, max: number, next: number) {
     setFillNotice('');
     const qty = Math.max(0, Math.min(max, Math.trunc(next)));
-    setDraft(previous => ({
+    setDraft((previous) => ({
       ...previous,
-      lines: previous.lines.map(l =>
+      lines: previous.lines.map((l) =>
         l.productId === productId ? { ...l, quantity: qty ? String(qty) : '' } : l,
       ),
     }));
   }
 
   function fillAll() {
-    setDraft(previous => {
-      const filled = previous.lines.map(l => {
-        const lim = limits.find(item => item.productId === l.productId);
+    setDraft((previous) => {
+      const filled = previous.lines.map((l) => {
+        const lim = limits.find((item) => item.productId === l.productId);
         return lim && lim.recommended > 0 ? { ...l, quantity: String(lim.recommended) } : l;
       });
-      const count = filled.filter(l => Number(l.quantity) > 0).length;
+      const count = filled.filter((l) => Number(l.quantity) > 0).length;
       setFillNotice(
         count > 0
           ? `Listo: se completaron ${count} ${count === 1 ? 'producto' : 'productos'} según lo pendiente.`
@@ -153,13 +164,13 @@ export default function SupportRequest({
             required
             disabled={busy}
             value={draft.warehouseId}
-            onChange={e => {
+            onChange={(e) => {
               setFillNotice('');
-              setDraft(previous => ({ ...previous, warehouseId: e.target.value }));
+              setDraft((previous) => ({ ...previous, warehouseId: e.target.value }));
             }}
           >
             <option value="">Selecciona punto de recogida</option>
-            {warehouses.map(w => (
+            {warehouses.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name}
               </option>
@@ -168,22 +179,23 @@ export default function SupportRequest({
         </label>
       )}
       <form
-        onSubmit={event => {
+        onSubmit={(event) => {
           event.preventDefault();
           if (!allowed || busy || !draft.warehouseId) return;
           const lines = draft.lines
-            .filter(l => Number(l.quantity) > 0)
-            .map(l => ({ productId: l.productId, quantity: Number(l.quantity) }));
+            .filter((l) => Number(l.quantity) > 0)
+            .map((l) => ({ productId: l.productId, quantity: Number(l.quantity) }));
           if (!lines.length) {
             setError(new Error('Indica la cantidad de al menos un producto.'));
             return;
           }
           const allowDirect = lines.some(
-            line => line.quantity > (limits.find(x => x.productId === line.productId)?.available ?? 0),
+            (line) =>
+              line.quantity > (limits.find((x) => x.productId === line.productId)?.available ?? 0),
           );
           const hasExcess = lines.some(
-            line =>
-              line.quantity > (limits.find(x => x.productId === line.productId)?.unassigned ?? 0),
+            (line) =>
+              line.quantity > (limits.find((x) => x.productId === line.productId)?.unassigned ?? 0),
           );
           setError(undefined);
           setReview({
@@ -206,7 +218,7 @@ export default function SupportRequest({
                 </small>
               )}
             </div>
-            {allowed && draft.warehouseId && pendingLines.some(l => l.recommended > 0) && (
+            {allowed && draft.warehouseId && pendingLines.some((l) => l.recommended > 0) && (
               <button type="button" className="quick-chip" onClick={fillAll}>
                 Cubrir lo pedido
               </button>
@@ -219,7 +231,7 @@ export default function SupportRequest({
               <input
                 type="search"
                 value={query}
-                onChange={e => setQuery(e.target.value)}
+                onChange={(e) => setQuery(e.target.value)}
                 placeholder="Buscar producto pendiente…"
                 aria-label="Buscar producto pendiente"
               />
@@ -237,7 +249,11 @@ export default function SupportRequest({
           )}
 
           {showFilters && (
-            <div className="ngo-support-filters" role="group" aria-label="Filtrar productos por categoría">
+            <div
+              className="ngo-support-filters"
+              role="group"
+              aria-label="Filtrar productos por categoría"
+            >
               <button
                 type="button"
                 className={`ngo-support-pill${filterMode === 'all' ? ' is-active' : ''}`}
@@ -293,13 +309,16 @@ export default function SupportRequest({
               )}
             </div>
           ) : (
-            visiblePending.map(line => {
-              const raw = draft.lines.find(l => l.productId === line.productId)?.quantity ?? '';
+            visiblePending.map((line) => {
+              const raw = draft.lines.find((l) => l.productId === line.productId)?.quantity ?? '';
               const qty = Number(raw || 0);
               const excess = Math.max(0, qty - line.unassigned);
               const direct = qty > line.available;
               return (
-                <div className={`ngo-support-row${qty > 0 ? ' is-picked' : ''}`} key={line.productId}>
+                <div
+                  className={`ngo-support-row${qty > 0 ? ' is-picked' : ''}`}
+                  key={line.productId}
+                >
                   <div className="ngo-support-info">
                     <strong>{productName(data, line.productId)}</strong>
                     <small>
@@ -335,11 +354,11 @@ export default function SupportRequest({
                         disabled={busy || !draft.warehouseId || !line.max}
                         value={raw}
                         placeholder="0"
-                        onValueChange={quantity => {
+                        onValueChange={(quantity) => {
                           setFillNotice('');
-                          setDraft(previous => ({
+                          setDraft((previous) => ({
                             ...previous,
-                            lines: previous.lines.map(l =>
+                            lines: previous.lines.map((l) =>
                               l.productId === line.productId ? { ...l, quantity } : l,
                             ),
                           }));
@@ -407,7 +426,7 @@ export default function SupportRequest({
             </Alert>
           )}
           <LineItems data={data} lines={review.lines} />
-          <p>{data.warehouses.find(w => w.id === review.warehouseId)?.name}</p>
+          <p>{data.warehouses.find((w) => w.id === review.warehouseId)?.name}</p>
         </ConfirmDialog>
       )}
     </div>

@@ -4,7 +4,10 @@
   justify-content: center;
   grid-template-columns: none;
   min-height: 100svh;
-  padding: max(clamp(1.2rem, 4svh, 2.8rem), env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(clamp(1.2rem, 3svh, 2.4rem), env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  padding: max(clamp(1.2rem, 4svh, 2.8rem), env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(clamp(1.2rem, 3svh, 2.4rem), env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
   background: linear-gradient(180deg, #f3f7f9 0%, #f8fafb 100%);
   color: #0f172a;
 }
@@ -201,7 +204,9 @@
   background: #f6fbfc;
   color: #0f172a;
   text-align: left;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .unified-demo-chip:hover {
@@ -284,7 +289,10 @@
   color: #0f172a;
   text-decoration: none;
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.03);
-  transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    transform 120ms ease;
 }
 
 .unified-public-card:hover {

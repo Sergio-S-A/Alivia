@@ -1,6 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function hashToken(token) {
@@ -11,8 +19,12 @@ function privateCreate(path) {
   if (existsSync(path)) return;
   try {
     const fd = openSync(path, 'wx', 0o600);
-    try { writeFileSync(fd, ''); fsyncSync(fd); }
-    finally { closeSync(fd); }
+    try {
+      writeFileSync(fd, '');
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   }
@@ -40,11 +52,14 @@ export function openSessionStore(dataDir, { maxCacheEntries = 2048 } = {}) {
     CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at);
   `);
 
-  const stmtInsert = db.prepare(`INSERT INTO sessions(token_hash, user_id, auth_version, credential_hash, expires_at, created_at)
+  const stmtInsert =
+    db.prepare(`INSERT INTO sessions(token_hash, user_id, auth_version, credential_hash, expires_at, created_at)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(token_hash) DO UPDATE SET
       user_id = excluded.user_id, auth_version = excluded.auth_version,
       credential_hash = excluded.credential_hash, expires_at = excluded.expires_at`);
-  const stmtGet = db.prepare('SELECT user_id AS userId, auth_version AS authVersion, credential_hash AS credential, expires_at AS expires FROM sessions WHERE token_hash = ?');
+  const stmtGet = db.prepare(
+    'SELECT user_id AS userId, auth_version AS authVersion, credential_hash AS credential, expires_at AS expires FROM sessions WHERE token_hash = ?',
+  );
   const stmtDelete = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
   const stmtDeleteUser = db.prepare('DELETE FROM sessions WHERE user_id = ?');
   const stmtPrune = db.prepare('DELETE FROM sessions WHERE expires_at <= ?');
@@ -74,7 +89,14 @@ export function openSessionStore(dataDir, { maxCacheEntries = 2048 } = {}) {
         credential: credential.passwordHash,
         expires: nowMs + ttlMs,
       };
-      stmtInsert.run(tokenHash, entry.userId, entry.authVersion, entry.credential, entry.expires, nowMs);
+      stmtInsert.run(
+        tokenHash,
+        entry.userId,
+        entry.authVersion,
+        entry.credential,
+        entry.expires,
+        nowMs,
+      );
       cacheSet(tokenHash, entry);
       return token;
     },
@@ -93,7 +115,12 @@ export function openSessionStore(dataDir, { maxCacheEntries = 2048 } = {}) {
       }
       const row = stmtGet.get(tokenHash);
       if (!row) return null;
-      entry = { userId: row.userId, authVersion: row.authVersion, credential: row.credential, expires: row.expires };
+      entry = {
+        userId: row.userId,
+        authVersion: row.authVersion,
+        credential: row.credential,
+        expires: row.expires,
+      };
       if (entry.expires <= nowMs) {
         stmtDelete.run(tokenHash);
         return null;

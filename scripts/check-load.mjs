@@ -10,9 +10,12 @@ import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
 
 async function unusedPort() {
   const socket = createServer();
-  await new Promise((done, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', done); });
+  await new Promise((done, reject) => {
+    socket.once('error', reject);
+    socket.listen(0, '127.0.0.1', done);
+  });
   const port = socket.address().port;
-  await new Promise(done => socket.close(done));
+  await new Promise((done) => socket.close(done));
   return port;
 }
 
@@ -78,13 +81,24 @@ const child = spawn(process.execPath, ['apps/api/src/index.mjs'], {
 try {
   await new Promise((done, reject) => {
     let stderr = '';
-    child.stderr.on('data', chunk => { stderr += chunk; });
-    const timer = setTimeout(() => reject(new Error(`Timeout al arrancar: ${stderr}`)), 15000);
-    child.stdout.on('data', chunk => {
-      if (String(chunk).includes('Prototipo local:')) { clearTimeout(timer); done(); }
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
     });
-    child.once('error', error => { clearTimeout(timer); reject(error); });
-    child.once('exit', code => { clearTimeout(timer); reject(new Error(`Salida inesperada (${code}): ${stderr}`)); });
+    const timer = setTimeout(() => reject(new Error(`Timeout al arrancar: ${stderr}`)), 15000);
+    child.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('Prototipo local:')) {
+        clearTimeout(timer);
+        done();
+      }
+    });
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Salida inesperada (${code}): ${stderr}`));
+    });
   });
 
   const rows = [];
@@ -102,9 +116,12 @@ try {
     { path: `/api/public/track/${encodeURIComponent(samplePublicCode)}`, method: 'GET' },
     { path: '/api/territory/departments', method: 'GET' },
   ];
-  const pub = await runPool(1200, 100, async i => {
+  const pub = await runPool(1200, 100, async (i) => {
     const ep = publicEndpoints[i % publicEndpoints.length];
-    const res = await fetch(base + ep.path, { method: ep.method, headers: { 'CF-Connecting-IP': `198.51.100.${(i % 200) + 1}` } });
+    const res = await fetch(base + ep.path, {
+      method: ep.method,
+      headers: { 'CF-Connecting-IP': `198.51.100.${(i % 200) + 1}` },
+    });
     if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
     await res.arrayBuffer();
   });
@@ -117,11 +134,15 @@ try {
     { accessType: 'BRI', username: 'diego.salazar', screen: '/brigada/dashboard' },
   ];
   const cookiesByRole = new Map();
-  const logins = await runPool(40, 20, async i => {
+  const logins = await runPool(40, 20, async (i) => {
     const acc = accounts[i % accounts.length];
     const res = await fetch(`${base}/api/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: base, 'CF-Connecting-IP': `203.0.113.${i + 1}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: base,
+        'CF-Connecting-IP': `203.0.113.${i + 1}`,
+      },
       body: JSON.stringify({ accessType: acc.accessType, username: acc.username, password: '123' }),
     });
     if (res.status !== 200) throw new Error(`Login HTTP ${res.status}`);
@@ -130,10 +151,12 @@ try {
     cookiesByRole.set(acc.accessType, cookie);
     await res.json();
   });
-  rows.push(summarize('40 logins concurrentes multi-IP (c=20)', logins.samples, logins.errors, 1500));
+  rows.push(
+    summarize('40 logins concurrentes multi-IP (c=20)', logins.samples, logins.errors, 1500),
+  );
 
   // 3. 600 lecturas autenticadas de workspace concurrentes (concurrencia 60)
-  const workspaces = await runPool(600, 60, async i => {
+  const workspaces = await runPool(600, 60, async (i) => {
     const acc = accounts[i % accounts.length];
     const res = await fetch(`${base}/api/workspace?screen=${encodeURIComponent(acc.screen)}`, {
       headers: { Cookie: cookiesByRole.get(acc.accessType) },
@@ -141,11 +164,22 @@ try {
     if (res.status !== 200) throw new Error(`Workspace HTTP ${res.status}`);
     await res.arrayBuffer();
   });
-  rows.push(summarize('600 lecturas workspace autenticadas (c=60)', workspaces.samples, workspaces.errors, 300));
+  rows.push(
+    summarize(
+      '600 lecturas workspace autenticadas (c=60)',
+      workspaces.samples,
+      workspaces.errors,
+      300,
+    ),
+  );
 
   // 4. 60 escrituras concurrentes (ADD_STOCK con X-Request-ID únicos, concurrencia 12)
   const ongCookie = cookiesByRole.get('ONG');
-  const ongWorkspace = await (await fetch(`${base}/api/workspace?screen=%2Fong%2Finventario`, { headers: { Cookie: ongCookie } })).json();
+  const ongWorkspace = await (
+    await fetch(`${base}/api/workspace?screen=%2Fong%2Finventario`, {
+      headers: { Cookie: ongCookie },
+    })
+  ).json();
   const warehouseId = ongWorkspace.warehouses[0].id;
   const writes = await runPool(60, 12, async () => {
     const res = await fetch(`${base}/api/action`, {
@@ -164,20 +198,26 @@ try {
     if (res.status !== 200) throw new Error(`Write HTTP ${res.status}`);
     await res.json();
   });
-  rows.push(summarize('60 escrituras concurrentes ADD_STOCK (c=12)', writes.samples, writes.errors, 300));
+  rows.push(
+    summarize('60 escrituras concurrentes ADD_STOCK (c=12)', writes.samples, writes.errors, 300),
+  );
 
   const report = {
     checkedAt: new Date().toISOString(),
     node: process.version,
     cpu: cpus()[0]?.model ?? 'unknown',
-    allPassed: rows.every(r => r.passed),
+    allPassed: rows.every((r) => r.passed),
     results: rows,
   };
   console.log(JSON.stringify(report, null, 2));
-  assert.equal(report.allPassed, true, 'Una o más pruebas de carga superaron el umbral o devolvieron errores.');
+  assert.equal(
+    report.allPassed,
+    true,
+    'Una o más pruebas de carga superaron el umbral o devolvieron errores.',
+  );
 } finally {
   if (child.exitCode === null) {
-    const done = new Promise(r => child.once('exit', r));
+    const done = new Promise((r) => child.once('exit', r));
     child.kill('SIGTERM');
     await done;
   }

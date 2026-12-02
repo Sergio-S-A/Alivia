@@ -13,7 +13,11 @@ export interface IntegerSanitizeResult {
  */
 export function sanitizeNonNegativeInteger(
   raw: string,
-  { min = 0, max = MAX_SAFE_QUANTITY, excludeZero = false }: { min?: number; max?: number; excludeZero?: boolean } = {},
+  {
+    min = 0,
+    max = MAX_SAFE_QUANTITY,
+    excludeZero = false,
+  }: { min?: number; max?: number; excludeZero?: boolean } = {},
 ): IntegerSanitizeResult {
   const digitsOnly = raw.replace(/\D+/g, '');
   if (digitsOnly === '') return { value: '', accepted: true, reason: 'ok' };

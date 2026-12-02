@@ -17,7 +17,10 @@
   font-weight: 500;
   line-height: 1.25;
   text-align: center;
-  transition: background .12s, border-color .12s, color .12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s,
+    color 0.12s;
 }
 
 .quick-chip:hover:not(:disabled) {

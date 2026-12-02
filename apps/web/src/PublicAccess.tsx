@@ -6,7 +6,12 @@ import type { AccessType, User } from './types';
 import Wordmark from './landing/Wordmark';
 import { showPracticeLabel } from './EnvironmentNotice';
 import { Alert, ErrorBox, Link, navigate, prefixes } from './ui';
-import { AccessTypeField, UsernameField, accessLabels, type InvitationPreview } from './IdentityFields';
+import {
+  AccessTypeField,
+  UsernameField,
+  accessLabels,
+  type InvitationPreview,
+} from './IdentityFields';
 
 interface PublicStatus {
   trainingWorkspace?: boolean;
@@ -49,7 +54,7 @@ export default function PublicAccess({
     api<PublicStatus>('/public-status').then(setStatus).catch(setError);
     if (path === '/invitacion') {
       post<InvitationPreview>('/invitations/preview', { token: token.current })
-        .then(value => {
+        .then((value) => {
           setPreview(value);
           setEmail(value.email ?? '');
           setUsername(value.username ?? '');
@@ -65,9 +70,9 @@ export default function PublicAccess({
   );
   const isTeamInvite = Boolean(
     preview &&
-      ['MEMBER', 'NGO_MEMBER', 'BRIGADE_MEMBER', 'REPRESENTATIVE', 'BRIGADE_RESPONSIBLE'].includes(
-        preview.kind,
-      ),
+    ['MEMBER', 'NGO_MEMBER', 'BRIGADE_MEMBER', 'REPRESENTATIVE', 'BRIGADE_RESPONSIBLE'].includes(
+      preview.kind,
+    ),
   );
   const existingInvite = Boolean(preview?.targetUserId);
   const isSelfRegister = path === '/registro' && !preview;
@@ -112,14 +117,14 @@ export default function PublicAccess({
           ? 'Tu invitación ya está aprobada. Crea tu contraseña y en el siguiente paso completa los datos de tu organización.'
           : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
 
-  const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter(role => role !== accessType);
+  const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter((role) => role !== accessType);
   const minPasswordLength = setup ? 12 : 8;
   const passwordReady = password.length >= minPasswordLength;
   const remainingChars = Math.max(0, minPasswordLength - password.length);
 
   function toggleExtraRole(role: AccessType) {
-    setExtraRoles(current =>
-      current.includes(role) ? current.filter(r => r !== role) : [...current, role],
+    setExtraRoles((current) =>
+      current.includes(role) ? current.filter((r) => r !== role) : [...current, role],
     );
   }
 
@@ -163,7 +168,11 @@ export default function PublicAccess({
             <div>
               <strong>
                 {accessLabels[accessType]}
-                {preview.username ? ` · @${preview.username}` : preview.email ? ` · ${preview.email}` : ''}
+                {preview.username
+                  ? ` · @${preview.username}`
+                  : preview.email
+                    ? ` · ${preview.email}`
+                    : ''}
               </strong>
               <small>
                 {preview.communeName ??
@@ -194,7 +203,7 @@ export default function PublicAccess({
           (path !== '/invitacion' || Boolean(preview)) && (
             <form
               className="access-form"
-              onSubmit={async event => {
+              onSubmit={async (event) => {
                 event.preventDefault();
                 if (locked.current) return;
                 locked.current = true;
@@ -203,7 +212,7 @@ export default function PublicAccess({
                 try {
                   const cleanedExtras =
                     !preview && status.usernameAccess
-                      ? extraRoles.filter(r => r !== accessType)
+                      ? extraRoles.filter((r) => r !== accessType)
                       : [];
                   const payload = setup
                     ? { token: code.trim(), name, password }
@@ -245,7 +254,7 @@ export default function PublicAccess({
                       required
                       autoComplete="off"
                       value={code}
-                      onChange={event => setCode(event.target.value)}
+                      onChange={(event) => setCode(event.target.value)}
                       maxLength={64}
                     />
                   </label>
@@ -256,9 +265,9 @@ export default function PublicAccess({
                     <AccessTypeField
                       label="¿Con qué rol ingresarás primero?"
                       value={accessType}
-                      change={next => {
+                      change={(next) => {
                         setAccessType(next);
-                        setExtraRoles(prev => prev.filter(r => r !== next));
+                        setExtraRoles((prev) => prev.filter((r) => r !== next));
                       }}
                       publicOnly
                     />
@@ -266,7 +275,7 @@ export default function PublicAccess({
                     <details className="extra-roles-collapsible">
                       <summary>¿También operarás con otro rol? (opcional)</summary>
                       <div className="extra-roles-list">
-                        {otherPublicRoles.map(role => (
+                        {otherPublicRoles.map((role) => (
                           <label key={role} className="check extra-role-check">
                             <input
                               type="checkbox"
@@ -290,7 +299,7 @@ export default function PublicAccess({
                       type="email"
                       autoComplete="email"
                       value={email}
-                      onChange={event => setEmail(event.target.value)}
+                      onChange={(event) => setEmail(event.target.value)}
                       maxLength={254}
                     />
                   </label>
@@ -306,7 +315,7 @@ export default function PublicAccess({
                   autoComplete="name"
                   placeholder="Ej. María Quispe"
                   value={name}
-                  onChange={event => setName(event.target.value)}
+                  onChange={(event) => setName(event.target.value)}
                   maxLength={180}
                 />
               </label>
@@ -322,15 +331,19 @@ export default function PublicAccess({
                     maxLength={128}
                     placeholder={`Mínimo ${minPasswordLength} caracteres`}
                     value={password}
-                    onChange={event => setPassword(event.target.value)}
+                    onChange={(event) => setPassword(event.target.value)}
                   />
                   <button
                     type="button"
                     className="password-toggle-btn"
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                    onClick={() => setShowPassword(visible => !visible)}
+                    onClick={() => setShowPassword((visible) => !visible)}
                   >
-                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    {showPassword ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
+                    )}
                   </button>
                 </div>
                 <small className={`password-meter${passwordReady ? ' is-ready' : ''}`}>

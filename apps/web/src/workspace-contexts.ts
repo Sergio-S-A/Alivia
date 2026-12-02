@@ -12,7 +12,7 @@ export interface WorkspaceContextOption {
 
 export function workspaceContexts(data: Data): WorkspaceContextOption[] {
   return [
-    ...(data.memberships ?? []).map(m => ({
+    ...(data.memberships ?? []).map((m) => ({
       value: `COM:${m.communeId}`,
       role: 'COM' as const,
       shortRole: 'Comunidad',
@@ -21,7 +21,7 @@ export function workspaceContexts(data: Data): WorkspaceContextOption[] {
       type: 'SWITCH_COMMUNITY' as const,
       payload: { communeId: m.communeId },
     })),
-    ...(data.ngoMemberships ?? []).map(m => ({
+    ...(data.ngoMemberships ?? []).map((m) => ({
       value: `ONG:${m.ngoId}`,
       role: 'ONG' as const,
       shortRole: 'ONG',
@@ -30,7 +30,7 @@ export function workspaceContexts(data: Data): WorkspaceContextOption[] {
       type: 'SWITCH_NGO' as const,
       payload: { ngoId: m.ngoId },
     })),
-    ...(data.brigadeMemberships ?? []).map(m => ({
+    ...(data.brigadeMemberships ?? []).map((m) => ({
       value: `BRI:${m.brigadeId}`,
       role: 'BRI' as const,
       shortRole: 'Brigada',
@@ -57,14 +57,24 @@ export function roleActivationLinks(data: Data): RoleActivationLink[] {
   const hasBri = (data.brigadeMemberships?.length ?? 0) > 0;
 
   if (role === 'COM') {
-    if (!hasOng && data.ngoAccessVersion) links.push({ role: 'ONG', label: 'Activar acceso de ONG', to: '/comuna/ong-alta' });
-    if (!hasBri && data.responderAccessVersion) links.push({ role: 'BRI', label: 'Activar acceso de brigada', to: '/comuna/brigada-alta' });
+    if (!hasOng && data.ngoAccessVersion)
+      links.push({ role: 'ONG', label: 'Activar acceso de ONG', to: '/comuna/ong-alta' });
+    if (!hasBri && data.responderAccessVersion)
+      links.push({ role: 'BRI', label: 'Activar acceso de brigada', to: '/comuna/brigada-alta' });
   } else if (role === 'ONG') {
-    if (!hasCom && data.communityAccessVersion) links.push({ role: 'COM', label: 'Activar acceso de comunidad', to: '/ong/comunidad-alta' });
-    if (!hasBri && data.responderAccessVersion) links.push({ role: 'BRI', label: 'Activar acceso de brigada', to: '/ong/brigada-alta' });
+    if (!hasCom && data.communityAccessVersion)
+      links.push({ role: 'COM', label: 'Activar acceso de comunidad', to: '/ong/comunidad-alta' });
+    if (!hasBri && data.responderAccessVersion)
+      links.push({ role: 'BRI', label: 'Activar acceso de brigada', to: '/ong/brigada-alta' });
   } else if (role === 'BRI') {
-    if (!hasCom && data.communityAccessVersion) links.push({ role: 'COM', label: 'Activar acceso de comunidad', to: '/brigada/comunidad-alta' });
-    if (!hasOng && data.ngoAccessVersion) links.push({ role: 'ONG', label: 'Activar acceso de ONG', to: '/brigada/ong-alta' });
+    if (!hasCom && data.communityAccessVersion)
+      links.push({
+        role: 'COM',
+        label: 'Activar acceso de comunidad',
+        to: '/brigada/comunidad-alta',
+      });
+    if (!hasOng && data.ngoAccessVersion)
+      links.push({ role: 'ONG', label: 'Activar acceso de ONG', to: '/brigada/ong-alta' });
   }
   return links;
 }

@@ -13,9 +13,12 @@ import { publicTrackingCode as sharedTrackingCode } from '../packages/contracts/
 
 async function unusedPort() {
   const socket = createServer();
-  await new Promise((done, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', done); });
+  await new Promise((done, reject) => {
+    socket.once('error', reject);
+    socket.listen(0, '127.0.0.1', done);
+  });
   const port = socket.address().port;
-  await new Promise(done => socket.close(done));
+  await new Promise((done) => socket.close(done));
   return port;
 }
 
@@ -37,20 +40,31 @@ async function startServer(dir, port) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
-  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk;
+  });
   await new Promise((done, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timeout al iniciar: ${stderr}`)), 15000);
-    child.stdout.on('data', chunk => {
-      if (String(chunk).includes('Prototipo local:')) { clearTimeout(timer); done(); }
+    child.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('Prototipo local:')) {
+        clearTimeout(timer);
+        done();
+      }
     });
-    child.once('error', error => { clearTimeout(timer); reject(error); });
-    child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó (${code}): ${stderr}`)); });
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Servidor terminó (${code}): ${stderr}`));
+    });
   });
   return {
     base,
     stop: async () => {
       if (child.exitCode !== null) return;
-      const done = new Promise(r => child.once('exit', r));
+      const done = new Promise((r) => child.once('exit', r));
       child.kill('SIGTERM');
       await done;
     },
@@ -58,14 +72,30 @@ async function startServer(dir, port) {
 }
 
 test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Injection y favicon oficial liviano', () => {
-  const ids = new Set(products.map(p => p.id));
-  for (const expected of ['kit-alimentario', 'agua', 'carpa', 'frazada', 'higiene', 'linterna', 'repelente', 'plastico', 'botiquin']) {
+  const ids = new Set(products.map((p) => p.id));
+  for (const expected of [
+    'kit-alimentario',
+    'agua',
+    'carpa',
+    'frazada',
+    'higiene',
+    'linterna',
+    'repelente',
+    'plastico',
+    'botiquin',
+  ]) {
     assert.ok(ids.has(expected), `Falta producto ${expected}`);
   }
   const faviconSvgBytes = statSync(resolve('apps/web/public/favicon.svg')).size;
   const faviconPngBytes = statSync(resolve('apps/web/public/favicon.png')).size;
-  assert.ok(faviconSvgBytes > 100 && faviconSvgBytes < 8192, `favicon.svg pesa ${faviconSvgBytes} bytes (debe ser < 8 KB)`);
-  assert.ok(faviconPngBytes > 100 && faviconPngBytes < 8192, `favicon.png pesa ${faviconPngBytes} bytes (debe ser < 8 KB)`);
+  assert.ok(
+    faviconSvgBytes > 100 && faviconSvgBytes < 8192,
+    `favicon.svg pesa ${faviconSvgBytes} bytes (debe ser < 8 KB)`,
+  );
+  assert.ok(
+    faviconPngBytes > 100 && faviconPngBytes < 8192,
+    `favicon.png pesa ${faviconPngBytes} bytes (debe ser < 8 KB)`,
+  );
 
   const c1 = publicTrackingCode('request', 'uuid-1');
   const c2 = publicTrackingCode('request', 'uuid-2');
@@ -82,7 +112,7 @@ test('catálogo FEN Piura, códigos no secuenciales, protección CSV Formula Inj
   assert.equal(csvCell('Sector El Arenal'), 'Sector El Arenal');
 });
 
-test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privados, anti-enumeración y CSV seguro', async t => {
+test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privados, anti-enumeración y CSV seguro', async (t) => {
   const dir = join(mkdtempSync(join(tmpdir(), 'alivia-stage1-public-')), 'data');
   preparePublicDemo(dir);
   const port = await unusedPort();
@@ -96,7 +126,11 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(sumRes.headers.get('vary'), 'Accept-Encoding');
   const etag = sumRes.headers.get('etag');
   assert.ok(etag);
-  assert.equal((await fetch(`${server.base}/api/public/summary`, { headers: { 'If-None-Match': etag } })).status, 304);
+  assert.equal(
+    (await fetch(`${server.base}/api/public/summary`, { headers: { 'If-None-Match': etag } }))
+      .status,
+    304,
+  );
   assert.equal((await fetch(`${server.base}/api/public/summary`, { method: 'HEAD' })).status, 200);
 
   const summaryText = await sumRes.text();
@@ -107,10 +141,23 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
 
   // Verificación estricta de privacidad y seguridad física (cero PII, cero códigos secuenciales, cero nombres de almacenes privados)
   for (const forbidden of [
-    'jose.ramos', 'pablo.rivas', 'diego.salazar', 'José Ramos', 'Pablo Rivas', '972410285', 'passwordHash',
-    'SOL-001', 'DESP-001', 'Almacén Central Castilla', 'Centro de Acopio Piura Norte',
+    'jose.ramos',
+    'pablo.rivas',
+    'diego.salazar',
+    'José Ramos',
+    'Pablo Rivas',
+    '972410285',
+    'passwordHash',
+    'SOL-001',
+    'DESP-001',
+    'Almacén Central Castilla',
+    'Centro de Acopio Piura Norte',
   ]) {
-    assert.equal(summaryText.includes(forbidden), false, `No debe exponer "${forbidden}" en API pública`);
+    assert.equal(
+      summaryText.includes(forbidden),
+      false,
+      `No debe exponer "${forbidden}" en API pública`,
+    );
   }
 
   // 2. Paginación de casos (/api/public/cases)
@@ -124,10 +171,13 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(page1.pagination.to, 2);
   assert.equal(page2.pagination.from, 3);
   assert.equal(page2.pagination.to, 3);
-  assert.equal(page1.items.some(i => i.code === page2.items[0].code), false);
+  assert.equal(
+    page1.items.some((i) => i.code === page2.items[0].code),
+    false,
+  );
 
   // 3. Rastreador por código no secuencial ALV-XXXXXX y ENV-XXXXXX; rechaza SOL-001 / DESP-001
-  const trackedCase = summary.recentCases.find(c => c.dispatchCodes.length > 0);
+  const trackedCase = summary.recentCases.find((c) => c.dispatchCodes.length > 0);
   const reqCode = trackedCase.code;
   const dispatchCode = trackedCase.dispatchCodes[0];
   assert.match(reqCode, /^ALV-[A-HJ-NP-Z2-9]{6}$/);
@@ -136,7 +186,9 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal((await fetch(`${server.base}/api/public/track/SOL-001`)).status, 404);
   assert.equal((await fetch(`${server.base}/api/public/track/DESP-001`)).status, 404);
 
-  const byReqText = await (await fetch(`${server.base}/api/public/track/${reqCode.toLowerCase()}`)).text();
+  const byReqText = await (
+    await fetch(`${server.base}/api/public/track/${reqCode.toLowerCase()}`)
+  ).text();
   const byReq = JSON.parse(byReqText);
   assert.equal(byReq.code, reqCode);
   assert.equal(byReq.stage, 3);
@@ -152,12 +204,18 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
 
   // 4. Anti-enumeración: 30 misses 404 desde IP atacante devuelven 429 sin afectar a otra IP
   for (let i = 0; i < 30; i++) {
-    const miss = await fetch(`${server.base}/api/public/track/ALV-ZZZZZZ`, { headers: { 'CF-Connecting-IP': '198.51.100.77' } });
+    const miss = await fetch(`${server.base}/api/public/track/ALV-ZZZZZZ`, {
+      headers: { 'CF-Connecting-IP': '198.51.100.77' },
+    });
     assert.equal(miss.status, 404);
   }
-  const throttled = await fetch(`${server.base}/api/public/track/${reqCode}`, { headers: { 'CF-Connecting-IP': '198.51.100.77' } });
+  const throttled = await fetch(`${server.base}/api/public/track/${reqCode}`, {
+    headers: { 'CF-Connecting-IP': '198.51.100.77' },
+  });
   assert.equal(throttled.status, 429);
-  const otherClient = await fetch(`${server.base}/api/public/track/${reqCode}`, { headers: { 'CF-Connecting-IP': '198.51.100.88' } });
+  const otherClient = await fetch(`${server.base}/api/public/track/${reqCode}`, {
+    headers: { 'CF-Connecting-IP': '198.51.100.88' },
+  });
   assert.equal(otherClient.status, 200);
 
   // 5. Avanzar ciclo real (retiro -> llegada -> recepción con evidencia) y comprobar actualización en vivo
@@ -173,7 +231,12 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   const act = async (cookie, type, payload) => {
     const res = await fetch(`${server.base}/api/action`, {
       method: 'POST',
-      headers: { Cookie: cookie, Origin: server.base, 'Content-Type': 'application/json', 'X-Request-ID': randomUUID() },
+      headers: {
+        Cookie: cookie,
+        Origin: server.base,
+        'Content-Type': 'application/json',
+        'X-Request-ID': randomUUID(),
+      },
       body: JSON.stringify({ type, payload }),
     });
     assert.equal(res.status, 200, `Acción ${type} falló: ${await res.clone().text()}`);
@@ -181,10 +244,19 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   };
 
   const briCookie = await login('BRI', 'diego.salazar');
-  const briWs = await (await fetch(`${server.base}/api/workspace?screen=%2Fbrigada%2Fdespachos`, { headers: { Cookie: briCookie } })).json();
+  const briWs = await (
+    await fetch(`${server.base}/api/workspace?screen=%2Fbrigada%2Fdespachos`, {
+      headers: { Cookie: briCookie },
+    })
+  ).json();
   const dispatchId = briWs.dispatches[0].id;
 
-  await act(briCookie, 'VERIFY_ROUTE', { id: dispatchId, available: true, source: 'Verificación en campo', location: 'Av. Progreso' });
+  await act(briCookie, 'VERIFY_ROUTE', {
+    id: dispatchId,
+    available: true,
+    source: 'Verificación en campo',
+    location: 'Av. Progreso',
+  });
   await act(briCookie, 'WITHDRAW', { id: dispatchId, complete: true });
 
   const inTransit = await (await fetch(`${server.base}/api/public/track/${reqCode}`)).json();
@@ -230,18 +302,29 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(deliveredText.includes('José Ramos'), false);
 
   // 6. Libro público de transacciones + paginación + filtros + exportación CSV segura
-  const txPage1 = await (await fetch(`${server.base}/api/public/transactions?page=1&pageSize=5`)).json();
-  const txPage2 = await (await fetch(`${server.base}/api/public/transactions?page=2&pageSize=5`)).json();
+  const txPage1 = await (
+    await fetch(`${server.base}/api/public/transactions?page=1&pageSize=5`)
+  ).json();
+  const txPage2 = await (
+    await fetch(`${server.base}/api/public/transactions?page=2&pageSize=5`)
+  ).json();
   assert.equal(txPage1.items.length, 5);
   assert.equal(txPage2.items.length, 5);
   assert.equal(txPage1.pagination.from, 1);
   assert.equal(txPage1.pagination.to, 5);
   assert.equal(txPage2.pagination.from, 6);
-  assert.equal(txPage1.items.some(a => txPage2.items.some(b => b.id === a.id)), false);
+  assert.equal(
+    txPage1.items.some((a) => txPage2.items.some((b) => b.id === a.id)),
+    false,
+  );
 
-  const txFiltered = await (await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`)).json();
+  const txFiltered = await (
+    await fetch(`${server.base}/api/public/transactions?category=entregas&q=${reqCode}`)
+  ).json();
   assert.equal(txFiltered.items.length, 2);
-  assert(txFiltered.items.every(item => item.category === 'entregas' && item.trackCode === reqCode));
+  assert(
+    txFiltered.items.every((item) => item.category === 'entregas' && item.trackCode === reqCode),
+  );
 
   const csvRes = await fetch(`${server.base}/api/public/transactions?format=csv`);
   assert.equal(csvRes.status, 200);
@@ -257,7 +340,6 @@ test('HTTP Etapa 1: códigos no secuenciales, paginación, sin almacenes privado
   assert.equal(csvText.includes('972410285'), false);
 });
 
-
 test('El código público compartido coincide bit a bit con Node crypto SHA-256 para navegador y servidor', () => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const expected = (kind, id) => {
@@ -267,14 +349,18 @@ test('El código público compartido coincide bit a bit con Node crypto SHA-256 
     return `${kind === 'dispatch' ? 'ENV' : 'ALV'}-${suffix}`;
   };
   for (const kind of ['request', 'dispatch']) {
-    for (const id of ['req-1', 'd4f8a0c1-983b-4f7c-b411-901234567890', 'piura-catacaos-áéíóú-ñ-2026', 'a'.repeat(140)]) {
+    for (const id of [
+      'req-1',
+      'd4f8a0c1-983b-4f7c-b411-901234567890',
+      'piura-catacaos-áéíóú-ñ-2026',
+      'a'.repeat(140),
+    ]) {
       const nodeCode = expected(kind, id);
       assert.equal(sharedTrackingCode(kind, id), nodeCode);
       assert.equal(publicTrackingCode(kind, id), nodeCode);
     }
   }
 });
-
 
 test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pestañas para cambiar entre Comunidad, ONG y Brigada', async () => {
   const { createServer } = await import('vite');
@@ -285,18 +371,31 @@ test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pesta�
   const vite = await createServer({
     configFile: false,
     root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
-    resolve: { alias: [{ find: /^leaflet$/, replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)) }] },
+    resolve: {
+      alias: [
+        {
+          find: /^leaflet$/,
+          replacement: fileURLToPath(new URL('./helpers/leaflet-ssr.mjs', import.meta.url)),
+        },
+      ],
+    },
     server: { middlewareMode: true, hmr: false, ws: false },
     appType: 'custom',
   });
-  const render = (Component, props) => new Promise((done, reject) => {
-    let html = '';
-    const out = new PassThrough();
-    out.on('data', chunk => { html += chunk; });
-    out.on('end', () => done(html));
-    out.on('error', reject);
-    const stream = renderToPipeableStream(createElement(Component, props), { onAllReady: () => stream.pipe(out), onError: reject });
-  });
+  const render = (Component, props) =>
+    new Promise((done, reject) => {
+      let html = '';
+      const out = new PassThrough();
+      out.on('data', (chunk) => {
+        html += chunk;
+      });
+      out.on('end', () => done(html));
+      out.on('error', reject);
+      const stream = renderToPipeableStream(createElement(Component, props), {
+        onAllReady: () => stream.pipe(out),
+        onError: reject,
+      });
+    });
   const previousWindow = globalThis.window;
   const previousLocation = globalThis.location;
   const previousSession = globalThis.sessionStorage;
@@ -306,7 +405,13 @@ test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pesta�
     globalThis.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
     const { AccountDashboard } = await vite.ssrLoadModule('/src/CommunityPages.tsx');
     const baseData = (accessType) => ({
-      user: { id: `u-${accessType}`, name: 'Prueba', role: 'PENDING', accessType, username: `usr_${accessType.toLowerCase()}` },
+      user: {
+        id: `u-${accessType}`,
+        name: 'Prueba',
+        role: 'PENDING',
+        accessType,
+        username: `usr_${accessType.toLowerCase()}`,
+      },
       identityAccessVersion: 1,
       responderAccessVersion: 1,
       administrativeAccessVersion: 1,
@@ -324,15 +429,22 @@ test('AccountDashboard respeta el tipo elegido al registrarse y no ofrece pesta�
       ['ONG', /Registrar mi ONG/, /Registrar mi comunidad|Registrar mi brigada/],
       ['BRI', /Registrar mi brigada/, /Registrar mi comunidad|Registrar mi ONG/],
     ]) {
-      const html = await render(AccountDashboard, { data: baseData(accessType), busy: false, command: async () => ({ message: '' }) });
+      const html = await render(AccountDashboard, {
+        data: baseData(accessType),
+        busy: false,
+        command: async () => ({ message: '' }),
+      });
       assert.doesNotMatch(html, /role="tablist"|Tipo de registro/);
       assert.match(html, expectedHeading);
       assert.doesNotMatch(html, forbidden);
     }
   } finally {
-    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
-    if (previousLocation === undefined) delete globalThis.location; else globalThis.location = previousLocation;
-    if (previousSession === undefined) delete globalThis.sessionStorage; else globalThis.sessionStorage = previousSession;
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+    if (previousLocation === undefined) delete globalThis.location;
+    else globalThis.location = previousLocation;
+    if (previousSession === undefined) delete globalThis.sessionStorage;
+    else globalThis.sessionStorage = previousSession;
     await vite.close();
   }
 });

@@ -4,7 +4,15 @@ import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
 export { publicTrackingCode };
 const indexedCache = new WeakMap();
 
-export const ALLOWED_CATEGORIES = new Set(['all', 'ingresos', 'solicitudes', 'aportes', 'traslados', 'entregas', 'incidencias']);
+export const ALLOWED_CATEGORIES = new Set([
+  'all',
+  'ingresos',
+  'solicitudes',
+  'aportes',
+  'traslados',
+  'entregas',
+  'incidencias',
+]);
 export const ALLOWED_CASE_STAGES = new Set(['all', 'open', 'transit', 'delivered']);
 
 const CATEGORY_LABELS = {
@@ -19,7 +27,10 @@ const CATEGORY_LABELS = {
 export const AUDIT_PUBLIC_MAP = {
   INGRESO_INVENTARIO: { category: 'ingresos', label: 'Ingreso de stock verificado' },
   AJUSTE_INVENTARIO: { category: 'ingresos', label: 'Ajuste verificado de inventario' },
-  DEVOLUCION_FISICA_INVENTARIO: { category: 'incidencias', label: 'Devolución reingresada a cuarentena' },
+  DEVOLUCION_FISICA_INVENTARIO: {
+    category: 'incidencias',
+    label: 'Devolución reingresada a cuarentena',
+  },
   SOLICITUD_PRESENTADA: { category: 'solicitudes', label: 'Solicitud comunitaria registrada' },
   SOLICITUD_CORREGIDA: { category: 'solicitudes', label: 'Solicitud actualizada por comunidad' },
   PROPUESTA_APROBADA_Y_RESERVADA: { category: 'aportes', label: 'Aporte aprobado y reservado' },
@@ -34,7 +45,10 @@ export const AUDIT_PUBLIC_MAP = {
   ACCEPT_HANDOFF: { category: 'traslados', label: 'Custodia transferida entre brigadas' },
   RESUME_DISPATCH: { category: 'traslados', label: 'Traslado reanudado' },
   RECEPCION_CONFORME: { category: 'entregas', label: 'Entrega confirmada conforme' },
-  RECEPCION_CON_OBSERVACIONES: { category: 'entregas', label: 'Entrega confirmada con observaciones' },
+  RECEPCION_CON_OBSERVACIONES: {
+    category: 'entregas',
+    label: 'Entrega confirmada con observaciones',
+  },
   RECEPCION_PARCIAL: { category: 'entregas', label: 'Conteo parcial de entrega registrado' },
   DISPATCH_INCIDENT: { category: 'incidencias', label: 'Incidencia reportada en ruta' },
   REQUEST_RETURN: { category: 'incidencias', label: 'Devolución solicitada por brigada' },
@@ -54,14 +68,14 @@ const DISPATCH_STATE_LABELS = {
 };
 
 function indexBy(rows) {
-  return new Map((rows ?? []).map(row => [row.id, row]));
+  return new Map((rows ?? []).map((row) => [row.id, row]));
 }
 
 function formatLineSummary(productsById, lines) {
   if (!Array.isArray(lines) || !lines.length) return '';
   return lines
-    .filter(line => (line.quantity ?? line.conforming ?? 0) > 0)
-    .map(line => {
+    .filter((line) => (line.quantity ?? line.conforming ?? 0) > 0)
+    .map((line) => {
       const product = productsById.get(line.productId);
       const qty = line.quantity ?? line.conforming ?? 0;
       return `${qty} ${product?.name ?? line.productId}`;
@@ -113,24 +127,34 @@ function buildMaps(snapshot) {
 
 function caseProgress(snapshot, request, maps) {
   const rows = balance(snapshot, request);
-  const assignments = snapshot.assignments.filter(a => a.requestId === request.id && a.state !== 'LIBERADA' && a.state !== 'CANCELADA');
-  const dispatches = snapshot.dispatches.filter(x => x.requestId === request.id && !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(x.state));
-  const receipts = snapshot.receipts.filter(r => r.requestId === request.id);
-  const finalReceipts = receipts.filter(r => r.final !== false);
+  const assignments = snapshot.assignments.filter(
+    (a) => a.requestId === request.id && a.state !== 'LIBERADA' && a.state !== 'CANCELADA',
+  );
+  const dispatches = snapshot.dispatches.filter(
+    (x) => x.requestId === request.id && !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(x.state),
+  );
+  const receipts = snapshot.receipts.filter((r) => r.requestId === request.id);
+  const finalReceipts = receipts.filter((r) => r.final !== false);
   const hasPartialReceipt = receipts.length > finalReceipts.length;
 
-  const unitsRequested = sum(rows, l => l.requested);
-  const unitsCommitted = sum(rows, l => l.approved);
-  const unitsWithdrawn = sum(rows, l => l.withdrawn);
-  const unitsDelivered = sum(rows, l => l.received);
+  const unitsRequested = sum(rows, (l) => l.requested);
+  const unitsCommitted = sum(rows, (l) => l.approved);
+  const unitsWithdrawn = sum(rows, (l) => l.withdrawn);
+  const unitsDelivered = sum(rows, (l) => l.received);
 
   const hasCommitment = unitsCommitted > 0 || assignments.length > 0;
-  const hasPrepared = assignments.some(a => Boolean(a.preparedAt)) || dispatches.length > 0;
-  const hasInTransit = dispatches.some(x => Boolean(x.withdrawnAt) || ['EN_TRANSITO', 'LLEGADA_REGISTRADA', 'CONCILIADO'].includes(x.state));
-  const hasArrival = dispatches.some(x => Boolean(x.arrivedAt) || x.state === 'LLEGADA_REGISTRADA') || receipts.length > 0;
+  const hasPrepared = assignments.some((a) => Boolean(a.preparedAt)) || dispatches.length > 0;
+  const hasInTransit = dispatches.some(
+    (x) =>
+      Boolean(x.withdrawnAt) ||
+      ['EN_TRANSITO', 'LLEGADA_REGISTRADA', 'CONCILIADO'].includes(x.state),
+  );
+  const hasArrival =
+    dispatches.some((x) => Boolean(x.arrivedAt) || x.state === 'LLEGADA_REGISTRADA') ||
+    receipts.length > 0;
   const hasConfirmed = finalReceipts.length > 0 && !hasPartialReceipt;
-  const hasInterrupted = dispatches.some(x => x.state === 'INTERRUMPIDO');
-  const hasObservations = finalReceipts.some(r => r.state === 'CON_OBSERVACIONES');
+  const hasInterrupted = dispatches.some((x) => x.state === 'INTERRUMPIDO');
+  const hasObservations = finalReceipts.some((r) => r.state === 'CON_OBSERVACIONES');
 
   let stage = 1;
   let stageLabel = 'Solicitud registrada';
@@ -143,7 +167,9 @@ function caseProgress(snapshot, request, maps) {
     stageBucket = 'delivered';
   } else if (hasConfirmed) {
     stage = 5;
-    stageLabel = hasObservations ? 'Recepción final con observaciones' : 'Recepción final de parte de la ayuda';
+    stageLabel = hasObservations
+      ? 'Recepción final con observaciones'
+      : 'Recepción final de parte de la ayuda';
     state = hasObservations ? 'CON_OBSERVACIONES' : 'PARCIAL';
     stageBucket = 'delivered';
   } else if (hasPartialReceipt) {
@@ -180,10 +206,12 @@ function caseProgress(snapshot, request, maps) {
 
   const timestamps = [
     request.createdAt,
-    ...assignments.map(a => a.preparedAt || a.createdAt),
-    ...dispatches.flatMap(x => [x.acceptedAt, x.withdrawnAt, x.arrivedAt, x.createdAt]),
-    ...receipts.map(r => r.confirmedAt),
-  ].filter(Boolean).sort();
+    ...assignments.map((a) => a.preparedAt || a.createdAt),
+    ...dispatches.flatMap((x) => [x.acceptedAt, x.withdrawnAt, x.arrivedAt, x.createdAt]),
+    ...receipts.map((r) => r.confirmedAt),
+  ]
+    .filter(Boolean)
+    .sort();
 
   const commune = maps.communes.get(request.communeId);
   const emergency = request.emergencyId ? maps.emergencies.get(request.emergencyId) : null;
@@ -250,10 +278,17 @@ function buildTransactionsList(snapshot, maps) {
         trackCode = req ? maps.requestCodes.get(req.id) : null;
         emergencyId = req?.emergencyId ?? null;
       }
-      const actionWord = entry.type === 'AJUSTE_INVENTARIO'
-        ? (Number(detail.delta) < 0 ? 'Reducción de' : 'Ajuste de')
-        : entry.type === 'DEVOLUCION_FISICA_INVENTARIO' ? 'Reingreso de' : 'Ingreso de';
-      summary = product ? `${actionWord} ${qty} ${product.name} (${product.unit})` : `${actionWord} ${qty} unidades`;
+      const actionWord =
+        entry.type === 'AJUSTE_INVENTARIO'
+          ? Number(detail.delta) < 0
+            ? 'Reducción de'
+            : 'Ajuste de'
+          : entry.type === 'DEVOLUCION_FISICA_INVENTARIO'
+            ? 'Reingreso de'
+            : 'Ingreso de';
+      summary = product
+        ? `${actionWord} ${qty} ${product.name} (${product.unit})`
+        : `${actionWord} ${qty} unidades`;
       if (entry.type === 'DEVOLUCION_FISICA_INVENTARIO') hasDifference = true;
     } else if (entry.type === 'SOLICITUD_PRESENTADA' || entry.type === 'SOLICITUD_CORREGIDA') {
       const req = maps.requests.get(entry.objectId);
@@ -266,11 +301,20 @@ function buildTransactionsList(snapshot, maps) {
       origin = commune?.zone ? `${commune.name} · ${commune.zone}` : (commune?.name ?? 'Comunidad');
       destination = null;
       const lines = detail.lines ?? req.lines ?? [];
-      units = sum(lines, l => Number(l.quantity ?? 0));
+      units = sum(lines, (l) => Number(l.quantity ?? 0));
       summary = formatLineSummary(maps.products, lines);
-    } else if (['PROPUESTA_APROBADA_Y_RESERVADA', 'APORTE_ELEGIDO_Y_RESERVADO', 'APORTE_PREPARADO', 'RESERVA_LIBERADA'].includes(entry.type)) {
+    } else if (
+      [
+        'PROPUESTA_APROBADA_Y_RESERVADA',
+        'APORTE_ELEGIDO_Y_RESERVADO',
+        'APORTE_PREPARADO',
+        'RESERVA_LIBERADA',
+      ].includes(entry.type)
+    ) {
       const assignment = maps.assignments.get(entry.objectId);
-      const req = assignment ? maps.requests.get(assignment.requestId) : maps.requests.get(detail.requestId);
+      const req = assignment
+        ? maps.requests.get(assignment.requestId)
+        : maps.requests.get(detail.requestId);
       if (!req) continue;
       const ngo = maps.ngos.get(assignment?.ngoId ?? entry.entityId);
       const commune = maps.communes.get(req.communeId);
@@ -281,13 +325,21 @@ function buildTransactionsList(snapshot, maps) {
       origin = ngo?.name ?? 'Organización';
       destination = commune?.name ?? 'Comunidad';
       const lines = detail.lines ?? assignment?.lines ?? [];
-      units = sum(lines, l => Number(l.quantity ?? 0));
+      units = sum(lines, (l) => Number(l.quantity ?? 0));
       summary = formatLineSummary(maps.products, lines);
       if (entry.type === 'RESERVA_LIBERADA') hasDifference = true;
-    } else if (['RECEPCION_CONFORME', 'RECEPCION_CON_OBSERVACIONES', 'RECEPCION_PARCIAL'].includes(entry.type)) {
+    } else if (
+      ['RECEPCION_CONFORME', 'RECEPCION_CON_OBSERVACIONES', 'RECEPCION_PARCIAL'].includes(
+        entry.type,
+      )
+    ) {
       const receipt = maps.receipts.get(entry.objectId);
       const dispatch = maps.dispatches.get(detail.dispatchId ?? receipt?.dispatchId);
-      const req = dispatch ? maps.requests.get(dispatch.requestId) : (receipt ? maps.requests.get(receipt.requestId) : null);
+      const req = dispatch
+        ? maps.requests.get(dispatch.requestId)
+        : receipt
+          ? maps.requests.get(receipt.requestId)
+          : null;
       if (!dispatch || !req) continue;
       const brigade = maps.brigades.get(dispatch.brigadeId);
       const commune = maps.communes.get(req.communeId);
@@ -297,15 +349,20 @@ function buildTransactionsList(snapshot, maps) {
       origin = brigade?.name ?? 'Brigada';
       destination = commune?.name ?? 'Comunidad';
       const lines = detail.lines ?? receipt?.lines ?? [];
-      const conforming = sum(lines, l => Number(l.conforming ?? 0));
-      const diff = sum(lines, l => Number(l.damaged ?? 0) + Number(l.wrong ?? 0) + Number(l.missing ?? 0));
+      const conforming = sum(lines, (l) => Number(l.conforming ?? 0));
+      const diff = sum(
+        lines,
+        (l) => Number(l.damaged ?? 0) + Number(l.wrong ?? 0) + Number(l.missing ?? 0),
+      );
       units = conforming;
       hasDifference = diff > 0 || entry.type === 'RECEPCION_CON_OBSERVACIONES';
       summary = lines
-        .map(l => {
+        .map((l) => {
           const name = maps.products.get(l.productId)?.name ?? l.productId;
           const issues = Number(l.damaged ?? 0) + Number(l.wrong ?? 0) + Number(l.missing ?? 0);
-          return issues > 0 ? `${l.conforming} ${name} conformes (${issues} con diferencia)` : `${l.conforming} ${name} conformes`;
+          return issues > 0
+            ? `${l.conforming} ${name} conformes (${issues} con diferencia)`
+            : `${l.conforming} ${name} conformes`;
         })
         .join(', ');
     } else {
@@ -318,14 +375,24 @@ function buildTransactionsList(snapshot, maps) {
       code = maps.dispatchCodes.get(dispatch.id);
       trackCode = maps.requestCodes.get(req.id);
       emergencyId = req.emergencyId ?? null;
-      origin = ['ACCEPT_RETURN', 'RESOLVE_LOSS'].includes(entry.type) ? (ngo?.name ?? 'Organización') : (brigade?.name ?? 'Brigada');
+      origin = ['ACCEPT_RETURN', 'RESOLVE_LOSS'].includes(entry.type)
+        ? (ngo?.name ?? 'Organización')
+        : (brigade?.name ?? 'Brigada');
       destination = ['REQUEST_RETURN', 'ACCEPT_RETURN'].includes(entry.type)
         ? (ngo?.name ?? 'Organización aliada')
         : (commune?.name ?? 'Comunidad');
       const lines = detail.lines ?? dispatch.lines ?? [];
-      units = sum(lines, l => Number(l.quantity ?? 0));
+      units = sum(lines, (l) => Number(l.quantity ?? 0));
       summary = formatLineSummary(maps.products, lines);
-      if (['DISPATCH_INCIDENT', 'REQUEST_RETURN', 'ACCEPT_RETURN', 'RESOLVE_LOSS', 'RETIRO_PARCIAL_CONFIRMADO'].includes(entry.type)) {
+      if (
+        [
+          'DISPATCH_INCIDENT',
+          'REQUEST_RETURN',
+          'ACCEPT_RETURN',
+          'RESOLVE_LOSS',
+          'RETIRO_PARCIAL_CONFIRMADO',
+        ].includes(entry.type)
+      ) {
         hasDifference = true;
       }
       if (entry.type === 'DISPATCH_INCIDENT' && detail.kind) {
@@ -351,7 +418,10 @@ function buildTransactionsList(snapshot, maps) {
       units,
       status,
       hasDifference,
-      _search: [code, trackCode, origin, destination, summary, meta.label, emergency?.name].filter(Boolean).join(' ').toLowerCase(),
+      _search: [code, trackCode, origin, destination, summary, meta.label, emergency?.name]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase(),
     });
   }
 
@@ -365,10 +435,10 @@ function getIndexed(snapshot) {
   const maps = buildMaps(snapshot);
   const transactions = buildTransactionsList(snapshot, maps);
 
-  const cases = (snapshot.requests ?? []).map(request => {
+  const cases = (snapshot.requests ?? []).map((request) => {
     const info = caseProgress(snapshot, request, maps);
     const publicCode = maps.requestCodes.get(request.id);
-    const dispatchCodes = info.dispatches.map(x => maps.dispatchCodes.get(x.id));
+    const dispatchCodes = info.dispatches.map((x) => maps.dispatchCodes.get(x.id));
     const itemsSummary = formatLineSummary(maps.products, request.lines);
     return {
       code: publicCode,
@@ -389,12 +459,30 @@ function getIndexed(snapshot) {
       unitsCommitted: info.unitsCommitted,
       unitsDelivered: info.unitsDelivered,
       hasObservations: info.hasObservations,
-      _search: [publicCode, ...dispatchCodes, info.commune?.name, info.commune?.zone, info.emergency?.name, itemsSummary].filter(Boolean).join(' ').toLowerCase(),
+      _search: [
+        publicCode,
+        ...dispatchCodes,
+        info.commune?.name,
+        info.commune?.zone,
+        info.emergency?.name,
+        itemsSummary,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase(),
     };
   });
   cases.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')));
 
-  const countsByCategory = { all: transactions.length, ingresos: 0, solicitudes: 0, aportes: 0, traslados: 0, entregas: 0, incidencias: 0 };
+  const countsByCategory = {
+    all: transactions.length,
+    ingresos: 0,
+    solicitudes: 0,
+    aportes: 0,
+    traslados: 0,
+    entregas: 0,
+    incidencias: 0,
+  };
   for (const row of transactions) {
     if (countsByCategory[row.category] !== undefined) countsByCategory[row.category]++;
   }
@@ -404,13 +492,15 @@ function getIndexed(snapshot) {
     if (countsByStage[row.stageBucket] !== undefined) countsByStage[row.stageBucket]++;
   }
 
-  const emergencies = (snapshot.emergencies ?? []).map(em => ({
+  const emergencies = (snapshot.emergencies ?? []).map((em) => ({
     id: em.id,
     name: em.name,
     state: em.state,
     hazardType: em.hazardType ?? null,
-    requestsCount: cases.filter(c => c.emergencyId === em.id).length,
-    deliveriesCount: snapshot.receipts.filter(r => r.final !== false && maps.requests.get(r.requestId)?.emergencyId === em.id).length,
+    requestsCount: cases.filter((c) => c.emergencyId === em.id).length,
+    deliveriesCount: snapshot.receipts.filter(
+      (r) => r.final !== false && maps.requests.get(r.requestId)?.emergencyId === em.id,
+    ).length,
   }));
 
   cached = { maps, transactions, cases, countsByCategory, countsByStage, emergencies };
@@ -424,27 +514,30 @@ function stripSearch(rows) {
 
 export function buildPublicSummary(snapshot) {
   const { cases, transactions, emergencies } = getIndexed(snapshot);
-  const dispatchesActive = snapshot.dispatches.filter(x =>
-    ['AUTORIZADO', 'EN_TRANSITO', 'LLEGADA_REGISTRADA', 'INTERRUMPIDO'].includes(x.state) &&
-    !snapshot.receipts.some(r => r.dispatchId === x.id && r.final !== false)
+  const dispatchesActive = snapshot.dispatches.filter(
+    (x) =>
+      ['AUTORIZADO', 'EN_TRANSITO', 'LLEGADA_REGISTRADA', 'INTERRUMPIDO'].includes(x.state) &&
+      !snapshot.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
   ).length;
-  const dispatchesInTransit = snapshot.dispatches.filter(x => x.state === 'EN_TRANSITO').length;
-  const deliveriesConfirmed = snapshot.receipts.filter(r => r.final !== false).length;
+  const dispatchesInTransit = snapshot.dispatches.filter((x) => x.state === 'EN_TRANSITO').length;
+  const deliveriesConfirmed = snapshot.receipts.filter((r) => r.final !== false).length;
 
   return {
     updatedAt: transactions[0]?.at ?? cases[0]?.updatedAt ?? new Date().toISOString(),
     totals: {
-      emergenciesActive: snapshot.emergencies.filter(e => e.state === 'ACTIVA').length,
+      emergenciesActive: snapshot.emergencies.filter((e) => e.state === 'ACTIVA').length,
       requestsTotal: cases.length,
-      requestsOpen: cases.filter(c => c.stage < 5).length,
-      requestsAttended: cases.filter(c => c.state === 'ENTREGADA' || c.state === 'CON_OBSERVACIONES').length,
+      requestsOpen: cases.filter((c) => c.stage < 5).length,
+      requestsAttended: cases.filter(
+        (c) => c.state === 'ENTREGADA' || c.state === 'CON_OBSERVACIONES',
+      ).length,
       dispatchesActive,
       dispatchesInTransit,
       deliveriesConfirmed,
-      unitsRequested: sum(cases, c => c.unitsRequested),
-      unitsCommitted: sum(cases, c => c.unitsCommitted),
-      unitsDelivered: sum(cases, c => c.unitsDelivered),
-      communitiesReached: new Set(snapshot.requests.map(r => r.communeId)).size,
+      unitsRequested: sum(cases, (c) => c.unitsRequested),
+      unitsCommitted: sum(cases, (c) => c.unitsCommitted),
+      unitsDelivered: sum(cases, (c) => c.unitsDelivered),
+      communitiesReached: new Set(snapshot.requests.map((r) => r.communeId)).size,
       organizationsActive: snapshot.ngos.length,
       brigadesActive: snapshot.brigades.length,
       transactionsTotal: transactions.length,
@@ -456,11 +549,19 @@ export function buildPublicSummary(snapshot) {
 
 export function queryPublicCases(snapshot, params = {}) {
   const { cases, countsByStage, emergencies } = getIndexed(snapshot);
-  const stage = typeof params.stage === 'string' && ALLOWED_CASE_STAGES.has(params.stage) && params.stage !== 'all' ? params.stage : null;
-  const emergencyId = typeof params.emergencyId === 'string' && params.emergencyId.trim() ? params.emergencyId.trim() : null;
+  const stage =
+    typeof params.stage === 'string' &&
+    ALLOWED_CASE_STAGES.has(params.stage) &&
+    params.stage !== 'all'
+      ? params.stage
+      : null;
+  const emergencyId =
+    typeof params.emergencyId === 'string' && params.emergencyId.trim()
+      ? params.emergencyId.trim()
+      : null;
   const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
 
-  const filtered = cases.filter(row => {
+  const filtered = cases.filter((row) => {
     if (stage && row.stageBucket !== stage) return false;
     if (emergencyId && row.emergencyId !== emergencyId) return false;
     if (q && !row._search.includes(q)) return false;
@@ -471,7 +572,10 @@ export function queryPublicCases(snapshot, params = {}) {
   const pageSize = Math.min(48, Math.max(1, requestedSize));
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(totalPages, Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1));
+  const page = Math.min(
+    totalPages,
+    Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1),
+  );
   const start = (page - 1) * pageSize;
   const slice = filtered.slice(start, start + pageSize);
 
@@ -493,7 +597,9 @@ export function queryPublicCases(snapshot, params = {}) {
 }
 
 export function buildPublicTracking(snapshot, rawCode) {
-  const normalized = String(rawCode ?? '').trim().toUpperCase();
+  const normalized = String(rawCode ?? '')
+    .trim()
+    .toUpperCase();
   if (!/^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/.test(normalized)) return null;
   const { maps, transactions } = getIndexed(snapshot);
 
@@ -511,19 +617,48 @@ export function buildPublicTracking(snapshot, rawCode) {
   const publicCode = maps.requestCodes.get(request.id);
   const focusedDispatchCode = focusedDispatch ? maps.dispatchCodes.get(focusedDispatch.id) : null;
   const info = caseProgress(snapshot, request, maps);
-  const allDispatches = snapshot.dispatches.filter(x => x.requestId === request.id);
-  const ngosInvolved = [...new Set(info.assignments.map(a => maps.ngos.get(a.ngoId)?.name).filter(Boolean))];
-  const brigadesInvolved = [...new Set(info.dispatches.map(x => maps.brigades.get(x.brigadeId)?.name).filter(Boolean))];
+  const allDispatches = snapshot.dispatches.filter((x) => x.requestId === request.id);
+  const ngosInvolved = [
+    ...new Set(info.assignments.map((a) => maps.ngos.get(a.ngoId)?.name).filter(Boolean)),
+  ];
+  const brigadesInvolved = [
+    ...new Set(info.dispatches.map((x) => maps.brigades.get(x.brigadeId)?.name).filter(Boolean)),
+  ];
 
-  const firstCommittedAt = info.assignments.map(a => a.createdAt).filter(Boolean).sort()[0] ?? null;
-  const firstPreparedAt = info.assignments.map(a => a.preparedAt).filter(Boolean).sort()[0] ?? null;
-  const firstWithdrawnAt = info.dispatches.map(x => x.withdrawnAt).filter(Boolean).sort()[0] ?? null;
-  const firstArrivedAt = info.dispatches.map(x => x.arrivedAt).filter(Boolean).sort()[0] ?? null;
-  const lastConfirmedAt = info.finalReceipts.map(r => r.confirmedAt).filter(Boolean).sort().at(-1)
-    ?? info.receipts.map(r => r.confirmedAt).filter(Boolean).sort().at(-1)
-    ?? null;
+  const firstCommittedAt =
+    info.assignments
+      .map((a) => a.createdAt)
+      .filter(Boolean)
+      .sort()[0] ?? null;
+  const firstPreparedAt =
+    info.assignments
+      .map((a) => a.preparedAt)
+      .filter(Boolean)
+      .sort()[0] ?? null;
+  const firstWithdrawnAt =
+    info.dispatches
+      .map((x) => x.withdrawnAt)
+      .filter(Boolean)
+      .sort()[0] ?? null;
+  const firstArrivedAt =
+    info.dispatches
+      .map((x) => x.arrivedAt)
+      .filter(Boolean)
+      .sort()[0] ?? null;
+  const lastConfirmedAt =
+    info.finalReceipts
+      .map((r) => r.confirmedAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ??
+    info.receipts
+      .map((r) => r.confirmedAt)
+      .filter(Boolean)
+      .sort()
+      .at(-1) ??
+    null;
 
-  const formatPlaceText = raw => {
+  const formatPlaceText = (raw) => {
     const text = String(raw ?? '').trim();
     if (!text) return '';
     if (text !== text.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]/.test(text)) return text;
@@ -531,7 +666,9 @@ export function buildPublicTracking(snapshot, rawCode) {
     return text
       .toLocaleLowerCase('es')
       .split(/\s+/)
-      .map((word, idx) => (idx > 0 && lower.has(word) ? word : word.charAt(0).toLocaleUpperCase('es') + word.slice(1)))
+      .map((word, idx) =>
+        idx > 0 && lower.has(word) ? word : word.charAt(0).toLocaleUpperCase('es') + word.slice(1),
+      )
       .join(' ');
   };
   const communeLabel = formatPlaceText(info.commune?.name) || 'Comunidad';
@@ -569,7 +706,16 @@ export function buildPublicTracking(snapshot, rawCode) {
       step: 4,
       key: 'transit',
       title: 'En camino con brigada',
-      status: info.hasConfirmed || info.hasArrival ? 'done' : info.hasInterrupted ? 'alert' : info.hasInTransit ? 'current' : info.hasPrepared ? 'current' : 'pending',
+      status:
+        info.hasConfirmed || info.hasArrival
+          ? 'done'
+          : info.hasInterrupted
+            ? 'alert'
+            : info.hasInTransit
+              ? 'current'
+              : info.hasPrepared
+                ? 'current'
+                : 'pending',
       at: firstArrivedAt ?? firstWithdrawnAt,
       detail: info.hasInterrupted
         ? `Incidencia reportada en ruta (${brigadesInvolved.join(', ') || 'Brigada'}).`
@@ -585,22 +731,28 @@ export function buildPublicTracking(snapshot, rawCode) {
       step: 5,
       key: 'confirmed',
       title: 'Confirmado por comunidad',
-      status: info.hasConfirmed ? (info.hasObservations ? 'alert' : 'done') : info.hasArrival ? 'current' : 'pending',
+      status: info.hasConfirmed
+        ? info.hasObservations
+          ? 'alert'
+          : 'done'
+        : info.hasArrival
+          ? 'current'
+          : 'pending',
       at: lastConfirmedAt,
       detail: info.hasConfirmed
         ? `${communeLabel === 'Comunidad' ? 'La comunidad' : communeLabel} confirmó ${info.unitsDelivered} unidades conformes${info.hasObservations ? ' con observaciones registradas' : ''}.`
         : info.receipts.length
           ? 'La comunidad registró un conteo parcial. Falta la confirmación final.'
           : info.hasArrival
-          ? 'La ayuda llegó al punto; pendiente de conteo y confirmación comunitaria.'
-          : 'Se cerrará cuando el representante comunitario confirme lo recibido.',
+            ? 'La ayuda llegó al punto; pendiente de conteo y confirmación comunitaria.'
+            : 'Se cerrará cuando el representante comunitario confirme lo recibido.',
     },
   ];
 
-  const items = info.rows.map(line => {
+  const items = info.rows.map((line) => {
     const product = maps.products.get(line.productId);
-    const differences = sum(info.receipts, r => {
-      const rl = r.lines.find(item => item.productId === line.productId);
+    const differences = sum(info.receipts, (r) => {
+      const rl = r.lines.find((item) => item.productId === line.productId);
       return rl ? Number(rl.damaged ?? 0) + Number(rl.wrong ?? 0) + Number(rl.missing ?? 0) : 0;
     });
     return {
@@ -616,16 +768,21 @@ export function buildPublicTracking(snapshot, rawCode) {
     };
   });
 
-  const dispatches = allDispatches.map(x => {
-    const receipt = snapshot.receipts.find(r => r.dispatchId === x.id);
+  const dispatches = allDispatches.map((x) => {
+    const receipt = snapshot.receipts.find((r) => r.dispatchId === x.id);
     const ngo = maps.ngos.get(x.ngoId);
     const brigade = maps.brigades.get(x.brigadeId);
     return {
       code: maps.dispatchCodes.get(x.id),
       state: x.state,
-      stateLabel: receipt && receipt.final !== false
-        ? (receipt.state === 'CON_OBSERVACIONES' ? 'Recibido con observaciones' : 'Recibido conforme')
-        : receipt ? 'Conteo parcial registrado' : (DISPATCH_STATE_LABELS[x.state] ?? x.state),
+      stateLabel:
+        receipt && receipt.final !== false
+          ? receipt.state === 'CON_OBSERVACIONES'
+            ? 'Recibido con observaciones'
+            : 'Recibido conforme'
+          : receipt
+            ? 'Conteo parcial registrado'
+            : (DISPATCH_STATE_LABELS[x.state] ?? x.state),
       ngoName: ngo?.name ?? 'Organización',
       brigadeName: brigade?.name ?? 'Brigada',
       acceptedAt: x.acceptedAt ?? null,
@@ -637,7 +794,7 @@ export function buildPublicTracking(snapshot, rawCode) {
       incidentsCount: (x.incidents ?? []).length,
       returnsCount: (x.returns ?? []).length,
       lossesCount: (x.losses ?? []).length,
-      lines: (x.lines ?? []).map(line => ({
+      lines: (x.lines ?? []).map((line) => ({
         productId: line.productId,
         name: maps.products.get(line.productId)?.name ?? line.productId,
         unit: maps.products.get(line.productId)?.unit ?? 'unidad',
@@ -646,8 +803,15 @@ export function buildPublicTracking(snapshot, rawCode) {
     };
   });
 
-  const relatedCodes = new Set([publicCode, ...allDispatches.map(x => maps.dispatchCodes.get(x.id))]);
-  const timeline = stripSearch(transactions.filter(tx => relatedCodes.has(tx.trackCode) || relatedCodes.has(tx.code)).slice(0, 15));
+  const relatedCodes = new Set([
+    publicCode,
+    ...allDispatches.map((x) => maps.dispatchCodes.get(x.id)),
+  ]);
+  const timeline = stripSearch(
+    transactions
+      .filter((tx) => relatedCodes.has(tx.trackCode) || relatedCodes.has(tx.code))
+      .slice(0, 15),
+  );
 
   return {
     matchedBy,
@@ -678,21 +842,35 @@ export function buildPublicTracking(snapshot, rawCode) {
 
 export function queryPublicTransactions(snapshot, params = {}) {
   const { transactions, countsByCategory, emergencies } = getIndexed(snapshot);
-  const category = typeof params.category === 'string' && ALLOWED_CATEGORIES.has(params.category) && params.category !== 'all' ? params.category : null;
-  const emergencyId = typeof params.emergencyId === 'string' && params.emergencyId.trim() ? params.emergencyId.trim() : null;
+  const category =
+    typeof params.category === 'string' &&
+    ALLOWED_CATEGORIES.has(params.category) &&
+    params.category !== 'all'
+      ? params.category
+      : null;
+  const emergencyId =
+    typeof params.emergencyId === 'string' && params.emergencyId.trim()
+      ? params.emergencyId.trim()
+      : null;
   const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
 
-  const filtered = transactions.filter(row => {
+  const filtered = transactions.filter((row) => {
     if (category && row.category !== category) return false;
     if (emergencyId && row.emergencyId !== emergencyId) return false;
     if (q && !row._search.includes(q)) return false;
     return true;
   });
 
-  const pageSize = Math.min(100, Math.max(1, Number.parseInt(String(params.pageSize ?? 20), 10) || 20));
+  const pageSize = Math.min(
+    100,
+    Math.max(1, Number.parseInt(String(params.pageSize ?? 20), 10) || 20),
+  );
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(totalPages, Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1));
+  const page = Math.min(
+    totalPages,
+    Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1),
+  );
   const start = (page - 1) * pageSize;
   const slice = filtered.slice(start, start + pageSize);
 
@@ -723,22 +901,38 @@ export function csvCell(value) {
 }
 
 export function transactionsToCsv(rows) {
-  const header = ['Fecha y hora', 'Categoría', 'Movimiento', 'Código público', 'Seguimiento', 'Emergencia', 'Origen', 'Destino', 'Detalle', 'Unidades', 'Estado'];
+  const header = [
+    'Fecha y hora',
+    'Categoría',
+    'Movimiento',
+    'Código público',
+    'Seguimiento',
+    'Emergencia',
+    'Origen',
+    'Destino',
+    'Detalle',
+    'Unidades',
+    'Estado',
+  ];
   const lines = [header.map(csvCell).join(',')];
   for (const row of rows) {
-    lines.push([
-      row.at,
-      row.categoryLabel,
-      row.actionLabel,
-      row.code ?? '',
-      row.trackCode ?? '',
-      row.emergencyName ?? '',
-      row.origin ?? '',
-      row.destination ?? '',
-      row.summary ?? '',
-      row.units ?? 0,
-      row.status ?? '',
-    ].map(csvCell).join(','));
+    lines.push(
+      [
+        row.at,
+        row.categoryLabel,
+        row.actionLabel,
+        row.code ?? '',
+        row.trackCode ?? '',
+        row.emergencyName ?? '',
+        row.origin ?? '',
+        row.destination ?? '',
+        row.summary ?? '',
+        row.units ?? 0,
+        row.status ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`;
 }

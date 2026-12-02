@@ -15,9 +15,12 @@ import { preparePublicDemo } from '../apps/api/src/public-demo.mjs';
 
 async function unusedPort() {
   const socket = createServer();
-  await new Promise((done, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', done); });
+  await new Promise((done, reject) => {
+    socket.once('error', reject);
+    socket.listen(0, '127.0.0.1', done);
+  });
   const port = socket.address().port;
-  await new Promise(done => socket.close(done));
+  await new Promise((done) => socket.close(done));
   return port;
 }
 
@@ -39,18 +42,32 @@ async function startServer(dir, port, extraEnv = {}) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
-  child.stderr.on('data', chunk => { stderr += chunk; });
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk;
+  });
   await new Promise((done, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timeout al iniciar servidor: ${stderr}`)), 15000);
-    child.stdout.on('data', chunk => {
-      if (String(chunk).includes('Prototipo local:')) { clearTimeout(timer); done(); }
+    const timer = setTimeout(
+      () => reject(new Error(`Timeout al iniciar servidor: ${stderr}`)),
+      15000,
+    );
+    child.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('Prototipo local:')) {
+        clearTimeout(timer);
+        done();
+      }
     });
-    child.once('error', error => { clearTimeout(timer); reject(error); });
-    child.once('exit', code => { clearTimeout(timer); reject(new Error(`Servidor terminó (${code}): ${stderr}`)); });
+    child.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Servidor terminó (${code}): ${stderr}`));
+    });
   });
   const stop = async () => {
     if (child.exitCode !== null) return;
-    const done = new Promise(r => child.once('exit', r));
+    const done = new Promise((r) => child.once('exit', r));
     child.kill('SIGTERM');
     await done;
   };
@@ -74,7 +91,16 @@ test('clientIp respeta TRUST_PROXY, Cloudflare y rechaza cabeceras falsificadas 
   };
   assert.equal(clientIp(req, { trustProxy: false }), '127.0.0.1');
   assert.equal(clientIp(req, { trustProxy: true }), '203.0.113.42');
-  assert.equal(clientIp({ headers: { 'cf-connecting-ip': 'invalid', 'x-forwarded-for': '198.51.100.9, 10.0.0.2' }, socket: { remoteAddress: '10.0.0.1' } }, { trustProxy: true }), '198.51.100.9');
+  assert.equal(
+    clientIp(
+      {
+        headers: { 'cf-connecting-ip': 'invalid', 'x-forwarded-for': '198.51.100.9, 10.0.0.2' },
+        socket: { remoteAddress: '10.0.0.1' },
+      },
+      { trustProxy: true },
+    ),
+    '198.51.100.9',
+  );
 });
 
 test('AttemptLimits acota memoria bajo miles de claves distintas y expira registros', () => {
@@ -102,7 +128,12 @@ test('autenticación asíncrona valida contraseñas en paralelo sin errores', as
 test('SessionStore persiste sesiones en SQLite con hash de token y sobrevive reinicios', () => {
   const dir = mkdtempSync(join(tmpdir(), 'alivia-sessions-'));
   const storeA = openSessionStore(dir, { maxCacheEntries: 4 });
-  const token = storeA.create({ id: 'u1', authVersion: 2 }, { passwordHash: 'h'.repeat(128) }, 60_000, 1000);
+  const token = storeA.create(
+    { id: 'u1', authVersion: 2 },
+    { passwordHash: 'h'.repeat(128) },
+    60_000,
+    1000,
+  );
   assert.equal(storeA.get(token, 1500)?.userId, 'u1');
   storeA.close();
 
@@ -112,16 +143,30 @@ test('SessionStore persiste sesiones en SQLite con hash de token y sobrevive rei
     assert.equal(row.user_id, 'u1');
     assert.notEqual(row.token_hash, token);
     assert.equal(row.token_hash.length, 64);
-  } finally { raw.close(); }
+  } finally {
+    raw.close();
+  }
 
   const storeB = openSessionStore(dir);
   try {
-    assert.deepEqual(storeB.get(token, 2000), { userId: 'u1', authVersion: 2, credential: 'h'.repeat(128), expires: 61_000 });
+    assert.deepEqual(storeB.get(token, 2000), {
+      userId: 'u1',
+      authVersion: 2,
+      credential: 'h'.repeat(128),
+      expires: 61_000,
+    });
     assert.equal(storeB.get(token, 62_000), null);
-    const t2 = storeB.create({ id: 'u2', authVersion: 0 }, { passwordHash: 'x'.repeat(128) }, 60_000, 2000);
+    const t2 = storeB.create(
+      { id: 'u2', authVersion: 0 },
+      { passwordHash: 'x'.repeat(128) },
+      60_000,
+      2000,
+    );
     storeB.deleteByUser('u2');
     assert.equal(storeB.get(t2, 2500), null);
-  } finally { storeB.close(); }
+  } finally {
+    storeB.close();
+  }
 });
 
 test('pruneExpiredCommands elimina claves antiguas preservando recientes', () => {
@@ -132,23 +177,39 @@ test('pruneExpiredCommands elimina claves antiguas preservando recientes', () =>
     const userId = store.read().users[0].id;
     const oldAt = new Date(Date.now() - 14 * 86400_000).toISOString();
     const recentAt = new Date().toISOString();
-    store.update(state => {
-      for (let i = 0; i < 10; i++) state.commands[`old-key-${i}`] = { committedAt: oldAt, userId, signature: 's', result: { ok: true } };
-      for (let i = 0; i < 4; i++) state.commands[`new-key-${i}`] = { committedAt: recentAt, userId, signature: 's', result: { ok: true } };
+    store.update((state) => {
+      for (let i = 0; i < 10; i++)
+        state.commands[`old-key-${i}`] = {
+          committedAt: oldAt,
+          userId,
+          signature: 's',
+          result: { ok: true },
+        };
+      for (let i = 0; i < 4; i++)
+        state.commands[`new-key-${i}`] = {
+          committedAt: recentAt,
+          userId,
+          signature: 's',
+          result: { ok: true },
+        };
     });
     const removed = store.pruneExpiredCommands(7 * 86400_000, 5);
     assert.equal(removed, 9);
     assert.equal(store.commandRecord('new-key-0')?.result.ok, true);
     assert.equal(Object.keys(store.read().commands).length, 5);
-  } finally { store.close(); }
+  } finally {
+    store.close();
+  }
 });
 
-test('HTTP Etapa 0: HEAD health, aislamiento de rate limit por IP Cloudflare, login sin escritura innecesaria y sesiones persistentes tras reinicio', async t => {
+test('HTTP Etapa 0: HEAD health, aislamiento de rate limit por IP Cloudflare, login sin escritura innecesaria y sesiones persistentes tras reinicio', async (t) => {
   const dir = join(mkdtempSync(join(tmpdir(), 'alivia-stage0-http-')), 'data');
   preparePublicDemo(dir);
   const port = await unusedPort();
   let server = await startServer(dir, port, { TRUST_PROXY: 'true' });
-  t.after(async () => { await server.stop(); });
+  t.after(async () => {
+    await server.stop();
+  });
 
   const headHealth = await fetch(`${server.base}/api/health`, { method: 'HEAD' });
   assert.equal(headHealth.status, 200);
@@ -161,21 +222,33 @@ test('HTTP Etapa 0: HEAD health, aislamiento de rate limit por IP Cloudflare, lo
   for (let i = 0; i < 8; i++) {
     const failed = await fetch(`${server.base}/api/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: server.base, 'CF-Connecting-IP': '203.0.113.10' },
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: server.base,
+        'CF-Connecting-IP': '203.0.113.10',
+      },
       body: JSON.stringify({ accessType: 'COM', username: 'jose.ramos', password: 'wrong' }),
     });
     assert.equal(failed.status, 401);
   }
   const blocked = await fetch(`${server.base}/api/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: server.base, 'CF-Connecting-IP': '203.0.113.10' },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: server.base,
+      'CF-Connecting-IP': '203.0.113.10',
+    },
     body: JSON.stringify({ accessType: 'COM', username: 'jose.ramos', password: '123' }),
   });
   assert.equal(blocked.status, 429);
 
   const okOtherIp = await fetch(`${server.base}/api/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: server.base, 'CF-Connecting-IP': '203.0.113.20' },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: server.base,
+      'CF-Connecting-IP': '203.0.113.20',
+    },
     body: JSON.stringify({ accessType: 'COM', username: 'jose.ramos', password: '123' }),
   });
   assert.equal(okOtherIp.status, 200);
@@ -185,17 +258,28 @@ test('HTTP Etapa 0: HEAD health, aislamiento de rate limit por IP Cloudflare, lo
   await server.stop();
   server = await startServer(dir, port, { TRUST_PROXY: 'true' });
 
-  const sessionAfterRestart = await fetch(`${server.base}/api/session`, { headers: { Cookie: cookie } });
+  const sessionAfterRestart = await fetch(`${server.base}/api/session`, {
+    headers: { Cookie: cookie },
+  });
   assert.equal(sessionAfterRestart.status, 200);
   assert.equal((await sessionAfterRestart.json()).user.role, 'COM');
 
-  const workspaceAfterRestart = await fetch(`${server.base}/api/workspace?screen=%2Fcomuna%2Fdashboard`, { headers: { Cookie: cookie } });
+  const workspaceAfterRestart = await fetch(
+    `${server.base}/api/workspace?screen=%2Fcomuna%2Fdashboard`,
+    { headers: { Cookie: cookie } },
+  );
   assert.equal(workspaceAfterRestart.status, 200);
 
   // Cerrar sesión elimina la sesión también en SQLite.
-  const logout = await fetch(`${server.base}/api/logout`, { method: 'POST', headers: { Cookie: cookie, Origin: server.base } });
+  const logout = await fetch(`${server.base}/api/logout`, {
+    method: 'POST',
+    headers: { Cookie: cookie, Origin: server.base },
+  });
   assert.equal(logout.status, 200);
   await server.stop();
   server = await startServer(dir, port, { TRUST_PROXY: 'true' });
-  assert.equal((await fetch(`${server.base}/api/session`, { headers: { Cookie: cookie } })).status, 401);
+  assert.equal(
+    (await fetch(`${server.base}/api/session`, { headers: { Cookie: cookie } })).status,
+    401,
+  );
 });

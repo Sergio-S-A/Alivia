@@ -1,29 +1,37 @@
 const cacheName = 'alivia-continuidad-v1';
 const assetCacheName = 'alivia-assets-v2';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
-const applicationPath = /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
+const applicationPath =
+  /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
 const immutableAssetPath = /^\/assets\/.+$/;
 
-self.addEventListener('install', event => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(cacheName);
-    await cache.add(new Request(offlinePage, { credentials: 'omit', cache: 'reload' }));
-    await self.skipWaiting();
-  })());
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(cacheName);
+      await cache.add(new Request(offlinePage, { credentials: 'omit', cache: 'reload' }));
+      await self.skipWaiting();
+    })(),
+  );
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil((async () => {
-    for (const key of await caches.keys()) {
-      if ((key.startsWith('alivia-continuidad-') && key !== cacheName) || (key.startsWith('alivia-assets-') && key !== assetCacheName)) {
-        await caches.delete(key);
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) {
+        if (
+          (key.startsWith('alivia-continuidad-') && key !== cacheName) ||
+          (key.startsWith('alivia-assets-') && key !== assetCacheName)
+        ) {
+          await caches.delete(key);
+        }
       }
-    }
-    await self.clients.claim();
-  })());
+      await self.clients.claim();
+    })(),
+  );
 });
 
-self.addEventListener('fetch', event => {
+self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
@@ -32,24 +40,28 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     if (url.pathname !== '/' && !applicationPath.test(url.pathname)) return;
     // Navigations are always requested from the server; fallback to public offline document.
-    event.respondWith(fetch(request).catch(async () => {
-      const cache = await caches.open(cacheName);
-      return await cache.match(offlinePage) ?? Response.error();
-    }));
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const cache = await caches.open(cacheName);
+        return (await cache.match(offlinePage)) ?? Response.error();
+      }),
+    );
     return;
   }
 
   // Cache only public immutable app-shell assets (never /api/* or private data).
   if (immutableAssetPath.test(url.pathname)) {
-    event.respondWith((async () => {
-      const cache = await caches.open(assetCacheName);
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      const response = await fetch(request);
-      if (response && response.ok && response.type === 'basic') {
-        await cache.put(request, response.clone()).catch(() => {});
-      }
-      return response;
-    })());
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(assetCacheName);
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok && response.type === 'basic') {
+          await cache.put(request, response.clone()).catch(() => {});
+        }
+        return response;
+      })(),
+    );
   }
 });

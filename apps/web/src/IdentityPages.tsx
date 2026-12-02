@@ -13,18 +13,24 @@ import { ListPagination } from './ListPagination';
 const visibleAdminAccessTypes: AccessType[] = ['COM', 'ONG', 'BRI', 'ADMIN'];
 
 export function AddPersonalAccess(p: PageProps & { accessType: 'COM' | 'ONG' | 'BRI' }) {
-  const [username, setUsername] = useState(p.data.user.username ?? ''), [error, setError] = useState<unknown>();
-  const backPath = p.data.user.role === 'PENDING' ? '/cuenta/dashboard' : `${prefixes[p.data.user.role]}/perfil`;
+  const [username, setUsername] = useState(p.data.user.username ?? ''),
+    [error, setError] = useState<unknown>();
+  const backPath =
+    p.data.user.role === 'PENDING' ? '/cuenta/dashboard' : `${prefixes[p.data.user.role]}/perfil`;
   return (
     <div className="focused-form-shell">
       <Header
-        title={{ COM: 'Registrar mi comunidad', ONG: 'Registrar mi ONG', BRI: 'Registrar mi brigada' }[p.accessType]}
+        title={
+          { COM: 'Registrar mi comunidad', ONG: 'Registrar mi ONG', BRI: 'Registrar mi brigada' }[
+            p.accessType
+          ]
+        }
         back={p.data.user.role === 'PENDING' ? undefined : backPath}
       />
       <Panel title="Tu usuario para este acceso">
         <form
           className="community-form"
-          onSubmit={async event => {
+          onSubmit={async (event) => {
             event.preventDefault();
             if (p.busy) return;
             try {
@@ -78,23 +84,26 @@ export function AdminAccounts(p: PageProps) {
 
   const serverPagination = p.data.workspace?.pagination?.accounts;
   const visibleAccounts = (p.data.accounts ?? []).filter(
-    person => !person.accesses.every(a => a.accessType === 'DC'),
+    (person) => !person.accesses.every((a) => a.accessType === 'DC'),
   );
-  const detail = visibleAccounts.find(person => person.id === detailId);
+  const detail = visibleAccounts.find((person) => person.id === detailId);
 
   const filtered = serverPagination
     ? visibleAccounts
     : visibleAccounts.filter(
-        person =>
+        (person) =>
           (!accountState || person.accountState === accountState) &&
-          (!accessType || person.accesses.some(a => a.accessType === accessType)) &&
-          `${person.name} ${person.accesses.map(a => a.username).join(' ')}`
+          (!accessType || person.accesses.some((a) => a.accessType === accessType)) &&
+          `${person.name} ${person.accesses.map((a) => a.username).join(' ')}`
             .toLocaleLowerCase('es')
             .includes(queryInput.trim().toLocaleLowerCase('es')),
       );
 
   const localPageSize = 10;
-  const safeLocalPage = Math.min(localPage, Math.max(1, Math.ceil(filtered.length / localPageSize)));
+  const safeLocalPage = Math.min(
+    localPage,
+    Math.max(1, Math.ceil(filtered.length / localPageSize)),
+  );
   const rows = serverPagination
     ? filtered
     : filtered.slice((safeLocalPage - 1) * localPageSize, safeLocalPage * localPageSize);
@@ -108,16 +117,37 @@ export function AdminAccounts(p: PageProps) {
     : Math.min(totalCount, safeLocalPage * localPageSize);
 
   const pendingAdmissions = [
-    { label: 'Comunidades', singular: 'Comunidad', count: p.data.admissions?.filter(a => a.state === 'PENDING').length ?? 0, to: '/admin/comunidades' },
-    { label: 'ONG', singular: 'ONG', count: p.data.ngoAdmissions?.filter(a => a.state === 'PENDING').length ?? 0, to: '/admin/ong' },
-    { label: 'Brigadas', singular: 'Brigada', count: p.data.brigadeAdmissions?.filter(a => a.state === 'PENDING').length ?? 0, to: '/admin/brigadas' },
-  ].filter(item => item.count > 0);
-  const stateLabels: Record<string, string> = { '': 'Todos', ACTIVE: 'Activos', SUSPENDED: 'Suspendidos', DELETED: 'De baja' };
+    {
+      label: 'Comunidades',
+      singular: 'Comunidad',
+      count: p.data.admissions?.filter((a) => a.state === 'PENDING').length ?? 0,
+      to: '/admin/comunidades',
+    },
+    {
+      label: 'ONG',
+      singular: 'ONG',
+      count: p.data.ngoAdmissions?.filter((a) => a.state === 'PENDING').length ?? 0,
+      to: '/admin/ong',
+    },
+    {
+      label: 'Brigadas',
+      singular: 'Brigada',
+      count: p.data.brigadeAdmissions?.filter((a) => a.state === 'PENDING').length ?? 0,
+      to: '/admin/brigadas',
+    },
+  ].filter((item) => item.count > 0);
+  const stateLabels: Record<string, string> = {
+    '': 'Todos',
+    ACTIVE: 'Activos',
+    SUSPENDED: 'Suspendidos',
+    DELETED: 'De baja',
+  };
   const stateBadges: Record<string, { label: string; tone: string }> = {
     SUSPENDED: { label: 'Suspendida', tone: 'amber' },
     DELETED: { label: 'De baja', tone: 'red' },
   };
-  if (!p.data.identityAccessVersion) return <Empty title="Gestión de usuarios no disponible en esta instalación"/>;
+  if (!p.data.identityAccessVersion)
+    return <Empty title="Gestión de usuarios no disponible en esta instalación" />;
 
   return (
     <>
@@ -125,19 +155,17 @@ export function AdminAccounts(p: PageProps) {
       <AdminAccessNavigation active="usuarios" />
       {pendingAdmissions.length > 0 && (
         <section className="attention-list" aria-label="Altas por revisar">
-          {pendingAdmissions.map(item => (
+          {pendingAdmissions.map((item) => (
             <Link className="attention-row" key={item.to} to={item.to}>
               <strong>{item.count}</strong>
-              <span>
-                {item.count === 1 ? item.singular : item.label} por revisar
-              </span>
+              <span>{item.count === 1 ? item.singular : item.label} por revisar</span>
             </Link>
           ))}
         </section>
       )}
       <form
         className="admin-account-filters"
-        onSubmit={event => {
+        onSubmit={(event) => {
           event.preventDefault();
           setLocalPage(1);
           setWorkspaceFilters({ q: queryInput.trim() });
@@ -148,7 +176,7 @@ export function AdminAccounts(p: PageProps) {
           <input
             type="search"
             value={queryInput}
-            onChange={event => {
+            onChange={(event) => {
               setQueryInput(event.target.value);
               setLocalPage(1);
             }}
@@ -159,7 +187,7 @@ export function AdminAccounts(p: PageProps) {
           Estado
           <select
             value={accountState}
-            onChange={event => {
+            onChange={(event) => {
               setLocalPage(1);
               setAccountState(event.target.value);
             }}
@@ -175,13 +203,13 @@ export function AdminAccounts(p: PageProps) {
           Tipo de acceso
           <select
             value={accessType}
-            onChange={event => {
+            onChange={(event) => {
               setLocalPage(1);
               setAccessType(event.target.value);
             }}
           >
             <option value="">Todos</option>
-            {visibleAdminAccessTypes.map(type => (
+            {visibleAdminAccessTypes.map((type) => (
               <option value={type} key={type}>
                 {accessLabels[type]}
               </option>
@@ -201,8 +229,8 @@ export function AdminAccounts(p: PageProps) {
           {!rows.length && (
             <p className="empty-inline">No hay usuarios en este estado y tipo de acceso.</p>
           )}
-          {rows.map(person => {
-            const visibleAccesses = person.accesses.filter(a => a.accessType !== 'DC');
+          {rows.map((person) => {
+            const visibleAccesses = person.accesses.filter((a) => a.accessType !== 'DC');
             const nextState = person.accountState === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
             const statusBadge = person.accountState ? stateBadges[person.accountState] : undefined;
             const note = person.id === p.data.user.id ? 'Tu cuenta' : '';
@@ -212,7 +240,7 @@ export function AdminAccounts(p: PageProps) {
                   type="button"
                   className="admin-account-main"
                   aria-label={`Ver detalles de ${person.name}: ${visibleAccesses
-                    .map(access => `${access.username} (${accessLabels[access.accessType]})`)
+                    .map((access) => `${access.username} (${accessLabels[access.accessType]})`)
                     .join(', ')}${note ? `. ${note}` : ''}`}
                   onClick={() => setDetailId(person.id)}
                 >
@@ -224,7 +252,7 @@ export function AdminAccounts(p: PageProps) {
                     <ChevronRight aria-hidden="true" size={15} />
                   </strong>
                   <span className="admin-account-accesses">
-                    {visibleAccesses.map(access => (
+                    {visibleAccesses.map((access) => (
                       <small key={access.accessType}>
                         {access.username} · {accessLabels[access.accessType]}
                       </small>
@@ -281,9 +309,10 @@ export function AdminAccounts(p: PageProps) {
                     : 'De baja',
               ],
               ...detail.accesses
-                .filter(access => access.accessType !== 'DC')
+                .filter((access) => access.accessType !== 'DC')
                 .map(
-                  access => [accessLabels[access.accessType], access.username] as [string, string],
+                  (access) =>
+                    [accessLabels[access.accessType], access.username] as [string, string],
                 ),
             ]}
           />

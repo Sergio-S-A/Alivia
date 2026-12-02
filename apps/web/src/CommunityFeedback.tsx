@@ -7,8 +7,12 @@ export function revealInvalidControl(event: FormEvent<HTMLFormElement>) {
   for (let parent = field.parentElement; parent; parent = parent.parentElement) {
     if (parent instanceof HTMLDetailsElement) parent.open = true;
   }
-  if (event.currentTarget.querySelector('input:invalid,select:invalid,textarea:invalid') !== field) return;
-  requestAnimationFrame(() => { field.focus({ preventScroll: true }); field.scrollIntoView({ block: 'nearest' }); });
+  if (event.currentTarget.querySelector('input:invalid,select:invalid,textarea:invalid') !== field)
+    return;
+  requestAnimationFrame(() => {
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 export function CommunityResult({ message }: { message?: string }) {
@@ -31,7 +35,12 @@ export function CommunityResult({ message }: { message?: string }) {
         onMouseLeave={() => setPaused(false)}
       >
         <Alert tone="success">{message}</Alert>
-        <button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={() => setDismissed(message)}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Cerrar aviso"
+          onClick={() => setDismissed(message)}
+        >
           <X size={16} />
         </button>
       </div>
@@ -39,9 +48,40 @@ export function CommunityResult({ message }: { message?: string }) {
   ) : null;
 }
 
-export function CommunityDialog({ title, children, busy = false, close, map = false }: { title: string; children: ReactNode; busy?: boolean; close: () => void; map?: boolean }) {
-  return <DetailDialog className={`community-dialog${map ? ' community-map-dialog' : ''}`} label={title} busy={busy} onClose={close} resultFocus="local">
-    <div className="dialog-title"><h2>{title}</h2><button type="button" className="icon-btn" aria-label="Cerrar ventana" disabled={busy} onClick={close}><X size={20}/></button></div>
-    <div className="community-dialog-body">{children}</div>
-  </DetailDialog>;
+export function CommunityDialog({
+  title,
+  children,
+  busy = false,
+  close,
+  map = false,
+}: {
+  title: string;
+  children: ReactNode;
+  busy?: boolean;
+  close: () => void;
+  map?: boolean;
+}) {
+  return (
+    <DetailDialog
+      className={`community-dialog${map ? ' community-map-dialog' : ''}`}
+      label={title}
+      busy={busy}
+      onClose={close}
+      resultFocus="local"
+    >
+      <div className="dialog-title">
+        <h2>{title}</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Cerrar ventana"
+          disabled={busy}
+          onClick={close}
+        >
+          <X size={20} />
+        </button>
+      </div>
+      <div className="community-dialog-body">{children}</div>
+    </DetailDialog>
+  );
 }

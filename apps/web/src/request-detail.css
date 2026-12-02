@@ -491,7 +491,10 @@
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
 }
 
 .request-filter-pill:hover {
