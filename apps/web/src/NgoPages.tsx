@@ -4,7 +4,7 @@ import { AdminDetails, AdminRecord } from './AdminRecord';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import './community.css';
 import './ngo.css';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Plus, QrCode, X } from 'lucide-react';
 import type {
   NGO,
@@ -36,7 +36,7 @@ import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './Communi
 import { useDraft } from './useDraft';
 import { canNgo, ngoPermissionLabels } from './ngo-permissions';
 import { describeMemberRole, ngoRolePresets, RolePresetSelector } from './team-roles';
-import { AccountStatus, UsernameField } from './IdentityFields';
+import { AccountStatus, isRootAdmin, UsernameField } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
 import { CommunityDialog as NgoDialog, CommunityResult as NgoResult } from './CommunityFeedback';
 import { InvitationShareCard } from './InvitationShareCard';
@@ -526,25 +526,30 @@ function NgoInvitations(p: PageProps & { history?: boolean }) {
                     {qrOpen ? 'Ocultar QR' : 'Ver QR'}
                   </button>
                 )}
-                {pending && (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={p.busy}
-                    onClick={async () => {
-                      setError(undefined);
-                      try {
-                        const result = await p.command('REVOKE_NGO_INVITATION', { id: invite.id });
-                        if (openQrId === invite.id) setOpenQrId(null);
-                        setMessage(result.message);
-                      } catch (error) {
-                        setError(error);
-                      }
-                    }}
-                  >
-                    Cancelar invitación
-                  </button>
-                )}
+                {pending &&
+                  (p.data.user.role !== 'ADMIN' ||
+                    isRootAdmin(p.data.user) ||
+                    Boolean(invite.shareToken)) && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={p.busy}
+                      onClick={async () => {
+                        setError(undefined);
+                        try {
+                          const result = await p.command('REVOKE_NGO_INVITATION', {
+                            id: invite.id,
+                          });
+                          if (openQrId === invite.id) setOpenQrId(null);
+                          setMessage(result.message);
+                        } catch (error) {
+                          setError(error);
+                        }
+                      }}
+                    >
+                      Cancelar invitación
+                    </button>
+                  )}
               </div>
             </div>
             {qrOpen && invite.shareToken && (
@@ -1004,10 +1009,18 @@ function WarehouseForm(
   );
 }
 export function AdminNgos(p: PageProps) {
-  const [chosenTab, setTab] = useWorkspaceFilter('tab', 'pending');
+  const pending = p.data.ngoAdmissions?.filter((a) => a.state === 'PENDING') ?? [];
+  const history =
+    p.data.ngoAdmissions
+      ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
+      .slice()
+      .reverse() ?? [];
+  const registeredCount = p.data.ngos.length;
+  const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
+  const [chosenTab, setTab] = useWorkspaceFilter('tab', defaultTab);
   const tab = ['pending', 'registered', 'invitations', 'history'].includes(chosenTab)
     ? chosenTab
-    : 'pending';
+    : defaultTab;
   const [invite, setInvite] = useState(false),
     [rejected, setRejected] = useState<NgoAdmission | null>(null),
     [selected, setSelected] = useState<NGO | null>(null);
@@ -1016,20 +1029,6 @@ export function AdminNgos(p: PageProps) {
     [error, setError] = useState<unknown>();
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const pending = p.data.ngoAdmissions?.filter((a) => a.state === 'PENDING') ?? [];
-  const history =
-    p.data.ngoAdmissions
-      ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
-      .slice()
-      .reverse() ?? [];
-  const registeredCount = p.data.ngos.length;
-  useEffect(() => {
-    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab'))
-      return;
-    if (tab === 'pending' && pending.length === 0 && registeredCount > 0) {
-      setTab('registered');
-    }
-  }, [tab, pending.length, registeredCount, setTab]);
   const rows = tab === 'pending' ? pending : history;
   const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(p.data.ngos.length / pageSize)));
   const visibleNgos = p.data.ngos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
@@ -1133,13 +1132,15 @@ export function AdminNgos(p: PageProps) {
                   ]}
                   onDetails={() => showDetails(ngo.id)}
                   actions={
-                    <button
-                      className="btn secondary"
-                      disabled={p.busy}
-                      onClick={() => setSelected(ngo)}
-                    >
-                      Cambiar responsable
-                    </button>
+                    isRootAdmin(p.data.user) ? (
+                      <button
+                        className="btn secondary"
+                        disabled={p.busy}
+                        onClick={() => setSelected(ngo)}
+                      >
+                        Cambiar responsable
+                      </button>
+                    ) : undefined
                   }
                 />
               ))}

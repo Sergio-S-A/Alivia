@@ -6,7 +6,8 @@ import { fail, required, transaction, type Pool, type PoolClient } from '../infr
 import type { ObjectStorage } from '../infra/storage.ts';
 import * as identity from '../modules/identity/repository.ts';
 import { idempotent } from '../modules/audit/repository.ts';
-import { need, requireAdmin, type Actor } from '../modules/identity/permissions.ts';
+import { queryAdminActivity } from '../modules/audit/activity.ts';
+import { need, requireRootAdmin, type Actor } from '../modules/identity/permissions.ts';
 import { signedDownload } from '../modules/receipts/repository.ts';
 import { locatePiuraPoint, searchPiuraTerritory } from '../modules/territory/repository.ts';
 import { receiptDocument } from '../modules/transparency/read.ts';
@@ -210,11 +211,34 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   app.post('/api/register', rate(10), async (request, reply) => {
     const { accessType, extraAccessTypes, ...body } = browserInput(
       c.register.omit({ role: true }).extend({
-        accessType: c.role,
+        accessType: z.union([c.role, z.literal('ADMIN')]),
         extraAccessTypes: z.array(c.role).max(2).default([]),
       }),
       request.body,
     );
+    if (accessType === 'ADMIN') {
+      if (!body.invitationToken)
+        fail(403, 'El acceso de gestor administrativo requiere una invitación vigente.');
+      const parsedPassword = c.adminPassword.safeParse(body.password);
+      if (!parsedPassword.success)
+        fail(422, 'La contraseña de gestor requiere al menos 12 caracteres y no ser predecible.');
+      const password = parsedPassword.data;
+      const credentials = await identity.hashPassword(password);
+      const session = await transaction(pool, (db) =>
+        identity.registerAdminOperator(
+          db,
+          {
+            name: body.name,
+            username: body.username,
+            password,
+            invitationToken: body.invitationToken!,
+          },
+          credentials,
+        ),
+      );
+      reply.setCookie(identity.sessionCookie, session.token, cookie);
+      return { user: browserUser(session.actor) };
+    }
     const credentials = await identity.hashPassword(body.password);
     const session = await transaction(pool, async (db) => {
       const result = await identity.signUp(db, { ...body, role: accessType }, credentials);
@@ -260,6 +284,17 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   app.post('/api/invitations/preview', rate(20), async (request) => {
     const { token } = browserInput(c.tokenBody, request.body);
     const value = await identity.browserInvitation(pool, token);
+    if (value.adminLevel === 'OPERATOR') {
+      return {
+        kind: 'ADMIN_OPERATOR',
+        accessType: 'ADMIN',
+        adminLevel: 'OPERATOR',
+        username: value.username,
+        targetUserId: value.targetUserId,
+        communeName: null,
+        expiresAt: value.expiresAt,
+      };
+    }
     let orgName: string | undefined;
     if (value.organizationId) {
       const { rows } = await pool.query<{ name: string }>(
@@ -421,8 +456,23 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       'Envío no encontrado para esta cuenta.',
     );
   });
+  app.get('/api/admin/activity', rate(60), async (request) => {
+    const actor = await useActor(request);
+    requireRootAdmin(actor);
+    const query = browserInput(
+      z.object({
+        scope: z.enum(['access', 'operation']).default('access'),
+        actorId: z.preprocess((v) => (v === '' ? undefined : v), c.uuid.optional()),
+        category: z.string().trim().max(30).optional(),
+        page: c.pagination.shape.page,
+        pageSize: z.coerce.number().int().min(1).max(50).default(20),
+      }),
+      request.query,
+    );
+    return readOnly(pool, (db) => queryAdminActivity(db, query));
+  });
   app.get('/api/diagnostics', hidden, async (request) => {
-    requireAdmin(await useActor(request));
+    requireRootAdmin(await useActor(request));
     const database = await required(
       pool,
       "SELECT current_setting('server_version') AS version,true AS ok",

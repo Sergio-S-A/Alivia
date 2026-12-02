@@ -1,7 +1,8 @@
 import type { z } from 'zod';
-import type { permission, role, session } from '@alivia/contracts/api';
+import type { adminLevel, permission, role, session } from '@alivia/contracts/api';
 import { fail } from '../../infra/database.ts';
 
+export type AdminLevel = z.infer<typeof adminLevel>;
 export type Permission = z.infer<typeof permission>;
 export type Role = z.infer<typeof role>;
 export type Actor = z.infer<typeof session>;
@@ -19,6 +20,14 @@ export function need(actor: Actor, role: Role, permission: Permission): string {
 
 export function requireAdmin(actor: Actor) {
   if (actor.role !== 'ADMIN') fail(403, 'Acceso reservado a Administración.');
+}
+
+export function isRootAdmin(actor: Pick<Actor, 'role' | 'adminLevel'>) {
+  return actor.role === 'ADMIN' && actor.adminLevel !== 'OPERATOR';
+}
+
+export function requireRootAdmin(actor: Actor) {
+  if (!isRootAdmin(actor)) fail(403, 'Acción reservada al Superadministrador titular.');
 }
 
 export function mayDelegate(role: Role, granted: Permission[], allowed = rolePermissions[role]) {

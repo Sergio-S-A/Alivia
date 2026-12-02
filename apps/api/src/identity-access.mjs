@@ -317,24 +317,25 @@ export function executeIdentity(d, actor, type, body) {
 
 export function identityView(d, user) {
   if (!identityEnabled(d)) return {};
+  const isRoot = user.role === 'ADMIN' && user.adminLevel !== 'OPERATOR';
   return {
     identityAccessVersion: 1,
     loginAccesses: d.loginAliases
       .filter((a) => a.userId === user.id)
       .map(({ accessType, username }) => ({ accessType, username })),
-    accounts:
-      user.role === 'ADMIN'
-        ? d.users.map((person) => ({
-            ...publicIdentity(d, person),
-            accountChangedAt: person.accountChangedAt,
-            accountChangedBy: person.accountChangedBy,
-            accountReason: person.accountReason,
-            deletedAt: person.deletedAt,
-            accesses: d.loginAliases
-              .filter((a) => a.userId === person.id)
-              .map(({ accessType, username }) => ({ accessType, username })),
-          }))
-        : [],
+    accounts: isRoot
+      ? d.users.map((person) => ({
+          ...publicIdentity(d, person),
+          accountChangedAt: person.accountChangedAt,
+          accountChangedBy: person.accountChangedBy,
+          accountReason: person.accountReason,
+          deletedAt: person.deletedAt,
+          accesses: d.loginAliases
+            .filter((a) => a.userId === person.id)
+            .map(({ accessType, username }) => ({ accessType, username })),
+        }))
+      : [],
+    ...(isRoot ? { adminInvitations: d.adminInvitations ?? [] } : {}),
   };
 }
 

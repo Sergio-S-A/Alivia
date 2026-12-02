@@ -19,7 +19,7 @@ import {
   sessionCookie,
   sessionMaxAge,
 } from './repository.ts';
-import { requireAdmin } from './permissions.ts';
+import { isRootAdmin, requireRootAdmin } from './permissions.ts';
 
 export function identityRoutes(http: Http, pool: Pool, secret: string, secure: boolean) {
   const tags = ['Identidad'];
@@ -158,9 +158,9 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
       response: c.pageOf(c.row),
     },
     ({ actor, query }) => {
-      requireAdmin(actor);
+      requireRootAdmin(actor);
       return readPage(pool, query, {
-        sql: 'SELECT id,name,username,admin,primary_role,state,version,created_at FROM identity.users',
+        sql: 'SELECT id,name,username,admin,admin_level,primary_role,state,version,created_at FROM identity.users',
         order: 'created_at DESC,id DESC',
       });
     },
@@ -185,7 +185,8 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
       summary: 'Verificar una invitación',
       body: c.tokenBody,
       response: z.object({
-        role: c.role,
+        role: z.union([c.role, z.literal('ADMIN')]),
+        adminLevel: c.adminLevel.nullable().optional(),
         organizationId: c.uuid.nullable(),
         expiresAt: z.iso.datetime(),
       }),
@@ -217,10 +218,17 @@ export function identityRoutes(http: Http, pool: Pool, secret: string, secure: b
     },
     ({ actor, query }) =>
       readPage(pool, query, {
-        sql: `SELECT id,username,kind,organization_id,permissions,accepted_by,expires_at,revoked_at,created_at
-        FROM identity.invitations WHERE $1='ADMIN' OR (issuer=$2 AND organization_id=$3)`,
+        sql: `SELECT id,username,kind,invite_admin_level,organization_id,permissions,accepted_by,expires_at,revoked_at,created_at
+        FROM identity.invitations
+        WHERE $1='ROOT'
+          OR ($1='OPERATOR' AND invite_admin_level IS NULL AND NOT succession AND organization_id IS NULL)
+          OR (issuer=$2 AND organization_id=$3)`,
         order: 'created_at DESC,id DESC',
-        values: [actor.role, actor.id, actor.organizationId],
+        values: [
+          actor.role === 'ADMIN' ? (isRootAdmin(actor) ? 'ROOT' : 'OPERATOR') : actor.role,
+          actor.id,
+          actor.organizationId,
+        ],
       }),
   );
   http.read(

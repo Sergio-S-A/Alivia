@@ -1,7 +1,7 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
 import './community.css';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Plus, Users } from 'lucide-react';
 import type {
   Brigade,
@@ -28,7 +28,7 @@ import {
 } from './ui';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { AddPersonalAccess } from './IdentityPages';
-import { AccountStatus } from './IdentityFields';
+import { AccountStatus, isRootAdmin } from './IdentityFields';
 import {
   BrigadeFields,
   BrigadePermissionFields,
@@ -422,8 +422,16 @@ export function BrigadeTeam(p: PageProps) {
   );
 }
 export function AdminBrigades(p: PageProps) {
-  const [tab, setTab] = useWorkspaceFilter('tab', 'pending'),
-    current = ['pending', 'registered', 'invitations', 'history'].includes(tab) ? tab : 'pending';
+  const pending = p.data.brigadeAdmissions?.filter((a) => a.state === 'PENDING') ?? [],
+    history =
+      p.data.brigadeAdmissions
+        ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
+        .slice()
+        .reverse() ?? [];
+  const registeredCount = p.data.brigades.length;
+  const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
+  const [tab, setTab] = useWorkspaceFilter('tab', defaultTab),
+    current = ['pending', 'registered', 'invitations', 'history'].includes(tab) ? tab : defaultTab;
   const [invite, setInvite] = useState(false),
     [rejected, setRejected] = useState<BrigadeAdmission | null>(null),
     [selected, setSelected] = useState<Brigade | null>(null),
@@ -433,20 +441,6 @@ export function AdminBrigades(p: PageProps) {
     [error, setError] = useState<unknown>();
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const pending = p.data.brigadeAdmissions?.filter((a) => a.state === 'PENDING') ?? [],
-    history =
-      p.data.brigadeAdmissions
-        ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
-        .slice()
-        .reverse() ?? [];
-  const registeredCount = p.data.brigades.length;
-  useEffect(() => {
-    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab'))
-      return;
-    if (current === 'pending' && pending.length === 0 && registeredCount > 0) {
-      setTab('registered');
-    }
-  }, [current, pending.length, registeredCount, setTab]);
   const rows = current === 'pending' ? pending : history;
   const safeBrigadePage = Math.min(page, Math.max(1, Math.ceil(p.data.brigades.length / pageSize)));
   const visibleBrigades = p.data.brigades.slice(
@@ -576,25 +570,27 @@ export function AdminBrigades(p: PageProps) {
                   ]}
                   onDetails={() => showDetails(brigade.id)}
                   actions={
-                    <>
-                      <button
-                        className="btn secondary"
-                        disabled={p.busy || brigade.active === false}
-                        onClick={() => setSelected(brigade)}
-                      >
-                        Cambiar responsable
-                      </button>
-                      <button
-                        className="btn secondary"
-                        disabled={p.busy}
-                        onClick={() => {
-                          setStatus(brigade);
-                          setReason('');
-                        }}
-                      >
-                        {brigade.active === false ? 'Habilitar' : 'Desactivar'}
-                      </button>
-                    </>
+                    isRootAdmin(p.data.user) ? (
+                      <>
+                        <button
+                          className="btn secondary"
+                          disabled={p.busy || brigade.active === false}
+                          onClick={() => setSelected(brigade)}
+                        >
+                          Cambiar responsable
+                        </button>
+                        <button
+                          className="btn secondary"
+                          disabled={p.busy}
+                          onClick={() => {
+                            setStatus(brigade);
+                            setReason('');
+                          }}
+                        >
+                          {brigade.active === false ? 'Habilitar' : 'Desactivar'}
+                        </button>
+                      </>
+                    ) : undefined
                   }
                 />
               ))}

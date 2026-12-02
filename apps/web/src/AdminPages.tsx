@@ -1,8 +1,9 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Admission, Commune, PageProps, User } from './types';
+import { isRootAdmin } from './IdentityFields';
 import { InviteForm, InvitationsList } from './CommunityPages';
 import { ListPagination } from './ListPagination';
 import { useWorkspaceFilter } from './WorkspaceControls';
@@ -127,15 +128,6 @@ function CommunityDetails({
 }
 
 export function AdminCommunities(p: PageProps) {
-  const [tab, selectTab] = useWorkspaceFilter('tab', 'pending');
-  const currentTab = ['pending', 'registered', 'invitations', 'history'].includes(tab)
-    ? tab
-    : 'pending';
-  const [inviting, setInviting] = useState(false),
-    [detailId, setDetailId] = useState('');
-  const [rejected, setRejected] = useState<Admission | null>(null),
-    [reason, setReason] = useState(''),
-    [error, setError] = useState<unknown>();
   const pending = p.data.admissions?.filter((a) => a.state === 'PENDING') ?? [];
   const history =
     p.data.admissions
@@ -143,13 +135,16 @@ export function AdminCommunities(p: PageProps) {
       .slice()
       .reverse() ?? [];
   const registeredCount = p.data.communes.length;
-  useEffect(() => {
-    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab'))
-      return;
-    if (currentTab === 'pending' && pending.length === 0 && registeredCount > 0) {
-      selectTab('registered');
-    }
-  }, [currentTab, pending.length, registeredCount, selectTab]);
+  const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
+  const [tab, selectTab] = useWorkspaceFilter('tab', defaultTab);
+  const currentTab = ['pending', 'registered', 'invitations', 'history'].includes(tab)
+    ? tab
+    : defaultTab;
+  const [inviting, setInviting] = useState(false),
+    [detailId, setDetailId] = useState('');
+  const [rejected, setRejected] = useState<Admission | null>(null),
+    [reason, setReason] = useState(''),
+    [error, setError] = useState<unknown>();
   const rows = currentTab === 'pending' ? pending : history;
   const detail = p.data.admissions?.find((a) => a.id === detailId);
   function showDetails(id: string) {
@@ -348,6 +343,7 @@ export function AdminCommunities(p: PageProps) {
 }
 
 function RegisteredCommunities(p: PageProps) {
+  const root = isRootAdmin(p.data.user);
   const [selected, setSelected] = useState<Commune | null>(null),
     [detailId, setDetailId] = useState('');
   const [page, setPage] = useState(1);
@@ -374,13 +370,15 @@ function RegisteredCommunities(p: PageProps) {
             ]}
             onDetails={() => setDetailId(community.id)}
             actions={
-              <button
-                className="btn secondary"
-                disabled={p.busy}
-                onClick={() => setSelected(community)}
-              >
-                Cambiar representante
-              </button>
+              root ? (
+                <button
+                  className="btn secondary"
+                  disabled={p.busy}
+                  onClick={() => setSelected(community)}
+                >
+                  Cambiar representante
+                </button>
+              ) : undefined
             }
           />
         ))}

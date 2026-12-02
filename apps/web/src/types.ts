@@ -1,6 +1,7 @@
 import type { SimulationSummary } from './simulation-activity';
 export type Role = 'COM' | 'ONG' | 'BRI' | 'DC' | 'ADMIN' | 'PENDING';
 export type AccessType = Exclude<Role, 'PENDING'>;
+export type AdminLevel = 'ROOT' | 'OPERATOR';
 export interface LoginAccess {
   accessType: AccessType;
   username: string;
@@ -50,10 +51,57 @@ export interface ResponderInvitation {
   username?: string;
   brigadeId?: string | null;
   permissions: BrigadePermission[];
+  createdBy?: string;
   shareToken?: string;
   expiresAt: string;
   acceptedAt?: string;
   revokedAt?: string;
+}
+export interface AdminOperatorInvitation {
+  id: string;
+  kind: 'ADMIN_OPERATOR';
+  username: string;
+  accessType: 'ADMIN';
+  createdBy?: string;
+  shareToken?: string;
+  createdAt?: string;
+  expiresAt: string;
+  acceptedAt?: string;
+  revokedAt?: string;
+}
+export interface AdminActivityItem {
+  id: string;
+  occurredAt: string;
+  scope: 'access' | 'operation';
+  tone: 'green' | 'amber' | 'red' | 'teal' | 'neutral';
+  actionLabel: string;
+  summary: string;
+  detail?: string;
+  actorName: string;
+  actorRoleLabel: string;
+  organizationName?: string;
+}
+export interface AdminActorSummary {
+  id: string;
+  name: string;
+  username: string;
+  adminLevel: AdminLevel;
+  state: 'ACTIVE' | 'SUSPENDED' | 'DELETED';
+  approvals: number;
+  rejections: number;
+  invitations: number;
+  otherActions: number;
+  total: number;
+  lastActivityAt: string | null;
+}
+export interface AdminActivityPage {
+  scope: 'access' | 'operation';
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  items: AdminActivityItem[];
+  actorSummaries: AdminActorSummary[];
 }
 export interface SupervisionAccess {
   id: string;
@@ -69,6 +117,7 @@ export interface User {
   id: string;
   name: string;
   role: Role;
+  adminLevel?: AdminLevel | null;
   entityId: string | null;
   email?: string | null;
   active: boolean;
@@ -745,6 +794,7 @@ export interface Data {
   administrativeAccessVersion?: number;
   loginAccesses?: LoginAccess[];
   accounts?: (User & { accesses: LoginAccess[] })[];
+  adminInvitations?: AdminOperatorInvitation[];
   ngoAccessVersion?: number;
   ngoMemberships?: NgoMembership[];
   ngoAdmissions?: NgoAdmission[];

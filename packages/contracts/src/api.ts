@@ -287,11 +287,13 @@ export const publicTrack = publicCase.extend({ events: z.array(publicEvent) });
 export const publicCode = z.object({
   code: z.string().regex(/^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/i),
 });
+export const adminLevel = z.enum(['ROOT', 'OPERATOR']);
 export const session = z.object({
   id: uuid,
   name: z.string(),
   username,
   role: z.enum(['ADMIN', 'PENDING', 'COM', 'ONG', 'BRI']),
+  adminLevel: adminLevel.nullable().optional(),
   primaryRole: role.nullable(),
   membershipId: uuid.nullable(),
   organizationId: uuid.nullable(),

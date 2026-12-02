@@ -47,7 +47,11 @@ export function browserAssets(directory: string, origin: string) {
           .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
           .header(
             'Cache-Control',
-            relative.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+            relative.startsWith('assets/')
+              ? 'public, max-age=31536000, immutable'
+              : relative === 'og-preview.jpg'
+                ? 'public, max-age=86400'
+                : 'no-cache',
           );
         if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https')
           reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

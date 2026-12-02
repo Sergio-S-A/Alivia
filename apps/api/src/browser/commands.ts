@@ -78,7 +78,8 @@ const memberships: Partial<Record<string, Role>> = {
 };
 const orgKey: Record<Role, string> = { COM: 'communeId', ONG: 'ngoId', BRI: 'brigadeId' };
 
-export const isInvitationCommand = (type: string) => Boolean(invitations[type]);
+export const isInvitationCommand = (type: string) =>
+  Boolean(invitations[type]) || type === 'INVITE_OPERATOR';
 
 function parseEvidenceData(value: unknown) {
   const evidence = browserInput(
@@ -328,9 +329,20 @@ export async function browserCommand(
       }
       return result(accepted, 'Invitación aceptada.');
     }
+    case 'INVITE_OPERATOR':
+      return result(
+        await identity.makeAdminOperatorInvitation(
+          db,
+          actor,
+          browserInput(c.username, payload.username),
+          secret,
+        ),
+        'Invitación de gestor creada.',
+      );
     case 'REVOKE_INVITATION':
     case 'REVOKE_NGO_INVITATION':
     case 'REVOKE_RESPONDER_INVITATION':
+    case 'REVOKE_OPERATOR_INVITATION':
       return result(
         await identity.revokeInvitation(db, actor, identifier(id)),
         'Invitación revocada.',

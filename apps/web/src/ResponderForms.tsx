@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { QrCode, X } from 'lucide-react';
 import type { Brigade, BrigadePermission, PageProps, ResponderInvitation } from './types';
 import { DetailDialog, ErrorBox, FieldError, date } from './ui';
-import { UsernameField } from './IdentityFields';
+import { isRootAdmin, UsernameField } from './IdentityFields';
 import { useDraft } from './useDraft';
 import TerritorySelector from './TerritorySelector';
 import { administrativePayload, emptyAdministrativeArea } from './administrative-cache';
@@ -339,23 +339,26 @@ export function ResponderInvitations(p: PageProps & { history?: boolean }) {
                     {qrOpen ? 'Ocultar QR' : 'Ver QR'}
                   </button>
                 )}
-                {pending && (
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    disabled={p.busy}
-                    onClick={() =>
-                      p
-                        .command('REVOKE_RESPONDER_INVITATION', { id: invite.id })
-                        .then(() => {
-                          if (openQrId === invite.id) setOpenQrId(null);
-                        })
-                        .catch(setError)
-                    }
-                  >
-                    Cancelar invitación
-                  </button>
-                )}
+                {pending &&
+                  (p.data.user.role !== 'ADMIN' ||
+                    isRootAdmin(p.data.user) ||
+                    Boolean(invite.shareToken)) && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      disabled={p.busy}
+                      onClick={() =>
+                        p
+                          .command('REVOKE_RESPONDER_INVITATION', { id: invite.id })
+                          .then(() => {
+                            if (openQrId === invite.id) setOpenQrId(null);
+                          })
+                          .catch(setError)
+                      }
+                    >
+                      Cancelar invitación
+                    </button>
+                  )}
               </div>
             </div>
             {qrOpen && invite.shareToken && (

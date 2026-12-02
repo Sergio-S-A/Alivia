@@ -100,6 +100,7 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 | `/admin/ong`                     | `AdminNgos`            |
 | `/admin/usuarios`                | `AdminAccounts`        |
 | `/admin/brigadas`                | `AdminBrigades`        |
+| `/admin/actividad`               | `AdminActivityPage`    |
 | `/brigada/alta`                  | `BrigadeAdmissionPage` |
 | `/comuna/brigada-alta`           | `BrigadeAdmissionPage` |
 | `/ong/brigada-alta`              | `BrigadeAdmissionPage` |

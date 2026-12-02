@@ -621,3 +621,377 @@ test(
     }
   },
 );
+
+test(
+  'gestores administrativos delegados (OPERATOR): límites estrictos, privacidad y pestaña Actividad de ROOT',
+  { skip: !databaseUrl },
+  async () => {
+    const url = new URL(databaseUrl!);
+    const tempDb = 'alivia_oper_' + randomUUID().replaceAll('-', '').slice(0, 16);
+    const system = connect(url.href, { max: 2 });
+    await system.query('CREATE DATABASE ' + tempDb);
+    url.pathname = '/' + tempDb;
+    const pool = connect(url.href, { max: 4 });
+    await migrate(pool);
+    const app = await buildApp({
+      pool,
+      origin: 'http://127.0.0.1:4191',
+      invitationSecret: secret,
+      setupToken,
+      adminUsername: 'root_titular',
+      docsEnabled: false,
+    });
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      String(res.headers['set-cookie'] ?? '').split(';')[0];
+    const action = (cookie: string, type: string, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie, 'x-request-id': randomUUID() },
+        payload: { type, payload },
+      });
+    const searchRes = await app.inject({
+      method: 'GET',
+      url: '/api/territory/search?q=catacaos',
+    });
+    const catacaos = searchRes.json().items[0];
+    const area = {
+      countryCode: 'PE',
+      departmentCode: '20',
+      provinceCode: '2001',
+      districtCode: '200105',
+      catalogVersion: catacaos.catalogVersion,
+    };
+    try {
+      // 1. Setup ROOT titular
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: {
+          token: setupToken,
+          name: 'Sergio Titular',
+          password: 'PasswordTitularSuper123!',
+        },
+      });
+      assert.equal(setupRes.statusCode, 200);
+      assert.equal(setupRes.json().user.adminLevel, 'ROOT');
+      const rootCookie = cookieOf(setupRes);
+
+      // 2. ROOT invites two operators; operator token must NOT be persisted in audit.idempotency
+      const invKey = randomUUID();
+      const invOp1 = await app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie: rootCookie, 'x-request-id': invKey },
+        payload: { type: 'INVITE_OPERATOR', payload: { username: 'gestor.uno' } },
+      });
+      assert.equal(invOp1.statusCode, 200);
+      const op1Token = invOp1.json().invitationToken as string;
+      assert.ok(op1Token);
+      const storedOpInv = await pool.query<{ response: Record<string, unknown> }>(
+        'SELECT response FROM audit.idempotency WHERE key=$1',
+        [invKey],
+      );
+      assert.equal(storedOpInv.rows[0]?.response?.invitationToken, undefined);
+
+      // Preview returns ADMIN_OPERATOR
+      const previewOp1 = await app.inject({
+        method: 'POST',
+        url: '/api/invitations/preview',
+        payload: { token: op1Token },
+      });
+      assert.equal(previewOp1.statusCode, 200);
+      assert.equal(previewOp1.json().kind, 'ADMIN_OPERATOR');
+      assert.equal(previewOp1.json().accessType, 'ADMIN');
+      assert.equal(previewOp1.json().adminLevel, 'OPERATOR');
+
+      // Short password (<12 chars) rejected for operator
+      const shortPwRes = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Ana Gestora',
+          username: 'gestor.uno',
+          password: 'Corta123!',
+          accessType: 'ADMIN',
+          invitationToken: op1Token,
+        },
+      });
+      assert.equal(shortPwRes.statusCode, 422);
+
+      // Valid 12+ char password activates operator
+      const regOp1 = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Ana Gestora',
+          username: 'gestor.uno',
+          password: 'ClaveGestorSegura123!',
+          accessType: 'ADMIN',
+          invitationToken: op1Token,
+        },
+      });
+      assert.equal(regOp1.statusCode, 200);
+      assert.equal(regOp1.json().user.role, 'ADMIN');
+      assert.equal(regOp1.json().user.adminLevel, 'OPERATOR');
+      const op1Id = regOp1.json().user.id as string;
+      const op1Cookie = cookieOf(regOp1);
+
+      // ROOT creates a second operator + a ROOT community invitation
+      const invOp2 = await action(rootCookie, 'INVITE_OPERATOR', { username: 'gestor.dos' });
+      assert.equal(invOp2.statusCode, 200);
+      const rootComInv = await action(rootCookie, 'INVITE_COMMUNITY', {
+        username: 'com.invitada.root',
+      });
+      assert.equal(rootComInv.statusCode, 200);
+      const rootComInvId = rootComInv.json().id as string;
+
+      // 3. Register a pending community + pending brigade so OPERATOR can approve / reject
+      const comReg = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Rosa Comunidad',
+          username: 'rosa.com',
+          password: 'PasswordRosa123!',
+          accessType: 'COM',
+        },
+      });
+      const comUserId = comReg.json().user.id as string;
+      const comCookie = cookieOf(comReg);
+      const comSub = await action(comCookie, 'SUBMIT_COMMUNITY', {
+        name: 'Comunidad Villa Sol',
+        administrativeArea: area,
+        zone: 'Catacaos',
+        population: 240,
+        position: [-5.266, -80.678],
+        reference: 'Plaza central',
+        locationConfirmed: true,
+      });
+      assert.equal(comSub.statusCode, 200);
+      const comAdmissionId = comSub.json().id as string;
+
+      const briReg = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Luis Brigada',
+          username: 'luis.bri',
+          password: 'PasswordLuis123!',
+          accessType: 'BRI',
+        },
+      });
+      const briCookie = cookieOf(briReg);
+      const briSub = await action(briCookie, 'SUBMIT_BRIGADE', {
+        name: 'Brigada Norte',
+        administrativeArea: area,
+        zone: 'Catacaos',
+        contact: '999888777',
+      });
+      assert.equal(briSub.statusCode, 200);
+      const briAdmissionId = briSub.json().id as string;
+
+      // 4. OPERATOR approves community, rejects brigade, invites an NGO, and revokes their own invitation
+      const opApprove = await action(op1Cookie, 'REVIEW_ADMISSION', {
+        id: comAdmissionId,
+        approve: true,
+      });
+      assert.equal(opApprove.statusCode, 200);
+      const approvedCommuneId = opApprove.json().organizationId as string;
+
+      const opReject = await action(op1Cookie, 'REVIEW_BRIGADE', {
+        id: briAdmissionId,
+        approve: false,
+        reason: 'Falta teléfono de contacto verificado.',
+      });
+      assert.equal(opReject.statusCode, 200);
+
+      const opInvNgo = await action(op1Cookie, 'INVITE_NGO', { username: 'ong.de.gestor' });
+      assert.equal(opInvNgo.statusCode, 200);
+      assert.ok(opInvNgo.json().invitationToken);
+      const opInvNgoId = opInvNgo.json().id as string;
+
+      // Operator CAN revoke their own pending invitation
+      assert.equal(
+        (await action(op1Cookie, 'REVOKE_NGO_INVITATION', { id: opInvNgoId })).statusCode,
+        200,
+      );
+
+      // 5. Strict 403 boundaries for OPERATOR
+      assert.equal(
+        (await action(op1Cookie, 'REVOKE_INVITATION', { id: rootComInvId })).statusCode,
+        403,
+      );
+      assert.equal(
+        (await action(op1Cookie, 'INVITE_OPERATOR', { username: 'gestor.ilegal' })).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await action(op1Cookie, 'SET_ACCOUNT_STATE', {
+            id: comUserId,
+            version: 1,
+            state: 'SUSPENDED',
+            reason: 'Intento no autorizado',
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await action(op1Cookie, 'INVITE_REPRESENTATIVE', {
+            communeId: approvedCommuneId,
+            username: 'nuevo.rep',
+            reason: 'Intento no autorizado',
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/api/workspace?screen=%2Fadmin%2Fusuarios',
+            headers: { cookie: op1Cookie },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/api/workspace?screen=%2Fadmin%2Factividad',
+            headers: { cookie: op1Cookie },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/api/admin/activity?scope=access',
+            headers: { cookie: op1Cookie },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/api/v2/accounts',
+            headers: { cookie: op1Cookie },
+          })
+        ).statusCode,
+        403,
+      );
+      assert.equal(
+        (
+          await app.inject({
+            method: 'GET',
+            url: '/api/diagnostics',
+            headers: { cookie: op1Cookie },
+          })
+        ).statusCode,
+        403,
+      );
+
+      // 6. Privacy check: OPERATOR workspace NEVER leaks ROOT, other operators, accounts, or adminInvitations
+      const opWsRes = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fcomunidades',
+        headers: { cookie: op1Cookie },
+      });
+      assert.equal(opWsRes.statusCode, 200);
+      const opWsText = opWsRes.body;
+      assert.ok(!opWsText.includes('root_titular'), 'No debe filtrar el usuario del superadmin');
+      assert.ok(!opWsText.includes('Sergio Titular'), 'No debe filtrar el nombre del superadmin');
+      assert.ok(!opWsText.includes('gestor.dos'), 'No debe filtrar invitaciones de otros gestores');
+      const opWs = opWsRes.json() as {
+        accounts?: unknown[];
+        adminInvitations?: unknown[];
+        invitations?: { id: string; shareToken?: string }[];
+      };
+      assert.deepEqual(opWs.accounts, []);
+      assert.equal(opWs.adminInvitations, undefined);
+      const seenRootInvite = opWs.invitations?.find((i) => i.id === rootComInvId);
+      assert.equal(
+        seenRootInvite?.shareToken,
+        undefined,
+        'OPERATOR no debe recibir shareToken de invitaciones de ROOT',
+      );
+
+      // 7. ROOT Activity feed: access summary counts + per-actor filter + operation scope
+      const actRes = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity?scope=access',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(actRes.statusCode, 200);
+      const actBody = actRes.json() as {
+        total: number;
+        items: { actionLabel: string; summary: string }[];
+        actorSummaries: {
+          id: string;
+          adminLevel: string;
+          approvals: number;
+          rejections: number;
+          invitations: number;
+        }[];
+      };
+      const opSummary = actBody.actorSummaries.find((s) => s.id === op1Id);
+      assert.ok(opSummary);
+      assert.equal(opSummary.adminLevel, 'OPERATOR');
+      assert.equal(opSummary.approvals, 1);
+      assert.equal(opSummary.rejections, 1);
+      assert.equal(opSummary.invitations, 1);
+      assert.ok(
+        actBody.items.some(
+          (i) => i.actionLabel === 'Alta aprobada' && i.summary.includes('Villa Sol'),
+        ),
+      );
+      assert.ok(
+        actBody.items.some(
+          (i) => i.actionLabel === 'Alta rechazada' && i.summary.includes('Brigada Norte'),
+        ),
+      );
+
+      const filteredAct = await app.inject({
+        method: 'GET',
+        url: `/api/admin/activity?scope=access&actorId=${encodeURIComponent(op1Id)}`,
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(filteredAct.statusCode, 200);
+      assert.ok(filteredAct.json().items.length >= 4);
+
+      const opScopeAct = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity?scope=operation',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(opScopeAct.statusCode, 200);
+
+      // 8. ROOT suspends OPERATOR -> operator sessions immediately invalidated (401)
+      const suspendOp = await action(rootCookie, 'SET_ACCOUNT_STATE', {
+        id: op1Id,
+        version: 1,
+        state: 'SUSPENDED',
+        reason: 'Fin de turno operativo',
+      });
+      assert.equal(suspendOp.statusCode, 200);
+      const afterSuspend = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { cookie: op1Cookie },
+      });
+      assert.equal(afterSuspend.statusCode, 401);
+    } finally {
+      await app.close();
+      await pool.end();
+      await system.query('DROP DATABASE IF EXISTS ' + tempDb + ' WITH (FORCE)');
+      await system.end();
+    }
+  },
+);

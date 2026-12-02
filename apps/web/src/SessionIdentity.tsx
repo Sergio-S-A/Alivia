@@ -8,14 +8,16 @@ export const OrganizationDetailsContext = createContext<{
 } | null>(null);
 
 export const sessionRole = (user: User) =>
-  ({
-    ADMIN: 'Superadmin',
-    COM: 'Comunidad',
-    ONG: 'ONG',
-    BRI: 'Brigada',
-    DC: 'Defensa Civil',
-    PENDING: 'Cuenta personal',
-  })[user.role];
+  user.role === 'ADMIN' && user.adminLevel === 'OPERATOR'
+    ? 'Gestor de accesos'
+    : {
+        ADMIN: 'Superadmin',
+        COM: 'Comunidad',
+        ONG: 'ONG',
+        BRI: 'Brigada',
+        DC: 'Defensa Civil',
+        PENDING: 'Cuenta personal',
+      }[user.role];
 export default function SessionIdentity({ data }: { data: Data }) {
   const user = data.user;
   const entity =

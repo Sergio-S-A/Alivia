@@ -13,7 +13,7 @@ export function staticAsset(path, origin = '') {
   if (isHtml && origin) {
     const html = body
       .toString('utf8')
-      .replaceAll('content="/og-preview.jpg"', `content="${origin}/og-preview.jpg"`)
+      .replace(/content="(\/og-preview\.jpg(?:\?[^"]*)?)"/g, `content="${origin}$1"`)
       .replaceAll('property="og:url" content="/"', `property="og:url" content="${origin}/"`);
     body = Buffer.from(html, 'utf8');
   }

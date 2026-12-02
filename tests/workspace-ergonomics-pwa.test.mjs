@@ -139,12 +139,17 @@ test('metadatos Open Graph y vista previa para enlaces compartidos están comple
   );
   assert.ok(
     prodHtml.includes(
-      'property="og:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg"',
+      'property="og:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
     ),
   );
   assert.ok(
     prodHtml.includes(
-      'name="twitter:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg"',
+      'property="og:image:secure_url" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
+    ),
+  );
+  assert.ok(
+    prodHtml.includes(
+      'name="twitter:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
     ),
   );
 

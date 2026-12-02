@@ -282,6 +282,8 @@ export default function PublicTracking({ code, search }: { code?: string; search
     return count === undefined || count > 0;
   });
 
+  const inDetail = Boolean(code || tracking);
+
   return (
     <div className="pub-page">
       <div className="pub-header-bar">
@@ -305,7 +307,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
 
       <main id="main" tabIndex={-1} className="pub-shell">
         <section className="pub-head-bar">
-          {tracking ? (
+          {inDetail ? (
             <Link className="pub-back-link" to="/rastrear">
               <ArrowLeft size={16} aria-hidden="true" />
               Volver al listado
@@ -615,7 +617,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
           </div>
         )}
 
-        {!tracking && casesData && (
+        {(!inDetail || Boolean(error)) && casesData && (
           <section className="pub-section" aria-label="Solicitudes activas">
             <div className="pub-section-head">
               <h2>Solicitudes ({casesData.pagination.total})</h2>

@@ -21,11 +21,16 @@ export function workspaceLocation(raw, user) {
   if (raw && (raw.length > 1200 || !raw.startsWith('/') || raw.startsWith('//')))
     fail('Pantalla inválida.', 422);
   if (!rolePrefix[user.role]) fail('Perfil operativo no disponible.', 403);
-  const url = new URL(raw || `/${rolePrefix[user.role]}/dashboard`, 'http://workspace.local');
+  const isOperator = user.role === 'ADMIN' && user.adminLevel === 'OPERATOR';
+  const defaultPath = isOperator ? '/admin/comunidades' : `/${rolePrefix[user.role]}/dashboard`;
+  const url = new URL(raw || defaultPath, 'http://workspace.local');
   if (url.pathname === '/login' || url.pathname === '/acceso-admin' || url.pathname === '/')
-    url.pathname = `/${rolePrefix[user.role]}/dashboard`;
+    url.pathname = defaultPath;
+  if (isOperator && url.pathname === '/admin/dashboard') url.pathname = '/admin/comunidades';
   if (/^\/(?:admin\/emergencias|ong\/propuestas)(?:\/|$)/.test(url.pathname))
     fail('Pantalla no disponible.', 404);
+  if (isOperator && (url.pathname === '/admin/usuarios' || url.pathname === '/admin/actividad'))
+    fail('Acceso reservado al Superadministrador titular.', 403);
   url.searchParams.delete('emergency');
   if (url.pathname !== '/acceso-denegado' && !url.pathname.startsWith(`/${rolePrefix[user.role]}/`))
     fail('Esta pantalla pertenece a otro rol.', 403);

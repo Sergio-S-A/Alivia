@@ -65,6 +65,7 @@ export default function PublicAccess({
     }
   }, [path]);
 
+  const isOperatorInvite = preview?.kind === 'ADMIN_OPERATOR';
   const isOrgRegistrationInvite = Boolean(
     preview && ['COMMUNITY', 'NGO', 'BRIGADE'].includes(preview.kind),
   );
@@ -84,8 +85,9 @@ export default function PublicAccess({
         ? 'Datos de tu brigada'
         : 'Datos de tu comunidad';
 
-  const title =
-    preview?.kind === 'BRIGADE_MEMBER'
+  const title = isOperatorInvite
+    ? 'Activar acceso de gestor'
+    : preview?.kind === 'BRIGADE_MEMBER'
       ? `Únete a ${preview.brigadeName}`
       : preview?.kind === 'BRIGADE_RESPONSIBLE'
         ? `Responsable de ${preview.brigadeName}`
@@ -111,14 +113,16 @@ export default function PublicAccess({
     ? 'Introduce el código de activación y elige tu contraseña.'
     : existingInvite
       ? 'Tu usuario ya existe. Inicia sesión para aceptar esta invitación.'
-      : isTeamInvite
-        ? 'Solo ingresa tu nombre y una contraseña para empezar a operar de inmediato.'
-        : isOrgRegistrationInvite
-          ? 'Tu invitación ya está aprobada. Crea tu contraseña y en el siguiente paso completa los datos de tu organización.'
-          : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
+      : isOperatorInvite
+        ? 'Tu invitación está aprobada. Ingresa tu nombre y una contraseña segura para gestionar altas de organizaciones.'
+        : isTeamInvite
+          ? 'Solo ingresa tu nombre y una contraseña para empezar a operar de inmediato.'
+          : isOrgRegistrationInvite
+            ? 'Tu invitación ya está aprobada. Crea tu contraseña y en el siguiente paso completa los datos de tu organización.'
+            : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
 
   const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter((role) => role !== accessType);
-  const minPasswordLength = setup ? 12 : 8;
+  const minPasswordLength = setup || isOperatorInvite ? 12 : 8;
   const passwordReady = password.length >= minPasswordLength;
   const remainingChars = Math.max(0, minPasswordLength - password.length);
 
@@ -167,7 +171,7 @@ export default function PublicAccess({
             <ShieldCheck size={18} aria-hidden="true" />
             <div>
               <strong>
-                {accessLabels[accessType]}
+                {isOperatorInvite ? 'Gestor de accesos' : accessLabels[accessType]}
                 {preview.username
                   ? ` · @${preview.username}`
                   : preview.email
@@ -175,10 +179,12 @@ export default function PublicAccess({
                     : ''}
               </strong>
               <small>
-                {preview.communeName ??
-                  preview.ngoName ??
-                  preview.brigadeName ??
-                  'Invitación verificada y lista para activar'}
+                {isOperatorInvite
+                  ? 'Acceso para invitar y aprobar comunidades, ONG y brigadas'
+                  : (preview.communeName ??
+                    preview.ngoName ??
+                    preview.brigadeName ??
+                    'Invitación verificada y lista para activar')}
               </small>
             </div>
           </div>
@@ -233,7 +239,12 @@ export default function PublicAccess({
                     payload,
                   );
                   if (preview) sessionStorage.removeItem('alivia:invitation');
-                  navigate(`${prefixes[result.user.role]}/dashboard`, true);
+                  navigate(
+                    result.user.role === 'ADMIN' && result.user.adminLevel === 'OPERATOR'
+                      ? '/admin/comunidades'
+                      : `${prefixes[result.user.role]}/dashboard`,
+                    true,
+                  );
                   await complete();
                 } catch (err) {
                   setError(err);
@@ -354,7 +365,7 @@ export default function PublicAccess({
                     </>
                   ) : password.length > 0 ? (
                     `Faltan ${remainingChars} ${remainingChars === 1 ? 'carácter' : 'caracteres'} (mínimo ${minPasswordLength})`
-                  ) : setup ? (
+                  ) : setup || isOperatorInvite ? (
                     'Usa una clave segura de al menos 12 caracteres.'
                   ) : (
                     'Usa al menos 8 caracteres y evita claves obvias.'
@@ -372,20 +383,27 @@ export default function PublicAccess({
                   ? 'Creando acceso…'
                   : setup
                     ? 'Activar mi cuenta'
-                    : isTeamInvite
-                      ? 'Crear cuenta y unirme'
-                      : 'Continuar al paso 2'}
+                    : isOperatorInvite
+                      ? 'Activar acceso de gestor'
+                      : isTeamInvite
+                        ? 'Crear cuenta y unirme'
+                        : 'Continuar al paso 2'}
               </button>
             </form>
           )
         )}
 
-        {preview && (
+        {preview && !isOperatorInvite && (
           <p className="access-footer-link">
             {existingInvite
               ? `${preview.username ?? preview.email} · ${preview.accessType ? accessLabels[preview.accessType] : ''}`
               : '¿Ya tienes cuenta?'}{' '}
             <Link to="/">Iniciar sesión para aceptar</Link>
+          </p>
+        )}
+        {preview && isOperatorInvite && (
+          <p className="access-footer-link">
+            ¿Ya activaste este acceso? <Link to="/acceso-admin">Ingresar al panel</Link>
           </p>
         )}
       </div>

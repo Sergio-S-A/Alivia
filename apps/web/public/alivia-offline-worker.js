@@ -1,5 +1,5 @@
 const cacheName = 'alivia-continuidad-v1';
-const assetCacheName = 'alivia-assets-v2';
+const assetCacheName = 'alivia-assets-v3';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
 const applicationPath =
   /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
