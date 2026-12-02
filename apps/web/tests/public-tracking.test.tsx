@@ -63,10 +63,8 @@ it('distinguishes a partial reception from the amount requested or in transit', 
     '/transacciones?q=' + code,
   );
   expect(
-    (
-      screen.getByRole('searchbox', {
-        name: 'Buscar por zona, producto o código',
-      }) as HTMLInputElement
-    ).value,
-  ).toBe('');
+    screen.queryByRole('searchbox', {
+      name: 'Buscar por zona, producto o código',
+    }),
+  ).toBeNull();
 });

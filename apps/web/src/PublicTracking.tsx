@@ -278,19 +278,21 @@ export default function PublicTracking({ code, search }: { code?: string; search
             <ArrowLeft size={16} aria-hidden="true"/>Volver al listado
           </Link>
         ) : (
-          <h1>Rastrear ayuda</h1>
+          <>
+            <h1>Rastrear ayuda</h1>
+            <form className="pub-search-compact" onSubmit={onUnifiedSearch} role="search" aria-label="Buscar por zona, producto o código">
+              <Search size={16} className="pub-search-icon" aria-hidden="true"/>
+              <input
+                type="search"
+                value={input}
+                onChange={event => setInput(event.target.value)}
+                placeholder="Zona, producto o código ALV-…"
+                aria-label="Buscar por zona, producto o código"
+              />
+              <button type="submit">Buscar</button>
+            </form>
+          </>
         )}
-        <form className="pub-search-compact" onSubmit={onUnifiedSearch} role="search" aria-label="Buscar por zona, producto o código">
-          <Search size={16} className="pub-search-icon" aria-hidden="true"/>
-          <input
-            type="search"
-            value={input}
-            onChange={event => setInput(event.target.value)}
-            placeholder={tracking ? 'Buscar otra zona, producto o código…' : 'Zona, producto o código ALV-…'}
-            aria-label="Buscar por zona, producto o código"
-          />
-          <button type="submit">Buscar</button>
-        </form>
       </section>
 
       {loading && <section className="pub-section" role="status"><p className="pub-muted">Consultando seguimiento…</p></section>}
