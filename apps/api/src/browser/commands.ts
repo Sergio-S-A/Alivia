@@ -311,9 +311,22 @@ export async function browserCommand(
           db,
           actor,
           identifier(id),
-          browserInput(c.accountState, { version, reason, state: payload.state }),
+          browserInput(c.accountState, {
+            version,
+            reason,
+            state: payload.state,
+            ...(payload.deactivateOwnedOrganizations === true
+              ? { deactivateOwnedOrganizations: true }
+              : {}),
+          }),
         ),
-        'Estado de cuenta actualizado.',
+        payload.state === 'ACTIVE'
+          ? 'Cuenta reactivada.'
+          : payload.state === 'SUSPENDED'
+            ? 'Cuenta suspendida.'
+            : payload.deactivateOwnedOrganizations === true
+              ? 'Cuenta dada de baja y organizaciones desactivadas.'
+              : 'Cuenta dada de baja.',
       );
     case 'ACCEPT_INVITATION': {
       const value = browserInput(c.invitationToken, payload.token);
@@ -348,6 +361,8 @@ export async function browserCommand(
         'Invitación revocada.',
       );
     case 'SET_BRIGADE_ACTIVE':
+    case 'SET_NGO_ACTIVE':
+    case 'SET_COMMUNE_ACTIVE':
       return result(
         await organizations.setOrganizationActive(
           db,
@@ -355,7 +370,17 @@ export async function browserCommand(
           identifier(id),
           browserInput(c.activeOrganization, { version, reason, active }),
         ),
-        'Estado de la brigada actualizado.',
+        type === 'SET_NGO_ACTIVE'
+          ? active
+            ? 'ONG habilitada.'
+            : 'ONG desactivada.'
+          : type === 'SET_COMMUNE_ACTIVE'
+            ? active
+              ? 'Comunidad habilitada.'
+              : 'Comunidad desactivada.'
+            : active
+              ? 'Brigada habilitada.'
+              : 'Brigada desactivada.',
       );
     case 'SAVE_CENTER':
     case 'SAVE_WAREHOUSE':

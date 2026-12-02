@@ -1719,11 +1719,40 @@
   color: #0f6b5b;
   font-weight: 600;
 }
-.role-approved-card .badge {
-  margin-bottom: 10px;
+.panel.admission-status,
+.panel.role-approved-card {
+  max-width: 680px;
 }
-.role-approved-card p {
-  margin: 6px 0 14px;
+.role-approved-card > .badge {
+  margin: 18px 20px 0;
+}
+.role-approved-card > .alert {
+  margin: 16px 20px 0;
+}
+.role-approved-card > p {
+  margin: 10px 20px 0;
+  color: var(--text);
+  line-height: 1.55;
+}
+.role-approved-card > .form-actions {
+  margin: 18px 20px 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e8eff2;
+}
+@media (max-width: 760px) {
+  .role-approved-card > .badge {
+    margin: 16px 16px 0;
+  }
+  .role-approved-card > .alert {
+    margin: 14px 16px 0;
+  }
+  .role-approved-card > p {
+    margin: 10px 16px 0;
+  }
+  .role-approved-card > .form-actions {
+    margin: 16px;
+    padding-top: 14px;
+  }
 }
 .community-list-item .row-link {
   min-height: 44px;

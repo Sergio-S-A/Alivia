@@ -72,8 +72,18 @@ export function guardNgoCommand(d, user, type) {
 }
 
 export function selectRemainingContext(d, person) {
-  const community = d.memberships?.find((m) => m.userId === person.id && m.active);
-  const ngo = d.ngoMemberships?.find((m) => m.userId === person.id && m.active);
+  const community = d.memberships?.find(
+    (m) =>
+      m.userId === person.id &&
+      m.active &&
+      d.communes.some((c) => c.id === m.communeId && c.active !== false),
+  );
+  const ngo = d.ngoMemberships?.find(
+    (m) =>
+      m.userId === person.id &&
+      m.active &&
+      d.ngos.some((n) => n.id === m.ngoId && n.active !== false),
+  );
   const brigade = d.brigadeMemberships?.find(
     (m) =>
       m.userId === person.id &&

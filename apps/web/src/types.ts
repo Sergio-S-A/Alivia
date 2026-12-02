@@ -395,6 +395,7 @@ export interface Commune {
   risk: string;
   priority: string;
   population: number | null;
+  active?: boolean;
   version?: number;
   representativeId?: string;
   geography?: GeographicReference;
@@ -409,6 +410,7 @@ export interface NGO {
   zone?: string;
   administrativeArea?: AdministrativeArea;
   contact?: string;
+  active?: boolean;
   version?: number;
   responsibleId?: string;
   geography?: GeographicReference;

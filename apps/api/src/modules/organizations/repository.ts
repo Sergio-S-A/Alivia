@@ -80,6 +80,14 @@ function profile(
 }
 
 async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
+  const duplicate = await db.query(
+    `SELECT 1 FROM org.organizations
+     WHERE active AND kind=$1 AND lower(name)=lower($2) AND district_code=$3
+     LIMIT 1`,
+    [row.kind, row.name, row.district_code],
+  );
+  if (duplicate.rows.length)
+    fail(409, 'Ya existe una organización activa con ese nombre en el mismo distrito.');
   const { id } = await required<{ id: string }>(
     db,
     `INSERT INTO org.organizations
@@ -250,6 +258,21 @@ export async function updateOrganization(
   return { id, version: result.rows[0].version };
 }
 
+export async function ensureOrganizationCanDeactivate(db: PoolClient, id: string) {
+  const { rows } = await db.query(
+    `SELECT 1 FROM logistics.assignments a JOIN logistics.requests r ON r.id=a.request_id
+    LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id
+    WHERE (a.ngo_id=$1 OR r.community_id=$1 OR d.brigade_id=$1)
+      AND (a.state IN ('RESERVADA','PREPARADA','ASUMIDA','EN_ENTREGA')
+        OR EXISTS (SELECT 1 FROM logistics.dispatch_lines l LEFT JOIN logistics.receipt_lines x
+           ON x.dispatch_id=l.dispatch_id AND x.product_id=l.product_id
+           WHERE l.dispatch_id=d.id AND l.sent>l.returned+l.lost+
+            coalesce(x.conforming+x.damaged+x.wrong+x.missing,0))) LIMIT 1`,
+    [id],
+  );
+  if (rows.length) fail(409, 'Concilia los aportes o traslados pendientes antes de desactivar.');
+}
+
 export async function setOrganizationActive(
   db: PoolClient,
   actor: Actor,
@@ -257,25 +280,26 @@ export async function setOrganizationActive(
   input: z.infer<typeof activeOrganization>,
 ) {
   requireRootAdmin(actor);
-  const { kind, version } = await required<{ kind: Role; version: number }>(
+  const org = await required<{
+    kind: Role;
+    name: string;
+    district_code: string;
+    active: boolean;
+    version: number;
+  }>(
     db,
-    'SELECT kind,version FROM org.organizations WHERE id=$1 FOR UPDATE',
+    'SELECT kind,name,district_code,active,version FROM org.organizations WHERE id=$1 FOR UPDATE',
     [id],
   );
-  if (version !== input.version) fail(409, 'La organización cambió. Actualiza su versión.');
+  if (org.version !== input.version) fail(409, 'La organización cambió. Actualiza su versión.');
+  if (org.active === input.active) fail(409, 'La organización ya tiene ese estado.');
   if (!input.active) {
-    const { rows } = await db.query(
-      `SELECT 1 FROM logistics.assignments a JOIN logistics.requests r ON r.id=a.request_id
-      LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id
-      WHERE (a.ngo_id=$1 OR r.community_id=$1 OR d.brigade_id=$1)
-        AND (a.state IN ('RESERVADA','PREPARADA','ASUMIDA','EN_ENTREGA')
-          OR EXISTS (SELECT 1 FROM logistics.dispatch_lines l LEFT JOIN logistics.receipt_lines x
-             ON x.dispatch_id=l.dispatch_id AND x.product_id=l.product_id
-             WHERE l.dispatch_id=d.id AND l.sent>l.returned+l.lost+
-              coalesce(x.conforming+x.damaged+x.wrong+x.missing,0))) LIMIT 1`,
+    await ensureOrganizationCanDeactivate(db, id);
+    await db.query(
+      `UPDATE identity.sessions SET membership_id=NULL
+       WHERE membership_id IN (SELECT id FROM org.memberships WHERE organization_id=$1)`,
       [id],
     );
-    if (rows.length) fail(409, 'Concilia los aportes o traslados pendientes antes de desactivar.');
   }
   if (input.active) {
     const { rows } = await db.query(
@@ -284,15 +308,24 @@ export async function setOrganizationActive(
       [id],
     );
     if (!rows.length) fail(409, 'La organización requiere una persona responsable activa.');
+    const duplicate = await db.query(
+      `SELECT 1 FROM org.organizations
+       WHERE id<>$1 AND active AND kind=$2 AND lower(name)=lower($3) AND district_code=$4
+       LIMIT 1`,
+      [id, org.kind, org.name, org.district_code],
+    );
+    if (duplicate.rows.length)
+      fail(409, 'Ya existe otra organización activa con ese nombre en el mismo distrito.');
   }
   await db.query('UPDATE org.organizations SET active=$2,version=version+1 WHERE id=$1', [
     id,
     input.active,
   ]);
   await audit(db, actor, 'ORGANIZACION_ESTADO_ACTUALIZADO', id, {
-    data: { kind, active: input.active, reason: input.reason },
+    organizationId: id,
+    data: { kind: org.kind, active: input.active, reason: input.reason },
   });
-  return { id, version: version + 1 };
+  return { id, version: org.version + 1 };
 }
 
 export async function updateMember(

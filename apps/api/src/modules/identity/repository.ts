@@ -17,6 +17,7 @@ import type {
   selectPrimaryRole,
 } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
+import { ensureOrganizationCanDeactivate } from '../organizations/repository.ts';
 import {
   fail,
   required,
@@ -188,10 +189,27 @@ async function createUser(
   if (user.password.trim().toLowerCase() === user.username.trim().toLowerCase())
     fail(422, 'La contraseña no puede ser igual a tu usuario.');
   await lockUsername(db, user.username);
-  const alias = await db.query('SELECT 1 FROM identity.login_aliases WHERE username=$1', [
-    user.username,
-  ]);
-  if (alias.rowCount) fail(409, 'Ese usuario ya pertenece a una cuenta.');
+  const existing = await db.query<{ state: string }>(
+    `SELECT state FROM identity.users WHERE lower(username)=lower($1)
+     UNION ALL
+     SELECT u.state FROM identity.login_aliases a JOIN identity.users u ON u.id=a.user_id
+       WHERE lower(a.username)=lower($1)
+     LIMIT 1`,
+    [user.username],
+  );
+  if (existing.rows[0]) {
+    if (existing.rows[0].state === 'DELETED')
+      fail(
+        409,
+        'Ese usuario pertenece a una cuenta dada de baja. El Superadministrador puede reactivarla desde Usuarios.',
+      );
+    if (existing.rows[0].state === 'SUSPENDED')
+      fail(
+        409,
+        'Ese usuario pertenece a una cuenta suspendida. El Superadministrador puede reactivarla desde Usuarios.',
+      );
+    fail(409, 'Ese usuario ya pertenece a una cuenta.');
+  }
   const { salt, passwordHash } = precomputed ?? (await hashPassword(user.password));
   const row = await required<UserRow>(
     db,
@@ -335,23 +353,44 @@ export async function changeAccount(
   }>(db, 'SELECT admin,admin_level,version,state FROM identity.users WHERE id=$1 FOR UPDATE', [
     userId,
   ]);
-  if (
-    userId === actor.id ||
-    (account.admin && account.admin_level !== 'OPERATOR') ||
-    account.state === 'DELETED'
-  )
+  if (userId === actor.id || (account.admin && account.admin_level !== 'OPERATOR'))
     fail(403, 'Esta cuenta no admite ese cambio.');
   if (account.version !== input.version) fail(409, 'La cuenta cambió. Actualiza su versión.');
+  if (account.state === input.state) fail(409, 'La cuenta ya tiene ese estado.');
+  if (account.state === 'DELETED' && input.state !== 'ACTIVE')
+    fail(409, 'Una cuenta dada de baja solo puede reactivarse.');
   if (input.state !== 'ACTIVE') {
-    const responsible = await db.query(
-      `SELECT 1 FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
-      WHERE m.user_id=$1 AND m.active AND m.responsible AND o.active LIMIT 1`,
+    const owned = await db.query<{ id: string; kind: Role }>(
+      `SELECT o.id, o.kind FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
+      WHERE m.user_id=$1 AND m.active AND m.responsible AND o.active FOR UPDATE OF o`,
       [userId],
     );
-    if (responsible.rows.length) fail(409, 'Transfiere antes las responsabilidades activas.');
+    if (owned.rows.length) {
+      if (!input.deactivateOwnedOrganizations)
+        fail(409, 'Transfiere antes las responsabilidades activas.');
+      for (const org of owned.rows) {
+        await ensureOrganizationCanDeactivate(db, org.id);
+      }
+      for (const org of owned.rows) {
+        await db.query(
+          `UPDATE identity.sessions SET membership_id=NULL
+           WHERE membership_id IN (SELECT id FROM org.memberships WHERE organization_id=$1)`,
+          [org.id],
+        );
+        await db.query('UPDATE org.organizations SET active=false,version=version+1 WHERE id=$1', [
+          org.id,
+        ]);
+        await audit(db, actor, 'ORGANIZACION_ESTADO_ACTUALIZADO', org.id, {
+          organizationId: org.id,
+          data: { kind: org.kind, active: false, reason: input.reason },
+        });
+      }
+    }
     const soleOperator = await db.query(
-      `SELECT 1 FROM org.memberships m JOIN logistics.dispatches d ON d.brigade_id=m.organization_id
-      WHERE m.user_id=$1 AND m.active AND 'transfers'=ANY(m.permissions)
+      `SELECT 1 FROM org.memberships m
+      JOIN org.organizations o ON o.id=m.organization_id
+      JOIN logistics.dispatches d ON d.brigade_id=m.organization_id
+      WHERE m.user_id=$1 AND m.active AND o.active AND 'transfers'=ANY(m.permissions)
         AND d.state IN ('AUTORIZADO','EN_TRANSITO','INTERRUMPIDO','LLEGADA_REGISTRADA')
         AND NOT EXISTS (SELECT 1 FROM org.memberships n JOIN identity.users u ON u.id=n.user_id
           WHERE n.organization_id=m.organization_id AND n.user_id<>m.user_id AND n.active AND u.state='ACTIVE'
@@ -367,7 +406,11 @@ export async function changeAccount(
     input.state,
   ]);
   await audit(db, actor, 'ESTADO_CUENTA_ACTUALIZADO', userId, {
-    data: { state: input.state, reason: input.reason },
+    data: {
+      state: input.state,
+      reason: input.reason,
+      ...(input.deactivateOwnedOrganizations ? { deactivatedOwnedOrganizations: true } : {}),
+    },
   });
   return { id: userId, version: account.version + 1 };
 }
@@ -467,15 +510,22 @@ export async function makeAdminOperatorInvitation(
 ) {
   requireRootAdmin(actor);
   await lockUsername(db, username);
-  const { rows: existing } = await db.query(
-    `SELECT 1 FROM identity.users WHERE lower(username)=lower($1)
+  const { rows: existing } = await db.query<{ state: string }>(
+    `SELECT state FROM identity.users WHERE lower(username)=lower($1)
      UNION ALL
-     SELECT 1 FROM identity.login_aliases WHERE lower(username)=lower($1)
+     SELECT u.state FROM identity.login_aliases a JOIN identity.users u ON u.id=a.user_id
+       WHERE lower(a.username)=lower($1)
      LIMIT 1`,
     [username],
   );
-  if (existing.length)
+  if (existing.length) {
+    if (existing[0].state === 'DELETED')
+      fail(
+        409,
+        'Ese usuario pertenece a una cuenta dada de baja. Si corresponde a la misma persona, puedes reactivarla desde Usuarios.',
+      );
     fail(409, 'Ese usuario ya pertenece a una cuenta. Elige un usuario exclusivo para el gestor.');
+  }
   const { rows: pending } = await db.query(
     `SELECT 1 FROM identity.invitations
      WHERE lower(username)=lower($1) AND accepted_by IS NULL AND revoked_at IS NULL AND expires_at>now()
@@ -534,6 +584,19 @@ export async function makeInvitation(
     );
   }
   await lockUsername(db, input.username);
+  const { rows: existingRecipient } = await db.query<{ state: string }>(
+    `SELECT state FROM identity.users WHERE lower(username)=lower($1)
+     UNION ALL
+     SELECT u.state FROM identity.login_aliases a JOIN identity.users u ON u.id=a.user_id
+       WHERE lower(a.username)=lower($1)
+     LIMIT 1`,
+    [input.username],
+  );
+  if (existingRecipient[0] && existingRecipient[0].state !== 'ACTIVE')
+    fail(
+      409,
+      'Ese usuario pertenece a una cuenta dada de baja o suspendida. El Superadministrador debe reactivarla primero desde Usuarios.',
+    );
   const { rows: pending } = await db.query(
     `SELECT 1 FROM identity.invitations
     WHERE username=$1

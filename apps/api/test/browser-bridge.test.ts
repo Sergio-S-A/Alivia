@@ -995,3 +995,264 @@ test(
     }
   },
 );
+
+test(
+  'baja lógica reversible de cuentas y organizaciones, reutilización de nombre activo y exportación PDF/Excel de actividad',
+  { skip: !databaseUrl },
+  async () => {
+    const url = new URL(databaseUrl!);
+    const tempDb = 'alivia_soft_' + randomUUID().replaceAll('-', '').slice(0, 16);
+    const system = connect(url.href, { max: 2 });
+    await system.query('CREATE DATABASE ' + tempDb);
+    url.pathname = '/' + tempDb;
+    const pool = connect(url.href, { max: 4 });
+    await migrate(pool);
+    const setupToken = 'setup-soft-' + randomUUID();
+    const secret = 'soft-secret-' + randomUUID();
+    const app = await buildApp({
+      pool,
+      origin: 'http://127.0.0.1:4191',
+      invitationSecret: secret,
+      setupToken,
+      adminUsername: 'root_soft',
+      docsEnabled: false,
+    });
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      String(res.headers['set-cookie'] ?? '').split(';')[0];
+    const action = (cookie: string, type: string, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie, 'x-request-id': randomUUID() },
+        payload: { type, payload },
+      });
+    const searchRes = await app.inject({
+      method: 'GET',
+      url: '/api/territory/search?q=catacaos',
+    });
+    const catacaos = searchRes.json().items[0];
+    const area = {
+      countryCode: 'PE',
+      departmentCode: '20',
+      provinceCode: '2001',
+      districtCode: '200105',
+      catalogVersion: catacaos.catalogVersion,
+    };
+    try {
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: {
+          token: setupToken,
+          name: 'Admin Soft',
+          password: 'PasswordTitularSuper123!',
+        },
+      });
+      assert.equal(setupRes.statusCode, 200);
+      const rootCookie = cookieOf(setupRes);
+
+      // 1. Persona A se registra como ONG única por error y es aprobada
+      const regA = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Ana Error',
+          username: 'ana.error',
+          password: 'ClaveSegura99!',
+          accessType: 'ONG',
+        },
+      });
+      assert.equal(regA.statusCode, 200);
+      const userAId = regA.json().user.id as string;
+      const cookieA = cookieOf(regA);
+
+      const submitNgoA = await action(cookieA, 'SUBMIT_NGO', {
+        name: 'ONG Esperanza Piura',
+        contact: '999888777',
+        administrativeArea: area,
+      });
+      assert.equal(submitNgoA.statusCode, 200);
+      const approveNgoA = await action(rootCookie, 'REVIEW_NGO', {
+        id: submitNgoA.json().id,
+        approve: true,
+      });
+      assert.equal(approveNgoA.statusCode, 200);
+      const ngoAId = approveNgoA.json().organizationId as string;
+
+      // 2. Sin deactivateOwnedOrganizations, dar de baja a Persona A bloquea con 409
+      const blockedDelete = await action(rootCookie, 'SET_ACCOUNT_STATE', {
+        id: userAId,
+        version: 1,
+        state: 'DELETED',
+        reason: 'Registro por error',
+      });
+      assert.equal(blockedDelete.statusCode, 409);
+
+      // 3. Con deactivateOwnedOrganizations: true, desactiva su ONG y da de baja su cuenta atómicamente
+      const atomicDelete = await action(rootCookie, 'SET_ACCOUNT_STATE', {
+        id: userAId,
+        version: 1,
+        state: 'DELETED',
+        reason: 'Se registró por error',
+        deactivateOwnedOrganizations: true,
+      });
+      assert.equal(atomicDelete.statusCode, 200);
+
+      // Historial y usuario se conservan en BD (cero hard-delete)
+      const persistedUserA = await pool.query(
+        'SELECT state, username FROM identity.users WHERE id=$1',
+        [userAId],
+      );
+      assert.equal(persistedUserA.rows[0].state, 'DELETED');
+      assert.equal(persistedUserA.rows[0].username, 'ana.error');
+      const persistedNgoA = await pool.query(
+        'SELECT active, version FROM org.organizations WHERE id=$1',
+        [ngoAId],
+      );
+      assert.equal(persistedNgoA.rows[0].active, false);
+
+      // 4. Registrar otra cuenta con el mismo @username mientras está DELETED informa claramente reactivación
+      const dupUsername = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Otra Ana',
+          username: 'ana.error',
+          password: 'ClaveSegura99!',
+          accessType: 'ONG',
+        },
+      });
+      assert.equal(dupUsername.statusCode, 409);
+      assert.match(dupUsername.json().error, /dada de baja/i);
+
+      // 5. No se puede pasar DELETED -> SUSPENDED, pero SÍ reactivar DELETED -> ACTIVE
+      const invalidSuspend = await action(rootCookie, 'SET_ACCOUNT_STATE', {
+        id: userAId,
+        version: 2,
+        state: 'SUSPENDED',
+        reason: 'Intento inválido',
+      });
+      assert.equal(invalidSuspend.statusCode, 409);
+
+      const reactivateA = await action(rootCookie, 'SET_ACCOUNT_STATE', {
+        id: userAId,
+        version: 2,
+        state: 'ACTIVE',
+        reason: 'Se confirmó que la persona sí operará',
+      });
+      assert.equal(reactivateA.statusCode, 200);
+
+      const loginAgainA = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'ana.error', password: 'ClaveSegura99!' },
+      });
+      assert.equal(loginAgainA.statusCode, 200);
+
+      // 6. Persona B puede registrar una ONG activa con el MISMO nombre en el MISMO distrito (índice parcial 0009)
+      const regB = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Bruno Real',
+          username: 'bruno.real',
+          password: 'ClaveSegura99!',
+          accessType: 'ONG',
+        },
+      });
+      assert.equal(regB.statusCode, 200);
+      const cookieB = cookieOf(regB);
+      const submitNgoB = await action(cookieB, 'SUBMIT_NGO', {
+        name: 'ONG Esperanza Piura',
+        contact: '988777666',
+        administrativeArea: area,
+      });
+      assert.equal(submitNgoB.statusCode, 200);
+      const approveNgoB = await action(rootCookie, 'REVIEW_NGO', {
+        id: submitNgoB.json().id,
+        approve: true,
+      });
+      assert.equal(approveNgoB.statusCode, 200);
+      const ngoBId = approveNgoB.json().organizationId as string;
+      assert.notEqual(ngoBId, ngoAId);
+
+      // Reactivar ONG A mientras ONG B está activa con el mismo nombre y distrito -> 409 claro
+      const conflictEnableA = await action(rootCookie, 'SET_NGO_ACTIVE', {
+        id: ngoAId,
+        version: persistedNgoA.rows[0].version,
+        active: true,
+        reason: 'Intento de choque de nombre',
+      });
+      assert.equal(conflictEnableA.statusCode, 409);
+      assert.match(conflictEnableA.json().error, /mismo distrito/i);
+
+      // Desactivar ONG B y ahora sí habilitar ONG A -> 200
+      const disableNgoB = await action(rootCookie, 'SET_NGO_ACTIVE', {
+        id: ngoBId,
+        version: 1,
+        active: false,
+        reason: 'Cierre temporal ONG B',
+      });
+      assert.equal(disableNgoB.statusCode, 200);
+      const enableNgoA = await action(rootCookie, 'SET_NGO_ACTIVE', {
+        id: ngoAId,
+        version: persistedNgoA.rows[0].version,
+        active: true,
+        reason: 'Rehabilitación ONG A',
+      });
+      assert.equal(enableNgoA.statusCode, 200);
+
+      // 7. Exportación de Actividad a Excel (.xlsx) y PDF (.pdf) solo para ROOT
+      const forbiddenExport = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity/export?format=pdf&scope=access',
+        headers: { cookie: cookieB },
+      });
+      assert.equal(forbiddenExport.statusCode, 403);
+
+      const xlsxRes = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity/export?format=xlsx&scope=access',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(xlsxRes.statusCode, 200);
+      assert.match(String(xlsxRes.headers['content-type']), /spreadsheetml\.sheet/);
+      assert.match(
+        String(xlsxRes.headers['content-disposition']),
+        /alivia-actividad-accesos-.*\.xlsx/,
+      );
+      assert.equal(xlsxRes.rawPayload.subarray(0, 2).toString('utf8'), 'PK');
+      const { default: ExcelJS } = await import('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(xlsxRes.rawPayload as unknown as ArrayBuffer);
+      assert.ok(wb.getWorksheet('Gestión de accesos'));
+      assert.ok(wb.getWorksheet('Resumen por cuenta'));
+
+      const pdfRes = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity/export?format=pdf&scope=access',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(pdfRes.statusCode, 200);
+      assert.match(String(pdfRes.headers['content-type']), /application\/pdf/);
+      assert.match(
+        String(pdfRes.headers['content-disposition']),
+        /alivia-actividad-accesos-.*\.pdf/,
+      );
+      assert.equal(pdfRes.rawPayload.subarray(0, 5).toString('utf8'), '%PDF-');
+
+      const opXlsxRes = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity/export?format=xlsx&scope=operation&category=solicitudes',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(opXlsxRes.statusCode, 200);
+      assert.equal(opXlsxRes.rawPayload.subarray(0, 2).toString('utf8'), 'PK');
+    } finally {
+      await app.close();
+      await pool.end();
+      await system.query('DROP DATABASE IF EXISTS ' + tempDb + ' WITH (FORCE)');
+      await system.end();
+    }
+  },
+);

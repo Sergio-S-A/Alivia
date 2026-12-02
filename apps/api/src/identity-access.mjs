@@ -211,7 +211,7 @@ export function executeIdentity(d, actor, type, body) {
       ? ['accessType', 'username']
       : type === 'SET_PRIMARY_ROLE'
         ? ['accessType']
-        : ['id', 'version', 'state', 'reason'];
+        : ['id', 'version', 'state', 'reason', 'deactivateOwnedOrganizations'];
   if (
     !body ||
     typeof body !== 'object' ||
@@ -258,20 +258,113 @@ export function executeIdentity(d, actor, type, body) {
       d.users.filter((u) => u.role === 'ADMIN' && u.active).length <= 1
     )
       fail('Debe conservarse un superadmin activo.', 409);
-    if (
-      d.memberships.some(
-        (m) => m.userId === person.id && m.active && m.role === 'REPRESENTATIVE',
-      ) ||
-      d.ngoMemberships.some(
-        (m) => m.userId === person.id && m.active && m.role === 'RESPONSIBLE',
-      ) ||
-      d.brigadeMemberships?.some(
-        (m) => m.userId === person.id && m.active && m.role === 'RESPONSIBLE',
+    const ownedCommunes = d.memberships
+      .filter(
+        (m) =>
+          m.userId === person.id &&
+          m.active &&
+          m.role === 'REPRESENTATIVE' &&
+          d.communes.some((c) => c.id === m.communeId && c.active !== false),
       )
-    )
-      fail('Releva primero a la persona responsable de su organización.', 409);
+      .map((m) => d.communes.find((c) => c.id === m.communeId))
+      .filter(Boolean);
+    const ownedNgos = d.ngoMemberships
+      .filter(
+        (m) =>
+          m.userId === person.id &&
+          m.active &&
+          m.role === 'RESPONSIBLE' &&
+          d.ngos.some((n) => n.id === m.ngoId && n.active !== false),
+      )
+      .map((m) => d.ngos.find((n) => n.id === m.ngoId))
+      .filter(Boolean);
+    const ownedBrigades = (d.brigadeMemberships ?? [])
+      .filter(
+        (m) =>
+          m.userId === person.id &&
+          m.active &&
+          m.role === 'RESPONSIBLE' &&
+          d.brigades.some((b) => b.id === m.brigadeId && b.active !== false),
+      )
+      .map((m) => d.brigades.find((b) => b.id === m.brigadeId))
+      .filter(Boolean);
+    if (ownedCommunes.length || ownedNgos.length || ownedBrigades.length) {
+      if (body.deactivateOwnedOrganizations !== true)
+        fail('Releva primero a la persona responsable de su organización.', 409);
+      for (const commune of ownedCommunes) {
+        const reqIds = new Set(
+          d.requests.filter((r) => r.communeId === commune.id).map((r) => r.id),
+        );
+        if (
+          d.assignments.some(
+            (a) =>
+              reqIds.has(a.requestId) &&
+              ['RESERVADA', 'SALIDA_AUTORIZADA', 'EN_ENTREGA'].includes(a.state),
+          ) ||
+          d.dispatches.some(
+            (x) =>
+              reqIds.has(x.requestId) &&
+              !['CANCELADO', 'DEVUELTO', 'CONCILIADO', 'RETIRO_IMPOSIBLE'].includes(x.state) &&
+              !d.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
+          )
+        )
+          fail('Concilia los aportes o traslados pendientes antes de desactivar.', 409);
+      }
+      for (const ngo of ownedNgos) {
+        if (
+          d.assignments.some(
+            (a) =>
+              a.ngoId === ngo.id &&
+              ['RESERVADA', 'SALIDA_AUTORIZADA', 'EN_ENTREGA'].includes(a.state),
+          ) ||
+          d.dispatches.some(
+            (x) =>
+              x.ngoId === ngo.id &&
+              !['CANCELADO', 'DEVUELTO', 'CONCILIADO', 'RETIRO_IMPOSIBLE'].includes(x.state) &&
+              !d.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
+          )
+        )
+          fail('Concilia los aportes o traslados pendientes antes de desactivar.', 409);
+      }
+      for (const brigade of ownedBrigades) {
+        if (brigadeHasOpenDispatches(d, brigade.id))
+          fail('Concilia los aportes o traslados pendientes antes de desactivar.', 409);
+      }
+      for (const commune of ownedCommunes) {
+        commune.active = false;
+        commune.version = (commune.version ?? 1) + 1;
+        audit(d, actor, 'ORGANIZACION_ESTADO_ACTUALIZADO', commune.id, {
+          kind: 'COM',
+          active: false,
+          reason: body.reason.trim(),
+        });
+      }
+      for (const ngo of ownedNgos) {
+        ngo.active = false;
+        ngo.version = (ngo.version ?? 1) + 1;
+        audit(d, actor, 'ORGANIZACION_ESTADO_ACTUALIZADO', ngo.id, {
+          kind: 'ONG',
+          active: false,
+          reason: body.reason.trim(),
+        });
+      }
+      for (const brigade of ownedBrigades) {
+        brigade.active = false;
+        brigade.version = (brigade.version ?? 1) + 1;
+        audit(d, actor, 'ORGANIZACION_ESTADO_ACTUALIZADO', brigade.id, {
+          kind: 'BRI',
+          active: false,
+          reason: body.reason.trim(),
+        });
+      }
+    }
     if (d.responderAccessVersion) {
-      for (const member of d.brigadeMemberships.filter((m) => m.userId === person.id && m.active))
+      for (const member of d.brigadeMemberships.filter(
+        (m) =>
+          m.userId === person.id &&
+          m.active &&
+          d.brigades.some((b) => b.id === m.brigadeId && b.active !== false),
+      ))
         if (
           brigadeHasOpenDispatches(d, member.brigadeId) &&
           !eligibleBrigade(d, member.brigadeId, person.id)

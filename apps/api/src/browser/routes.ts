@@ -7,6 +7,12 @@ import type { ObjectStorage } from '../infra/storage.ts';
 import * as identity from '../modules/identity/repository.ts';
 import { idempotent } from '../modules/audit/repository.ts';
 import { queryAdminActivity } from '../modules/audit/activity.ts';
+import {
+  ACTIVITY_EXPORT_LIMIT,
+  activityExportFilename,
+  buildAdminActivityExcel,
+  buildAdminActivityPdf,
+} from '../modules/audit/activity-export.mjs';
 import { need, requireRootAdmin, type Actor } from '../modules/identity/permissions.ts';
 import { signedDownload } from '../modules/receipts/repository.ts';
 import { locatePiuraPoint, searchPiuraTerritory } from '../modules/territory/repository.ts';
@@ -470,6 +476,54 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       request.query,
     );
     return readOnly(pool, (db) => queryAdminActivity(db, query));
+  });
+  app.get('/api/admin/activity/export', rate(20), async (request, reply) => {
+    const actor = await useActor(request);
+    requireRootAdmin(actor);
+    const query = browserInput(
+      z.object({
+        format: z.enum(['pdf', 'xlsx']),
+        scope: z.enum(['access', 'operation']).default('access'),
+        actorId: z.preprocess((v) => (v === '' ? undefined : v), c.uuid.optional()),
+        category: z.string().trim().max(30).optional(),
+      }),
+      request.query,
+    );
+    const data = await readOnly(pool, (db) =>
+      queryAdminActivity(db, {
+        scope: query.scope,
+        actorId: query.actorId,
+        category: query.category,
+        page: 1,
+        pageSize: ACTIVITY_EXPORT_LIMIT,
+      }),
+    );
+    const exportedAt = new Date();
+    const exportedBy = `${actor.name} (@${actor.username})`;
+    const file =
+      query.format === 'xlsx'
+        ? await buildAdminActivityExcel(data, {
+            actorId: query.actorId,
+            category: query.category,
+            exportedBy,
+            exportedAt,
+          })
+        : await buildAdminActivityPdf(data, {
+            actorId: query.actorId,
+            category: query.category,
+            exportedBy,
+            exportedAt,
+          });
+    const filename = activityExportFilename(query.scope, query.format, exportedAt);
+    return reply
+      .type(
+        query.format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf',
+      )
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .header('Cache-Control', 'no-store')
+      .send(file);
   });
   app.get('/api/diagnostics', hidden, async (request) => {
     requireRootAdmin(await useActor(request));

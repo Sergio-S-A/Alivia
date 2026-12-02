@@ -442,6 +442,7 @@ export const communityCommands = new Set([
   'REVOKE_INVITATION',
   'ACCEPT_INVITATION',
   'UPDATE_COMMUNITY',
+  'SET_COMMUNE_ACTIVE',
   'SAVE_CENTER',
   'SET_CENTER_ACTIVE',
   'UPDATE_MEMBER',
@@ -469,7 +470,7 @@ export function executeCommunity(d, user, type, body) {
     );
     if (previous?.state === 'PENDING') fail('Tu solicitud de registro ya está en revisión.', 409);
     const data = profile(body, true, true);
-    if (d.communes.some((c) => sameCommunity(c, data)))
+    if (d.communes.some((c) => c.active !== false && sameCommunity(c, data)))
       fail(
         'Ya existe una comunidad con ese nombre en esa localidad. Solicita una invitación a su representante.',
         409,
@@ -499,7 +500,7 @@ export function executeCommunity(d, user, type, body) {
     if (!admission || typeof body.approve !== 'boolean')
       fail('Esta solicitud ya fue revisada o no existe.', 409);
     if (body.approve) {
-      if (d.communes.some((c) => sameCommunity(c, admission.profile)))
+      if (d.communes.some((c) => c.active !== false && sameCommunity(c, admission.profile)))
         fail('Ya se registró una comunidad con ese nombre y localidad.', 409);
       return {
         id: admit(d, admission, user).id,
@@ -788,12 +789,79 @@ export function executeCommunity(d, user, type, body) {
         : 'Centro desactivado. Los destinos anteriores se conservan.',
     };
   }
+  if (type === 'SET_COMMUNE_ACTIVE') {
+    requireRole(user, 'ADMIN');
+    fieldsOnly(body, ['id', 'version', 'active', 'reason']);
+    const commune = d.communes.find((c) => c.id === body.id);
+    if (!commune) fail('Comunidad no disponible.', 404);
+    if ((commune.version ?? 1) !== body.version)
+      fail('La comunidad cambió. Revisa la versión vigente.', 409);
+    if (
+      typeof body.active !== 'boolean' ||
+      body.active === (commune.active !== false) ||
+      !text(body.reason, 2000)
+    )
+      fail('Indica el estado y el motivo del cambio.', 422);
+    if (!body.active) {
+      const requestIds = new Set(
+        d.requests.filter((r) => r.communeId === commune.id).map((r) => r.id),
+      );
+      const hasOpen =
+        d.assignments.some(
+          (a) =>
+            requestIds.has(a.requestId) &&
+            ['RESERVADA', 'SALIDA_AUTORIZADA', 'EN_ENTREGA'].includes(a.state),
+        ) ||
+        d.dispatches.some(
+          (x) =>
+            requestIds.has(x.requestId) &&
+            !['CANCELADO', 'DEVUELTO', 'CONCILIADO', 'RETIRO_IMPOSIBLE'].includes(x.state) &&
+            !d.receipts.some((r) => r.dispatchId === x.id && r.final !== false),
+        );
+      if (hasOpen) fail('Concilia los aportes o traslados pendientes antes de desactivar.', 409);
+    } else {
+      const activeRep = d.memberships.some(
+        (m) =>
+          m.communeId === commune.id &&
+          m.active &&
+          m.role === 'REPRESENTATIVE' &&
+          d.users.some((u) => u.id === m.userId && u.active),
+      );
+      if (!activeRep) fail('La organización requiere una persona responsable activa.', 409);
+      if (
+        d.communes.some(
+          (c) => c.id !== commune.id && c.active !== false && sameCommunity(c, commune),
+        )
+      )
+        fail('Ya existe otra organización activa con ese nombre en el mismo distrito.', 409);
+    }
+    commune.active = body.active;
+    commune.version = (commune.version ?? 1) + 1;
+    for (const member of d.memberships.filter((m) => m.communeId === commune.id && m.active)) {
+      const person = d.users.find((u) => u.id === member.userId);
+      if (!person) continue;
+      person.authVersion = (person.authVersion ?? 0) + 1;
+      if (!body.active && person.role === 'COM' && person.entityId === commune.id)
+        selectRemainingContext(d, person);
+    }
+    audit(d, user, 'ORGANIZACION_ESTADO_ACTUALIZADO', commune.id, {
+      kind: 'COM',
+      active: commune.active,
+      reason: body.reason.trim(),
+    });
+    return { message: commune.active ? 'Comunidad habilitada.' : 'Comunidad desactivada.' };
+  }
   fail('Operación desconocida.', 404);
 }
 
 export function communityView(d, user) {
   const ownMemberships = d.memberships
-    .filter((m) => m.userId === user.id && m.active)
+    .filter(
+      (m) =>
+        m.userId === user.id &&
+        m.active &&
+        d.communes.some((c) => c.id === m.communeId && c.active !== false),
+    )
     .map((m) => ({ ...m, communeName: d.communes.find((c) => c.id === m.communeId)?.name }));
   const canManage =
     user.role === 'ADMIN' ||
