@@ -11,7 +11,7 @@ Puedes hacer estas consultas sin cuenta.
 - Sigue una entrega con su código. [Rastrear ayuda](https://alivia-peru.onrender.com/rastrear)
 - Revisa el registro público de solicitudes, aportes y entregas. [Ver transacciones](https://alivia-peru.onrender.com/transacciones)
 
-Si quieres participar, crea una cuenta personal. Con ella puedes acceder a los espacios donde tengas autorización. Las altas de comunidades, ONG y brigadas están disponibles en toda la región Piura y se habilitan por aprobación o invitación. [Solicitar acceso](https://alivia-peru.onrender.com/)
+Si quieres participar, crea una cuenta personal. Con ella puedes acceder a los espacios donde tengas autorización. Las altas de comunidades, ONG y brigadas están disponibles en toda la región Piura y se habilitan por aprobación o invitación. [Solicitar acceso](https://alivia-peru.onrender.com/registro)
 
 ## Probar y contribuir
 
