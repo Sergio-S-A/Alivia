@@ -187,11 +187,14 @@ export default function PublicTransactions({ search }: { search: string }) {
   if (category && category !== 'all') csvQs.set('category', category);
   if (q) csvQs.set('q', q);
 
-  const visibleCategories = CATEGORIES.filter((cat) => {
-    if (cat.id === 'all' || category === cat.id) return true;
-    const count = data?.facets.countsByCategory[cat.id];
-    return count === undefined || count > 0;
-  });
+  const visibleCategories = data
+    ? CATEGORIES.filter(
+        (cat) =>
+          cat.id === 'all' ||
+          category === cat.id ||
+          (data.facets.countsByCategory[cat.id] ?? 0) > 0,
+      )
+    : [];
 
   return (
     <div className="pub-page">
@@ -233,22 +236,20 @@ export default function PublicTransactions({ search }: { search: string }) {
             </a>
           </div>
 
-          {summary && (
-            <dl className="pub-summary-strip" aria-label="Resumen general">
-              <div>
-                <dd>{summary.totals.requestsTotal.toLocaleString('es-PE')}</dd>
-                <dt>Solicitudes</dt>
-              </div>
-              <div>
-                <dd>{summary.totals.unitsCommitted.toLocaleString('es-PE')}</dd>
-                <dt>Unidades en curso</dt>
-              </div>
-              <div>
-                <dd>{summary.totals.deliveriesConfirmed.toLocaleString('es-PE')}</dd>
-                <dt>Entregas confirmadas</dt>
-              </div>
-            </dl>
-          )}
+          <dl className="pub-summary-strip" aria-label="Resumen general">
+            <div>
+              <dd>{summary ? summary.totals.requestsTotal.toLocaleString('es-PE') : '—'}</dd>
+              <dt>Solicitudes</dt>
+            </div>
+            <div>
+              <dd>{summary ? summary.totals.unitsCommitted.toLocaleString('es-PE') : '—'}</dd>
+              <dt>Unidades en curso</dt>
+            </div>
+            <div>
+              <dd>{summary ? summary.totals.deliveriesConfirmed.toLocaleString('es-PE') : '—'}</dd>
+              <dt>Entregas confirmadas</dt>
+            </div>
+          </dl>
         </section>
 
         <section className="pub-section" aria-label="Listado de movimientos">

@@ -40,6 +40,8 @@ import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 import Missing from './Missing';
 import Login from './landing/Login';
+import PublicTracking from './PublicTracking';
+import PublicTransactions from './PublicTransactions';
 import {
   ADMIN_LOGIN_PATH,
   isLoginRoute,
@@ -105,12 +107,6 @@ const BrigadeDispatchDetail = deferredPage('BrigadeDispatchDetail', () =>
 );
 const PublicAccess = deferredPage('PublicAccess', () =>
   import('./PublicAccess').then((m) => m.default),
-);
-const PublicTracking = deferredPage('PublicTracking', () =>
-  import('./PublicTracking').then((m) => m.default),
-);
-const PublicTransactions = deferredPage('PublicTransactions', () =>
-  import('./PublicTransactions').then((m) => m.default),
 );
 const AccountDashboard = deferredPage('AccountDashboard', () =>
   import('./CommunityPages').then((m) => m.AccountDashboard),
@@ -1046,18 +1042,14 @@ export default function App() {
   if (path === '/transacciones')
     return (
       <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <PublicTransactions search={search} />
-        </Suspense>
+        <PublicTransactions search={search} />
       </PageBoundary>
     );
   const trackedCode = trackingCodeFor(path);
   if (trackedCode !== null)
     return (
       <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <PublicTracking code={trackedCode || undefined} search={search} />
-        </Suspense>
+        <PublicTracking code={trackedCode || undefined} search={search} />
       </PageBoundary>
     );
   if (publicAccessPaths.includes(path))

@@ -276,13 +276,16 @@ export default function PublicTracking({ code, search }: { code?: string; search
         : ''
     : '';
 
-  const visibleStages = CASE_STAGES.filter((st) => {
-    if (st.id === 'all' || stageFilter === st.id) return true;
-    const count = casesData?.facets.countsByStage[st.id];
-    return count === undefined || count > 0;
-  });
+  const visibleStages = casesData
+    ? CASE_STAGES.filter(
+        (st) =>
+          st.id === 'all' ||
+          stageFilter === st.id ||
+          (casesData.facets.countsByStage[st.id] ?? 0) > 0,
+      )
+    : [];
 
-  const inDetail = Boolean(code || tracking);
+  const inDetail = Boolean(queryCode || tracking);
 
   return (
     <div className="pub-page">
@@ -615,6 +618,12 @@ export default function PublicTracking({ code, search }: { code?: string; search
               )}
             </div>
           </div>
+        )}
+
+        {!inDetail && !casesData && (
+          <section className="pub-section" role="status" aria-label="Solicitudes activas">
+            <p className="pub-muted">Cargando solicitudes…</p>
+          </section>
         )}
 
         {(!inDetail || Boolean(error)) && casesData && (
