@@ -523,6 +523,19 @@ export function buildPublicTracking(snapshot, rawCode) {
     ?? info.receipts.map(r => r.confirmedAt).filter(Boolean).sort().at(-1)
     ?? null;
 
+  const formatPlaceText = raw => {
+    const text = String(raw ?? '').trim();
+    if (!text) return '';
+    if (text !== text.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]/.test(text)) return text;
+    const lower = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'en']);
+    return text
+      .toLocaleLowerCase('es')
+      .split(/\s+/)
+      .map((word, idx) => (idx > 0 && lower.has(word) ? word : word.charAt(0).toLocaleUpperCase('es') + word.slice(1)))
+      .join(' ');
+  };
+  const communeLabel = formatPlaceText(info.commune?.name) || 'Comunidad';
+
   const steps = [
     {
       step: 1,
@@ -530,7 +543,7 @@ export function buildPublicTracking(snapshot, rawCode) {
       title: 'Solicitud registrada',
       status: 'done',
       at: request.createdAt ?? null,
-      detail: `${info.commune?.name ?? 'Comunidad'} registró ${info.unitsRequested} unidades necesarias.`,
+      detail: `${communeLabel} registró ${info.unitsRequested} unidades necesarias.`,
     },
     {
       step: 2,
@@ -575,7 +588,7 @@ export function buildPublicTracking(snapshot, rawCode) {
       status: info.hasConfirmed ? (info.hasObservations ? 'alert' : 'done') : info.hasArrival ? 'current' : 'pending',
       at: lastConfirmedAt,
       detail: info.hasConfirmed
-        ? `${info.commune?.name ?? 'La comunidad'} confirmó ${info.unitsDelivered} unidades conformes${info.hasObservations ? ' con observaciones registradas' : ''}.`
+        ? `${communeLabel === 'Comunidad' ? 'La comunidad' : communeLabel} confirmó ${info.unitsDelivered} unidades conformes${info.hasObservations ? ' con observaciones registradas' : ''}.`
         : info.receipts.length
           ? 'La comunidad registró un conteo parcial. Falta la confirmación final.'
           : info.hasArrival

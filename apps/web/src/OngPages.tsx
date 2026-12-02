@@ -9,7 +9,7 @@ import ExpiryDateInput from './ExpiryDateInput';
 import { useEffect, useState } from 'react';
 import { Plus, ArrowRight, Search } from 'lucide-react';
 import type { PageProps, Line } from './types';
-import { Header, Panel, Empty, Alert, ErrorBox, FieldError, Badge, Table, Cell, LineTable, LineItems, Link, ActionLink, ConfirmDialog, Timeline, date, productName, shortCode, unit, communeName, navigate } from './ui';
+import { Header, Panel, Empty, Alert, ErrorBox, FieldError, Badge, Table, Cell, LineTable, LineItems, Link, ActionLink, ConfirmDialog, Timeline, date, num, productName, unit, communeName, navigate } from './ui';
 import Missing from './Missing';
 import { OngNeedsMap } from './OperationalMaps';
 import DeliveryDestination from './DeliveryDestination';
@@ -40,6 +40,13 @@ export function OngDashboard({ data }: PageProps) {
       if (selection.context !== context) { setMapOpen(false); setMapViewed(false); setMapDialog(false); }
     }
   }, [context, firstId, selection.context, selection.id]);
+  useEffect(() => {
+    if (!firstTask || !firstId) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1100px)').matches) {
+      setMapOpen(true);
+      setMapViewed(true);
+    }
+  }, [context, firstId, firstTask]);
   const current = selected ? locations.find(item => item.id === selected) : locations[0];
   const missingSelection = Boolean(selected && !current);
   const selectedDispatch = data.dispatches.find(d => d.id === current?.id);
@@ -128,9 +135,20 @@ export function NgoRequestsPage({ data }: PageProps) {
       const completedCount = request.balance.filter(l => l.received >= l.requested && l.unsatisfied === 0).length;
       return <li key={request.id}>
         <div className="ngo-need">
-          <h2>{communeName(data, request.communeId)}</h2>
-          <LineItems data={data} lines={pendingItems.slice(0, 3)}/>
-          {pendingItems.length > 3 && <small className="community-request-more">+{pendingItems.length - 3} productos más pendientes</small>}
+          <div className="ngo-need-head">
+            <h2>{communeName(data, request.communeId)}</h2>
+            {request.priority === 'Alta' && <span className="badge red">Prioridad alta</span>}
+          </div>
+          <p className="community-request-items">
+            {pendingItems.slice(0, 3).map(line => (
+              <span key={line.productId}>
+                {num(line.quantity)} {productName(data, line.productId)}
+              </span>
+            ))}
+            {pendingItems.length > 3 && (
+              <span className="community-request-more">+{pendingItems.length - 3} más</span>
+            )}
+          </p>
           {requested > 0 && (
             <div className="request-preview-progress" aria-label={`Cobertura del paquete: ${coveredPct}%`}>
               <div className="request-progress-track">
@@ -144,7 +162,6 @@ export function NgoRequestsPage({ data }: PageProps) {
               </div>
             </div>
           )}
-          {request.priority === 'Alta' && <small className="ngo-priority">Prioridad alta</small>}
         </div>
         <Link className={index === 0 ? 'btn primary ngo-need-cta' : 'btn secondary ngo-need-cta'} to={`/ong/solicitudes/${request.id}`}>{action}</Link>
       </li>;
@@ -162,13 +179,26 @@ export function AssignmentsPage({ data }: PageProps) {
     {data.assignments.length ? <ul className="ngo-needs-list">{data.assignments.map(a => {
       const request = data.requests.find(r => r.id === a.requestId)!;
       const needsPrep = assignmentNeedsPreparation(a) && canNgo(data, 'deliveries');
+      const warehouseName = data.warehouses.find(w => w.id === a.warehouseId)?.name;
       return <li key={a.id}>
         <div className="ngo-need">
-          <h2>{communeName(data, request.communeId)}</h2>
-          <LineItems data={data} lines={a.lines}/>
-          <small>{shortCode(request.code, 'request', request.id)} · {data.warehouses.find(w => w.id === a.warehouseId)?.name}</small>
+          <div className="ngo-need-head">
+            <h2>{communeName(data, request.communeId)}</h2>
+            <NgoStatus state={a.state === 'RESERVADA' && a.preparedAt ? 'PREPARADA' : a.state}/>
+          </div>
+          <p className="community-request-items">
+            {a.lines.slice(0, 3).map(line => (
+              <span key={line.productId}>
+                {num(line.quantity)} {productName(data, line.productId)}
+              </span>
+            ))}
+            {a.lines.length > 3 && (
+              <span className="community-request-more">+{a.lines.length - 3} más</span>
+            )}
+          </p>
+          {warehouseName && <small>{warehouseName}</small>}
         </div>
-        <div className="ngo-row-end"><NgoStatus state={a.state === 'RESERVADA' && a.preparedAt ? 'PREPARADA' : a.state}/>{needsPrep ? <Link className="btn primary" to={`/ong/asignaciones/${a.id}`}>Preparar ayuda</Link> : <ActionLink to={`/ong/asignaciones/${a.id}`}>Ver aporte</ActionLink>}</div>
+        <div className="ngo-row-end">{needsPrep ? <Link className="btn primary" to={`/ong/asignaciones/${a.id}`}>Preparar ayuda</Link> : <ActionLink to={`/ong/asignaciones/${a.id}`}>Ver aporte</ActionLink>}</div>
       </li>;
     })}</ul> : <Empty title="Sin aportes confirmados" action={<Link className="btn primary" to="/ong/solicitudes">Ver necesidades</Link>}/>}
   </>;
@@ -204,11 +234,23 @@ export function DispatchesPage({ data }: PageProps) {
   return <><Header title="Entregas"/>
     {data.dispatches.length ? <ul className="ngo-needs-list">{data.dispatches.map(x => <li key={x.id}>
       <div className="ngo-need">
-        <h2>{communeName(data, x.communeId)}</h2>
-        <LineItems data={data} lines={x.lines}/>
-        <small>{shortCode(x.code, 'dispatch', x.id)} · {data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Sin brigada'}</small>
+        <div className="ngo-need-head">
+          <h2>{communeName(data, x.communeId)}</h2>
+          <NgoStatus state={receiptStatus(data.receipts.find(r => r.dispatchId === x.id), x.state)}/>
+        </div>
+        <p className="community-request-items">
+          {x.lines.slice(0, 3).map(line => (
+            <span key={line.productId}>
+              {num(line.quantity)} {productName(data, line.productId)}
+            </span>
+          ))}
+          {x.lines.length > 3 && (
+            <span className="community-request-more">+{x.lines.length - 3} más</span>
+          )}
+        </p>
+        <small>{data.brigades.find(b => b.id === x.brigadeId)?.name ?? 'Sin brigada asignada'}</small>
       </div>
-      <div className="ngo-row-end"><NgoStatus state={receiptStatus(data.receipts.find(r => r.dispatchId === x.id), x.state)}/><ActionLink to={`/ong/despachos/${x.id}`}>Ver seguimiento</ActionLink></div>
+      <div className="ngo-row-end"><ActionLink to={`/ong/despachos/${x.id}`}>Ver seguimiento</ActionLink></div>
     </li>)}</ul> : <Empty title="Sin entregas activas" action={<Link className="btn secondary" to="/ong/asignaciones">Ver aportes</Link>}/>}
   </>;
 }

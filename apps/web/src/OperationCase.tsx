@@ -13,6 +13,7 @@ import {
   OperationResultContext,
   communeName,
   date,
+  ngoName,
   shortCode,
 } from './ui';
 import RequestOverview from './RequestOverview';
@@ -101,15 +102,30 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         : '/brigada/despachos';
 
   if (data.user.role === 'BRI' && dispatch) {
+    const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
     return (
       <div className="brigade-shell">
         <Suspense fallback={<p role="status">Cargando traslado…</p>}>
-          <Brigade {...p} id={dispatch.id} />
+          <Brigade
+            {...p}
+            id={dispatch.id}
+            headerAction={
+              <button
+                type="button"
+                className="btn secondary request-share-trigger"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} aria-hidden="true" />
+                Compartir
+              </button>
+            }
+          />
         </Suspense>
-        <ShareTrackingBar
-          requestId={requestId}
-          communeName={dispatch.destination?.name ?? communeName(data, dispatch.communeId)}
-        />
+        {shareOpen && (
+          <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
+            <ShareTrackingBar requestId={requestId} communeName={destinationLabel} />
+          </NgoDialog>
+        )}
       </div>
     );
   }
@@ -117,11 +133,12 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) {
     const dispatchLabel = shortCode(dispatch.code, 'dispatch', dispatch.id);
     const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
+    const senderLabel = ngoName(data, dispatch.ngoId);
     return (
       <div className="community-case-shell">
         <Header
-          title={`Recepción ${dispatchLabel}`}
-          description={destinationLabel}
+          title={`Entrega de ${senderLabel}`}
+          description={`${destinationLabel} · Ref. ${dispatchLabel}`}
           back={back}
           action={
             <div className="request-header-actions">
@@ -158,6 +175,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
     const requestLabel = shortCode(request.code, 'request', request.id);
     const communeLabel = communeName(data, request.communeId);
+    const requestHeading = request.situation?.trim() || 'Solicitud de ayuda';
     const arrivedPending = deliveries.find(
       x =>
         x.state === 'LLEGADA_REGISTRADA' &&
@@ -236,11 +254,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
               to={`/comuna/recepciones/${item.id}`}
             >
               <div>
-                <strong>
-                  {shortCode(item.code, 'dispatch', item.id)} ·{' '}
-                  {data.ngos.find(ngo => ngo.id === item.ngoId)?.name ?? 'ONG'}
-                </strong>
-                <small>{item.destination?.name ?? communeLabel}</small>
+                <strong>{ngoName(data, item.ngoId)}</strong>
+                <small>
+                  {item.destination?.name ?? communeLabel} · Ref.{' '}
+                  {shortCode(item.code, 'dispatch', item.id)}
+                </small>
               </div>
               <Badge
                 state={
@@ -262,7 +280,12 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
 
     return (
       <div className="community-case-shell">
-        <Header title={`Solicitud ${requestLabel}`} back={back} action={headerActions} />
+        <Header
+          title={requestHeading}
+          description={`Ref. ${requestLabel}`}
+          back={back}
+          action={headerActions}
+        />
         {canConfirmInline && arrivedPending ? (
           <div className="community-case-single">
             <Suspense fallback={<p role="status">Cargando recepción…</p>}>
@@ -283,7 +306,6 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             deliveriesPanel={deliveriesList}
             detailsPanel={requestDetailsPanel}
             contextSummary={{
-              situation: request.situation,
               population: request.population,
               createdAt: date(request.createdAt, true),
               priority: request.priority,
@@ -312,11 +334,15 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
               : assignment?.state) ??
             request.state),
     );
+    const requestRef = `Solicitud ${shortCode(request.code, 'request', request.id)}`;
+    const ngoDescription = request.situation?.trim()
+      ? `${request.situation.trim()} · ${requestRef}`
+      : requestRef;
     return (
       <>
         <Header
-          title={`Solicitud ${shortCode(request.code, 'request', request.id)}`}
-          description={communeName(data, request.communeId)}
+          title={communeName(data, request.communeId)}
+          description={ngoDescription}
           back={back}
           action={
             <div className="request-header-actions">

@@ -24,7 +24,7 @@
 }
 
 .pub-topbar {
-  width: min(100%, 64rem);
+  width: min(100%, 76rem);
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -100,7 +100,7 @@
 }
 
 .pub-shell {
-  width: min(100%, 64rem);
+  width: min(100%, 76rem);
   margin-inline: auto;
   padding: 1.15rem max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
   display: grid;
@@ -677,15 +677,49 @@
   color: var(--muted);
 }
 
+/* Tracked case responsive 2-column layout on wide desktop */
+.pub-track-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.pub-track-main,
+.pub-track-side {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 64rem) {
+  .pub-track-layout {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    gap: 1.15rem;
+  }
+
+  .pub-track-side .track-items,
+  .pub-track-side .tx-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Cases Directory Grid */
 .pub-cases-grid {
   display: grid;
-  gap: 0.7rem;
+  gap: 0.75rem;
 }
 
 @media (min-width: 44rem) {
   .pub-cases-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 68rem) {
+  .pub-cases-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -845,10 +879,16 @@
   border: 1px solid #dfeaed;
   border-left: 4px solid #0b6879;
   border-radius: 12px;
-  padding: 0.85rem 1rem;
+  padding: 0.82rem 0.95rem;
   background: #fafdfd;
   display: grid;
-  gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'badges time'
+    'main main'
+    'units action';
+  align-items: center;
+  gap: 0.34rem 0.65rem;
 }
 
 .tx-row.cat-ingresos { border-left-color: #2c5cc5; }
@@ -858,19 +898,33 @@
 .tx-row.cat-entregas { border-left-color: #157a4f; }
 .tx-row.cat-incidencias { border-left-color: #c84b1f; }
 
-.tx-row-top {
+.tx-row-badges {
+  grid-area: badges;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
+  min-width: 0;
 }
 
-.tx-row-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
+.tx-row-main {
+  grid-area: main;
+  min-width: 0;
+  display: grid;
+  gap: 0.18rem;
+}
+
+.tx-row-units {
+  grid-area: units;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-row-action {
+  grid-area: action;
+  justify-self: end;
 }
 
 .tx-cat {
@@ -892,23 +946,24 @@
   font-size: 0.92rem;
   font-weight: 700;
   color: var(--deep);
+  overflow-wrap: anywhere;
 }
 
 .tx-row-summary {
   margin: 0;
-  font-size: 0.87rem;
+  font-size: 0.85rem;
   color: var(--muted);
-  line-height: 1.4;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
 }
 
-.tx-row-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.8rem;
+.tx-row-time {
+  grid-area: time;
+  justify-self: end;
+  font-size: 0.78rem;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .tx-track-link {
@@ -916,12 +971,33 @@
   align-items: center;
   gap: 0.25rem;
   color: var(--primary-dark);
+  font-size: 0.82rem;
   font-weight: 700;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .tx-track-link:hover {
   text-decoration: underline;
+}
+
+@media (min-width: 56rem) {
+  .tx-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 380px);
+    align-items: center;
+    gap: 0.85rem;
+  }
+
+  .tx-row {
+    grid-template-columns: 122px minmax(0, 1fr) 68px 116px 136px;
+    grid-template-areas: 'badges main units time action';
+    gap: 0.35rem 0.85rem;
+    padding: 0.72rem 1rem;
+  }
+
+  .tx-row-units {
+    justify-self: end;
+  }
 }
 
 /* Scalable Pagination Controls */
@@ -1065,6 +1141,19 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
+}
+
+@media (min-width: 56rem) {
+  .pub-head-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .pub-head-bar .pub-search-compact {
+    flex: 0 1 460px;
+  }
 }
 
 .pub-head-bar h1 {
@@ -1236,12 +1325,6 @@
   font-size: 0.76rem;
   color: var(--muted);
   line-height: 1.25;
-}
-
-.tx-row-time {
-  font-size: 0.78rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .pub-muted {

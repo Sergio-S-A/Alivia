@@ -62,4 +62,11 @@ it('distinguishes a partial reception from the amount requested or in transit', 
   expect(screen.getByRole('link', { name: 'Ver movimientos' }).getAttribute('href')).toBe(
     '/transacciones?q=' + code,
   );
+  expect(
+    (
+      screen.getByRole('searchbox', {
+        name: 'Buscar por zona, producto o código',
+      }) as HTMLInputElement
+    ).value,
+  ).toBe('');
 });

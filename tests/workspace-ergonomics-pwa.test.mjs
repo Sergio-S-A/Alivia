@@ -272,7 +272,7 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
         createElement(RequestsPage, { data: comHomeData, command: async () => ({ message: '' }), busy: false }),
       ),
     );
-    assert.match(requestsPageHtml, /class="requests-toolbar"/);
+    assert.match(requestsPageHtml, /class="requests-filter-pills"/);
     assert.doesNotMatch(requestsPageHtml, /community-list-filters/);
 
     const comProfileData = projectWorkspace(d, user, workspaceLocation('/comuna/perfil', user), 'test');

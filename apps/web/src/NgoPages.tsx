@@ -4,10 +4,10 @@ import { AdminDetails, AdminRecord } from './AdminRecord';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import './community.css';
 import './ngo.css';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Plus, QrCode, X } from 'lucide-react';
 import type { NGO, NgoAdmission, NgoMembership, NgoPermission, PageProps, Warehouse } from './types';
-import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, tabKeys } from './ui';
+import { Alert, Badge, ConfirmDialog, DetailDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, formatPlace, navigate, prefixes, tabKeys } from './ui';
 import { PlaceFields, DeclaredPoint, placePayload, placeValues } from './CommunityForms';
 import { useDraft } from './useDraft';
 import { canNgo, ngoPermissionLabels } from './ngo-permissions';
@@ -115,7 +115,7 @@ export function NgoProfile(p: PageProps & { embedded?: boolean }) {
       <NgoFields initial={editing} version={editing.version ?? 1} draftKey={`${p.data.user.id}:ngo-profile:${editing.id}:${editing.version ?? 1}`} busy={p.busy} label="Guardar cambios" cancel={cancelEdit} save={async body => { if (editing.id !== p.data.user.entityId) throw new Error('La ONG de trabajo cambió. Vuelve a abrir la edición.'); const result = await localNgoCommand(p)('UPDATE_NGO', body); setMessage(result.message); setEditing(null); return result; }}/>
     </>;
   return <>{!p.embedded && <Header title="Datos de la ONG" description={ngo.name} back="/ong/dashboard" action={editAction}/>}
-    {p.embedded && editor ? editor : <section className="organization-profile"><Meta items={[["Localidad", ngo.zone ?? 'Sin registrar'], ["Contacto", ngo.contact ?? 'Sin registrar']]}/><NgoResult message={message}/>{p.embedded && editAction}</section>}
+    {p.embedded && editor ? editor : <section className="organization-profile"><Meta items={[["Localidad", formatPlace(ngo.zone) || 'Sin registrar'], ["Contacto", ngo.contact ?? 'Sin registrar']]}/><NgoResult message={message}/>{p.embedded && editAction}</section>}
     {!p.embedded && editor && <NgoDialog title="Editar datos de la ONG" busy={p.busy} close={cancelEdit}>{editor}</NgoDialog>}
   </>;
 }
@@ -220,6 +220,13 @@ export function AdminNgos(p: PageProps) {
   const pageSize = 10;
   const pending = p.data.ngoAdmissions?.filter(a => a.state === 'PENDING') ?? [];
   const history = p.data.ngoAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
+  const registeredCount = p.data.ngos.length;
+  useEffect(() => {
+    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab')) return;
+    if (tab === 'pending' && pending.length === 0 && registeredCount > 0) {
+      setTab('registered');
+    }
+  }, [tab, pending.length, registeredCount, setTab]);
   const rows = tab === 'pending' ? pending : history;
   const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(p.data.ngos.length / pageSize)));
   const visibleNgos = p.data.ngos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
@@ -237,18 +244,18 @@ export function AdminNgos(p: PageProps) {
   }
   const actions = (record: NgoAdmission) => <><button className="btn secondary" disabled={p.busy} onClick={() => reject(record)}>Rechazar registro</button><button className="btn primary" disabled={p.busy} onClick={() => void approve(record)}>Aprobar registro</button></>;
   return <><Header title="ONG" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar ONG</button>}/><ErrorBox error={error} reveal={!profile}/>
-    <AdminAccessNavigation active="ong"/><div className="tabs registration-tabs" role="tablist" aria-label="ONG" onKeyDown={tabKeys}>{[['pending', 'Por revisar'], ['registered', 'Registradas'], ['invitations', 'Invitaciones'], ['history', 'Historial']].map(([value, label]) => <button key={value} id={`ngo-registration-tab-${value}`} role="tab" aria-controls="ngo-registration-content" aria-selected={value === tab} tabIndex={value === tab ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{value === 'pending' && pending.length > 0 && <span>{pending.length}</span>}</button>)}</div>
+    <AdminAccessNavigation active="ong"/><div className="tabs registration-tabs" role="tablist" aria-label="ONG" onKeyDown={tabKeys}>{([['pending', 'Por revisar', pending.length], ['registered', 'Registradas', registeredCount], ['invitations', 'Invitaciones', 0], ['history', 'Historial', 0]] as const).map(([value, label, count]) => <button key={value} id={`ngo-registration-tab-${value}`} role="tab" aria-controls="ngo-registration-content" aria-selected={value === tab} tabIndex={value === tab ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{count > 0 && <span>{count}</span>}</button>)}</div>
     <section role="tabpanel" id="ngo-registration-content" aria-labelledby={`ngo-registration-tab-${tab}`}>
       {tab === 'invitations' ? <Panel><NgoInvitations {...p} history/></Panel> : tab === 'registered' ? <><Panel>
         {!p.data.ngos.length && <p className="empty-inline">Aún no hay ONG registradas.</p>}
-        {visibleNgos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", ngo.zone], ["Responsable", responsible(ngo.id)?.name]]}
+        {visibleNgos.map(ngo => <AdminRecord key={ngo.id} name={ngo.name} facts={[["Localidad", formatPlace(ngo.zone) || ngo.zone], ["Responsable", responsible(ngo.id)?.name]]}
           onDetails={() => showDetails(ngo.id)} actions={<button className="btn secondary" disabled={p.busy} onClick={() => setSelected(ngo)}>Cambiar responsable</button>}/>)}</Panel>
         <ListPagination page={safeNgoPage} totalItems={p.data.ngos.length} pageSize={pageSize} onPageChange={setPage} itemLabel="ONG"/></>
       : <Panel>{!rows.length && <p className="empty-inline">{tab === 'pending' ? 'No hay registros por revisar.' : 'No hay registros revisados.'}</p>}
         {rows.map(record => <AdminRecord key={record.id} name={record.profile?.name ?? 'Registro de ONG'} status={tab !== 'pending' && <Badge state={record.state === 'APPROVED' ? 'APROBADA' : 'RECHAZADA'}/>}
-          facts={[["Localidad", record.profile?.zone], ["Solicitante", record.applicant.name]]} detailLabel={tab === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}
+          facts={[["Localidad", formatPlace(record.profile?.zone) || record.profile?.zone], ["Solicitante", record.applicant.name]]} detailLabel={tab === 'pending' ? 'Revisar' : undefined} onDetails={() => showDetails(record.id)}/>)}</Panel>}
     </section>
-    {profile && <AdminDetails title={profile.name} busy={p.busy} close={() => setDetailId('')}><ErrorBox error={error}/><Meta items={[["Localidad", profile.zone ?? 'Sin dato'], ["Contacto", profile.contact ?? 'Sin dato'], [organization ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'], ["Usuario", person?.username ?? person?.email ?? 'Sin dato'], ...(admission ? [["Registro", date(admission.createdAt)]] as [string, string][] : [])]}/>
+    {profile && <AdminDetails title={profile.name} busy={p.busy} close={() => setDetailId('')}><ErrorBox error={error}/><Meta items={[["Localidad", formatPlace(profile.zone) || 'Sin dato'], ["Contacto", profile.contact ?? 'Sin dato'], [organization ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'], ["Usuario", person?.username ?? person?.email ?? 'Sin dato'], ...(admission ? [["Registro", date(admission.createdAt)]] as [string, string][] : [])]}/>
       {organization?.geography && <DeclaredPoint place={{ position: organization.geography.position, geography: organization.geography }} map={p.data.map}/>}
       {members.length > 0 && <section className="admin-detail-section"><h3>Equipo de la ONG</h3>{members.map(m => <div className="admin-detail-person" key={m.id}><div><strong>{m.person?.name ?? 'Sin dato'}</strong><small>{m.person?.username ?? m.person?.email}</small></div><span>{m.role === 'RESPONSIBLE' ? 'Responsable' : 'Integrante'}</span></div>)}</section>}
       {admission?.reason && <p>{admission.reason}</p>}{admission?.state === 'PENDING' && <div className="form-actions">{actions(admission)}</div>}

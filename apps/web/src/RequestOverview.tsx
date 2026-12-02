@@ -13,7 +13,7 @@ type ProductStatusFilter = 'all' | 'pending' | 'complete';
 type CaseTab = 'products' | 'deliveries' | 'details';
 
 export interface RequestContextSummary {
-  situation: string;
+  situation?: string;
   population: number | null;
   createdAt: string;
   priority: string;
@@ -195,7 +195,14 @@ export default function RequestOverview({
 
       {contextSummary && (
         <div className="request-context-strip" aria-label="Resumen de contexto">
-          <p className="request-context-situation">{contextSummary.situation}</p>
+          {contextSummary.situation ? (
+            <p className="request-context-situation">{contextSummary.situation}</p>
+          ) : (
+            <p className="request-context-situation">
+              {request.balance.length}{' '}
+              {request.balance.length === 1 ? 'producto solicitado' : 'productos solicitados'}
+            </p>
+          )}
           <div className="request-context-facts">
             <span>
               {contextSummary.population != null
@@ -360,7 +367,10 @@ export default function RequestOverview({
           )}
         </div>
       ) : (
-        <ul id={productsId} className="request-compact-list">
+        <ul
+          id={productsId}
+          className={`request-compact-list${visibleLines.length >= 4 ? ' is-grid' : ''}`}
+        >
           {visibleLines.map(line => (
             <RequestProduct
               key={line.productId}

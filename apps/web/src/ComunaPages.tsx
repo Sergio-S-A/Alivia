@@ -7,7 +7,7 @@ import { useContext, useEffect, useId } from 'react';
 import { communityRequestStep } from './request-progress';
 import { Plus } from 'lucide-react';
 import type { PageProps, Request, Dispatch } from './types';
-import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, shortCode, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
+import { Header, Panel, Empty, Alert, Badge, Table, Cell, Meta, LineItems, Link, ActionLink, date, num, productName, unit, ngoName, tabKeys, WorkspaceRefreshContext } from './ui';
 
 export function RequestList({ data, rows }: { data: PageProps['data']; rows: Request[] }) {
   if (!rows.length) return <Empty title={data.workspace.summary.requests ? "No hay solicitudes con estos filtros" : "Aún no tienes solicitudes"}>{data.workspace.summary.requests ? "Cambia el filtro de estado para consultar otras solicitudes." : "Registra los productos que necesita tu comunidad."}</Empty>;
@@ -86,20 +86,26 @@ export function RequestsPage({ data }: PageProps) {
           }
         />
       </WorkspaceRefreshContext.Provider>
-      <div className="requests-toolbar" role="region" aria-label="Filtros de solicitudes">
-        <div className="requests-toolbar-filters">
-          <label className="requests-status-filter">
-            Estado
-            <select value={status} onChange={event => setStatus(event.target.value)}>
-              <option value="">Todos los estados</option>
-              <option value="PRESENTADA">Presentada</option>
-              <option value="EN_ATENCION">En atención</option>
-              <option value="PARCIAL">Atención parcial</option>
-              <option value="ATENDIDA">Atendida</option>
-            </select>
-          </label>
-        </div>
-        {status && <Badge state={status} />}
+      <div className="requests-filter-pills" role="group" aria-label="Filtrar solicitudes por estado">
+        {(
+          [
+            ['', 'Todas'],
+            ['PRESENTADA', 'Presentadas'],
+            ['EN_ATENCION', 'En atención'],
+            ['PARCIAL', 'Parciales'],
+            ['ATENDIDA', 'Atendidas'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value || 'all'}
+            type="button"
+            className={`requests-filter-pill${status === value ? ' is-active' : ''}`}
+            aria-pressed={status === value}
+            onClick={() => setStatus(value)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       {rows.length < total && (
         <p className="community-request-count">
@@ -113,7 +119,7 @@ export function RequestsPage({ data }: PageProps) {
 export function RequestDetail({ data, command, busy, id, embedded = false, concise = false }: PageProps & { id: string; embedded?: boolean; concise?: boolean }) {
   const r = data.requests.find(x => x.id === id); if (!r) return <Missing/>;
   const dispatches = data.dispatches.filter(x => x.requestId === id);
-  return <>{!embedded && <Header title={`Solicitud ${r.code}`} back="/comuna/solicitudes" action={<Badge state={r.state}/>}/> }<Panel><Meta items={concise ? [["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : []), ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>]] : [["Comunidad", data.communes[0]?.name], ["Personas afectadas", r.population ?? "Por confirmar"], ["Registro", date(r.createdAt)], ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>], ["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : [])]}/></Panel>{!embedded && <><Panel title="Cobertura por producto" subtitle="Aprobado o en traslado todavía no significa recibido."><Table columns={['Producto / unidad', 'Solicitado', 'Aprobado no recibido', 'Recibido conforme', 'Sin asignar', 'Aún no satisfecho']}>{r.balance.map(l => <tr key={l.productId}><Cell label="Producto / unidad"><strong>{productName(data, l.productId)}</strong><small>{unit(data, l.productId)}</small></Cell><Cell label="Solicitado" className="numeric">{l.requested}</Cell><Cell label="Aprobado no recibido" className="numeric">{l.approvedNotReceived}</Cell><Cell label="Recibido conforme" className="numeric highlight">{l.received}</Cell><Cell label="Sin asignar" className="numeric">{l.unassigned}</Cell><Cell label="Aún no satisfecho" className="numeric">{l.unsatisfied}</Cell></tr>)}</Table></Panel><Panel title="Traslados asociados">{dispatches.length ? <Table columns={['Traslado', 'Origen', 'Productos', 'Avance', 'Recepción']}>{dispatches.map(x => <tr key={x.id}><Cell label="Traslado"><strong>{x.code}</strong></Cell><Cell label="Origen">{ngoName(data, x.ngoId)}</Cell><Cell label="Productos"><LineItems data={data} lines={x.lines}/></Cell><Cell label="Avance"><Badge state={data.receipts.find(r => r.dispatchId === x.id)?.state ?? x.state}/></Cell><Cell label="Recepción"><ActionLink to={`/comuna/recepciones/${x.id}`}>{data.receipts.some(r => r.dispatchId === x.id) ? 'Ver recepción' : x.arrivedAt ? 'Confirmar recepción' : 'Ver entrega esperada'}</ActionLink></Cell></tr>)}</Table> : <Empty title="Todavía no hay traslados autorizados">La ONG debe confirmar su aporte y autorizar la salida.</Empty>}</Panel></>}{!concise && <Alert>Las diferencias de una recepción permanecen como observaciones. Las cantidades nunca aprobadas continúan sin asignar. La reposición se autoriza desde la recepción original; no registres otra necesidad para la misma discrepancia.</Alert>}{!concise && <RequestCorrection compact={concise} key={r.id} data={data} command={command} busy={busy} request={r}/> }</>;
+  return <>{!embedded && <Header title={r.situation?.trim() || 'Solicitud de ayuda'} description={`Ref. ${r.code}`} back="/comuna/solicitudes" action={<Badge state={r.state}/>}/> }<Panel><Meta items={concise ? [["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : []), ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>]] : [["Comunidad", data.communes[0]?.name], ["Personas afectadas", r.population ?? "Por confirmar"], ["Registro", date(r.createdAt)], ["Prioridad de atención", <><Badge state={r.priority}/><PriorityReason assessment={r.priorityAssessment}/></>], ["Situación", r.situation], ...(r.justification ? [["Detalle adicional", r.justification] as [string, string]] : [])]}/></Panel>{!embedded && <><Panel title="Cobertura por producto" subtitle="Aprobado o en traslado todavía no significa recibido."><Table columns={['Producto / unidad', 'Solicitado', 'Aprobado no recibido', 'Recibido conforme', 'Sin asignar', 'Aún no satisfecho']}>{r.balance.map(l => <tr key={l.productId}><Cell label="Producto / unidad"><strong>{productName(data, l.productId)}</strong><small>{unit(data, l.productId)}</small></Cell><Cell label="Solicitado" className="numeric">{l.requested}</Cell><Cell label="Aprobado no recibido" className="numeric">{l.approvedNotReceived}</Cell><Cell label="Recibido conforme" className="numeric highlight">{l.received}</Cell><Cell label="Sin asignar" className="numeric">{l.unassigned}</Cell><Cell label="Aún no satisfecho" className="numeric">{l.unsatisfied}</Cell></tr>)}</Table></Panel><Panel title="Traslados asociados">{dispatches.length ? <Table columns={['Traslado', 'Origen', 'Productos', 'Avance', 'Recepción']}>{dispatches.map(x => <tr key={x.id}><Cell label="Traslado"><strong>{x.code}</strong></Cell><Cell label="Origen">{ngoName(data, x.ngoId)}</Cell><Cell label="Productos"><LineItems data={data} lines={x.lines}/></Cell><Cell label="Avance"><Badge state={data.receipts.find(r => r.dispatchId === x.id)?.state ?? x.state}/></Cell><Cell label="Recepción"><ActionLink to={`/comuna/recepciones/${x.id}`}>{data.receipts.some(r => r.dispatchId === x.id) ? 'Ver recepción' : x.arrivedAt ? 'Confirmar recepción' : 'Ver entrega esperada'}</ActionLink></Cell></tr>)}</Table> : <Empty title="Todavía no hay traslados autorizados">La ONG debe confirmar su aporte y autorizar la salida.</Empty>}</Panel></>}{!concise && <Alert>Las diferencias de una recepción permanecen como observaciones. Las cantidades nunca aprobadas continúan sin asignar. La reposición se autoriza desde la recepción original; no registres otra necesidad para la misma discrepancia.</Alert>}{!concise && <RequestCorrection compact={concise} key={r.id} data={data} command={command} busy={busy} request={r}/> }</>;
 }
 export function ReceiptsPage({ data }: PageProps) {
   const [section, setSection] = useWorkspaceFilter('receiptSection', 'pending'), tabsId = useId();
@@ -137,17 +143,37 @@ export function ReceiptsPage({ data }: PageProps) {
 }
 function ReceiptList({ data, rows }: { data: PageProps['data']; rows: Dispatch[] }) {
   if (!rows.length) return <Empty title="No hay entregas en esta sección"/>;
-  return <ul className="community-list">{rows.map(x => {
+  return <ul className="community-receipt-cards">{rows.map(x => {
     const receipt = data.receipts.find(r => r.dispatchId === x.id);
     const closed = ['CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO'].includes(x.state);
     const when = x.arrivedAt ?? x.createdAt;
     const action = receipt ? (receipt.final === false ? 'Continuar recepción' : 'Ver constancia')
       : closed ? 'Consultar cierre' : x.arrivedAt ? 'Verificar entrega' : 'Ver detalle';
-    return <li className="community-list-item" key={x.id}>
-      <div className="community-list-title"><strong>{shortCode(x.code, 'dispatch', x.id)}</strong><small>{ngoName(data, x.ngoId)} · <time dateTime={when}>{date(when, true)}</time></small></div>
-      <Badge state={receipt?.state ?? x.state}/>
-      <div className="community-list-items"><LineItems data={data} lines={x.lines}/></div>
-      <ActionLink to={`/comuna/recepciones/${x.id}`}>{action}</ActionLink>
+    const destination = x.destination?.name;
+    return <li className="community-receipt-card" key={x.id}>
+      <div className="community-receipt-card-top">
+        <div className="community-list-title">
+          <strong>{ngoName(data, x.ngoId)}</strong>
+          <small>
+            <time dateTime={when}>{date(when, true)}</time>
+            {destination ? ` · ${destination}` : ''}
+          </small>
+        </div>
+        <Badge state={receipt?.state ?? x.state}/>
+      </div>
+      <p className="community-request-items">
+        {x.lines.slice(0, 3).map(line => (
+          <span key={line.productId}>
+            {num(line.quantity)} {productName(data, line.productId)}
+          </span>
+        ))}
+        {x.lines.length > 3 && (
+          <span className="community-request-more">+{x.lines.length - 3} más</span>
+        )}
+      </p>
+      <div className="community-receipt-card-foot">
+        <ActionLink to={`/comuna/recepciones/${x.id}`}>{action}</ActionLink>
+      </div>
     </li>;
   })}</ul>;
 }

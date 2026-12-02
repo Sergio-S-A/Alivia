@@ -1,10 +1,10 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
 import './community.css';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Users } from 'lucide-react';
 import type { Brigade, BrigadeAdmission, BrigadeMembership, BrigadePermission, PageProps } from './types';
-import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, Header, Link, Meta, Panel, date, navigate, prefixes, tabKeys } from './ui';
+import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, Header, Link, Meta, Panel, date, formatPlace, navigate, prefixes, tabKeys } from './ui';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { AddPersonalAccess } from './IdentityPages';
 import { AccountStatus } from './IdentityFields';
@@ -101,8 +101,8 @@ export function BrigadeProfile(p: PageProps & { embedded?: boolean }) {
   </>;
 }
 function BrigadeMeta({ brigade, responsible, compact = false }: { brigade: Brigade; responsible?: string; compact?: boolean }) {
-  const territory: [string, string | undefined][] = brigade.administrativeArea ? [["Departamento", brigade.administrativeArea.departmentName], ["Provincia", brigade.administrativeArea.provinceName], ["Distrito", brigade.administrativeArea.districtName]] : [];
-  return <><Meta items={[["Zona de referencia", brigade.zone], ["Contacto", brigade.contact], ...(responsible ? [["Responsable", responsible]] as [string, string][] : []), ...(!compact ? territory : [])]}/>{compact && territory.length > 0 && <details className="community-details"><summary>Referencia territorial</summary><Meta items={territory}/></details>}</>;
+  const territory: [string, string | undefined][] = brigade.administrativeArea ? [["Departamento", formatPlace(brigade.administrativeArea.departmentName)], ["Provincia", formatPlace(brigade.administrativeArea.provinceName)], ["Distrito", formatPlace(brigade.administrativeArea.districtName)]] : [];
+  return <><Meta items={[["Zona de referencia", formatPlace(brigade.zone) || brigade.zone], ["Contacto", brigade.contact], ...(responsible ? [["Responsable", responsible]] as [string, string][] : []), ...(!compact ? territory : [])]}/>{compact && territory.length > 0 && <details className="community-details"><summary>Referencia territorial</summary><Meta items={territory}/></details>}</>;
 }
 export function BrigadeTeam(p: PageProps) {
   const [invite, setInvite] = useState(false), [editor, setEditor] = useState<BrigadeMembership | null>(null), [removed, setRemoved] = useState<BrigadeMembership | null>(null), [permissions, setPermissions] = useState<BrigadePermission[]>([]), [error, setError] = useState<unknown>();
@@ -133,6 +133,13 @@ export function AdminBrigades(p: PageProps) {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const pending = p.data.brigadeAdmissions?.filter(a => a.state === 'PENDING') ?? [], history = p.data.brigadeAdmissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
+  const registeredCount = p.data.brigades.length;
+  useEffect(() => {
+    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab')) return;
+    if (current === 'pending' && pending.length === 0 && registeredCount > 0) {
+      setTab('registered');
+    }
+  }, [current, pending.length, registeredCount, setTab]);
   const rows = current === 'pending' ? pending : history;
   const safeBrigadePage = Math.min(page, Math.max(1, Math.ceil(p.data.brigades.length / pageSize)));
   const visibleBrigades = p.data.brigades.slice((safeBrigadePage - 1) * pageSize, safeBrigadePage * pageSize);
@@ -142,7 +149,7 @@ export function AdminBrigades(p: PageProps) {
   const responsible = (id: string) => p.data.brigadeTeam?.find(m => m.brigadeId === id && m.active && m.role === 'RESPONSIBLE')?.person;
   const person = registered ? responsible(registered.id) : admission?.applicant;
   const members = registered ? p.data.brigadeTeam?.filter(m => m.brigadeId === registered.id && m.active) ?? [] : [];
-  const areaLabel = (brigade?: Partial<Brigade>) => brigade?.administrativeArea ? [brigade.administrativeArea.districtName, brigade.administrativeArea.provinceName].filter(Boolean).join(' · ') : brigade?.zone;
+  const areaLabel = (brigade?: Partial<Brigade>) => brigade?.administrativeArea ? [formatPlace(brigade.administrativeArea.districtName), formatPlace(brigade.administrativeArea.provinceName)].filter(Boolean).join(' · ') : formatPlace(brigade?.zone) || brigade?.zone;
   function showDetails(id: string) { setError(undefined); setDetailId(id); }
   function reject(record: BrigadeAdmission) { setDetailId(''); setRejected(record); setReason(''); }
   async function approve(record: BrigadeAdmission) {
@@ -151,7 +158,7 @@ export function AdminBrigades(p: PageProps) {
   }
   const actions = (record: BrigadeAdmission) => <><button className="btn secondary" disabled={p.busy} onClick={() => reject(record)}>Rechazar registro</button><button className="btn primary" disabled={p.busy} onClick={() => void approve(record)}>Aprobar registro</button></>;
   return <><Header title="Brigadas" action={<button className="btn primary" onClick={() => setInvite(true)}><Plus size={17}/>Invitar brigada</button>}/><ErrorBox error={error} reveal={!profile}/>
-    <AdminAccessNavigation active="brigadas"/><div className="tabs registration-tabs" role="tablist" aria-label="Brigadas" onKeyDown={tabKeys}>{[['pending', 'Por revisar'], ['registered', 'Registradas'], ['invitations', 'Invitaciones'], ['history', 'Historial']].map(([value, label]) => <button key={value} id={`brigade-registration-tab-${value}`} role="tab" aria-label={value === 'pending' && pending.length ? `${label} (${pending.length})` : label} aria-controls="brigade-registration-content" aria-selected={current === value} tabIndex={current === value ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{value === 'pending' && pending.length > 0 && <span aria-hidden="true">{pending.length}</span>}</button>)}</div>
+    <AdminAccessNavigation active="brigadas"/><div className="tabs registration-tabs" role="tablist" aria-label="Brigadas" onKeyDown={tabKeys}>{([['pending', 'Por revisar', pending.length], ['registered', 'Registradas', registeredCount], ['invitations', 'Invitaciones', 0], ['history', 'Historial', 0]] as const).map(([value, label, count]) => <button key={value} id={`brigade-registration-tab-${value}`} role="tab" aria-label={count ? `${label} (${count})` : label} aria-controls="brigade-registration-content" aria-selected={current === value} tabIndex={current === value ? 0 : -1} onClick={() => { setTab(value); setDetailId(''); }}>{label}{count > 0 && <span aria-hidden="true">{count}</span>}</button>)}</div>
     <section role="tabpanel" id="brigade-registration-content" aria-labelledby={`brigade-registration-tab-${current}`}>
       {current === 'invitations' ? <Panel><ResponderInvitations {...p} history/></Panel> : current === 'registered' ? <><Panel>
         {!p.data.brigades.length && <p className="empty-inline">Aún no hay brigadas registradas.</p>}

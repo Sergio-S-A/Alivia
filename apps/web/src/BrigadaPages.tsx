@@ -7,10 +7,10 @@ import { brigadeDashboardTasks } from './workspace-selection';
 import { needsAccessCheck, brigadeTaskLabel, brigadeStatus, brigadeCargo } from './dispatch-guidance';
 import { canBrigade } from './responder-permissions';
 import { DispatchActions } from './StabilizationActions';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { MapPin, PackageCheck, ArrowRight } from 'lucide-react';
 import type { Dispatch, PageProps } from './types';
-import { Header, Panel, Empty, ErrorBox, Table, Cell, Meta, LineTable, LineItems, Link, ActionLink, ConfirmDialog, date, communeName, ngoName, shortCode } from './ui';
+import { Header, Panel, Empty, ErrorBox, Table, Cell, Meta, LineTable, Link, ActionLink, ConfirmDialog, date, communeName, ngoName, num, productName } from './ui';
 import Missing from './Missing';
 
 export function BrigadaDashboard(p: PageProps) {
@@ -42,11 +42,21 @@ function BrigadeDispatchList({ data, dispatches, highlightFirst = false }: { dat
     const lines = dispatch.authorizedLines ?? dispatch.lines;
     return <li className={next ? 'brigade-dispatch-next' : ''} key={dispatch.id}>
       <div className="brigade-dispatch-info">
-        <h3>{destination}</h3>
+        <div className="brigade-dispatch-head">
+          <h3>{destination}</h3>
+          <BrigadeStatus data={data} dispatch={dispatch}/>
+        </div>
         <p>Recogida en {pickup}</p>
-        <LineItems data={data} lines={highlightFirst ? lines.slice(0, 2) : lines}/>
-        {highlightFirst && lines.length > 2 && <small>Y {lines.length - 2} productos más</small>}
-        <div className="brigade-dispatch-meta"><BrigadeStatus data={data} dispatch={dispatch}/><small>{shortCode(dispatch.code, 'dispatch', dispatch.id)}</small></div>
+        <p className="community-request-items">
+          {lines.slice(0, 3).map(line => (
+            <span key={line.productId}>
+              {num(line.quantity)} {productName(data, line.productId)}
+            </span>
+          ))}
+          {lines.length > 3 && (
+            <span className="community-request-more">+{lines.length - 3} más</span>
+          )}
+        </p>
       </div>
       <Link className={next ? 'btn primary' : 'btn secondary'} to={to}>{action}<ArrowRight size={16}/></Link>
     </li>;
@@ -61,7 +71,7 @@ export function BrigadeDispatches(p: PageProps) {
     {Boolean(data.availablePickups?.length) && <section className="brigade-available-section"><h2>Ayuda disponible para asumir</h2><PickupOffers {...p} preview/></section>}
   </div>;
 }
-export function BrigadeDispatchDetail({ data, command, busy, id, embedded = false }: PageProps & { id: string; embedded?: boolean }) {
+export function BrigadeDispatchDetail({ data, command, busy, id, embedded = false, headerAction }: PageProps & { id: string; embedded?: boolean; headerAction?: ReactNode }) {
   const x = data.dispatches.find(x => x.id === id);
   const receipt = data.receipts.find(r => r.dispatchId === id), warehouse = data.warehouses.find(w => w.id === x?.warehouseId);
   const [confirm, setConfirm] = useState<'withdraw' | 'arrive' | null>(null), [error, setError] = useState<unknown>(null);
@@ -85,7 +95,7 @@ export function BrigadeDispatchDetail({ data, command, busy, id, embedded = fals
   }
   const milestones = [{ name: 'Asumido', at: x.acceptedAt }, { name: x.state === 'RETIRO_IMPOSIBLE' ? 'Retiro no realizado' : 'Retiro', at: x.withdrawnAt ?? x.withdrawal?.at }, { name: 'Llegada', at: x.arrivedAt }, { name: 'Recepción', at: receipt?.final !== false ? receipt?.confirmedAt : undefined }];
   const brigadeStep = closed ? 4 : x.arrivedAt ? 4 : x.withdrawnAt ? 3 : !needsCheck ? 2 : 1;
-  return <div className="brigade-detail">{!embedded && <Header title={destination} description={`Desde ${pickup}`} back="/brigada/despachos"/>}
+  return <div className="brigade-detail">{!embedded && <Header title={destination} description={`Desde ${pickup}`} back="/brigada/despachos" action={headerAction}/>}
     <CommunityResult message={message}/><ErrorBox error={confirm ? null : error}/>
     {!closed && <ol className="guided-steps" aria-label="Pasos del traslado">
       <li className={brigadeStep > 1 ? 'done' : 'current'}><span>1</span>Acceso</li>

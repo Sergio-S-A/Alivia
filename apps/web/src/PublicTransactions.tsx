@@ -3,7 +3,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicBottomNav from './PublicBottomNav';
 import PublicPagination, { type PaginationInfo } from './PublicPagination';
-import { Link, navigate } from './ui';
+import { Link, formatPlace, navigate } from './ui';
 import './public-transparency.css';
 
 interface TransactionRow {
@@ -57,30 +57,6 @@ const CATEGORIES: { id: string; label: string }[] = [
   { id: 'ingresos', label: 'Ingresos' },
   { id: 'incidencias', label: 'Incidencias' },
 ];
-
-const LOWER_WORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'en']);
-
-function formatPlace(raw: string | null) {
-  if (!raw) return '';
-  return raw
-    .split('·')
-    .map(segment => {
-      const text = segment.trim();
-      if (!text) return '';
-      if (text !== text.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]/.test(text)) return text;
-      return text
-        .toLocaleLowerCase('es')
-        .split(/\s+/)
-        .map((word, idx) =>
-          idx > 0 && LOWER_WORDS.has(word)
-            ? word
-            : word.charAt(0).toLocaleUpperCase('es') + word.slice(1),
-        )
-        .join(' ');
-    })
-    .filter(Boolean)
-    .join(' · ');
-}
 
 function summarizeItems(raw: string, max = 3) {
   const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
@@ -293,20 +269,22 @@ export default function PublicTransactions({ search }: { search: string }) {
                   : origin || destination;
               return (
                 <li key={tx.id} className={`tx-row cat-${tx.category}`}>
-                  <div className="tx-row-top">
-                    <div className="tx-row-badges">
-                      <span className={`tx-cat cat-${tx.category}`}>{tx.categoryLabel}</span>
-                      {tx.hasDifference && <span className="pub-status-badge is-alert">Con observación</span>}
+                  <div className="tx-row-badges">
+                    <span className={`tx-cat cat-${tx.category}`}>{tx.categoryLabel}</span>
+                    {tx.hasDifference && <span className="pub-status-badge is-alert">Con observación</span>}
+                  </div>
+                  <div className="tx-row-main">
+                    <div className="tx-row-route">
+                      {tx.actionLabel}
+                      {place ? ` · ${place}` : ''}
                     </div>
-                    <time className="tx-row-time">{formatDateTime(tx.at)}</time>
+                    <p className="tx-row-summary">{summarizeItems(tx.summary, 3)}</p>
                   </div>
-                  <div className="tx-row-route">
-                    {tx.actionLabel}
-                    {place ? ` · ${place}` : ''}
-                  </div>
-                  <p className="tx-row-summary">{summarizeItems(tx.summary, 3)}</p>
-                  <div className="tx-row-foot">
-                    <span>{tx.units > 0 ? `${tx.units.toLocaleString('es-PE')} u.` : ''}</span>
+                  <span className="tx-row-units">
+                    {tx.units > 0 ? `${tx.units.toLocaleString('es-PE')} u.` : ''}
+                  </span>
+                  <time className="tx-row-time">{formatDateTime(tx.at)}</time>
+                  <div className="tx-row-action">
                     {tx.trackCode && <Link className="tx-track-link" to={`/rastrear/${encodeURIComponent(tx.trackCode)}`}>
                       Ver seguimiento<ArrowRight size={13} aria-hidden="true"/>
                     </Link>}

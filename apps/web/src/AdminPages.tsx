@@ -1,18 +1,18 @@
 import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import type { Admission, Commune, PageProps, User } from './types';
 import { InviteForm, InvitationsList } from './CommunityPages';
 import { ListPagination } from './ListPagination';
 import { useWorkspaceFilter } from './WorkspaceControls';
-import { Alert, Badge, ConfirmDialog, DetailDialog, ErrorBox, Header, Meta, Panel, date, tabKeys } from './ui';
+import { Alert, Badge, ConfirmDialog, DetailDialog, ErrorBox, Header, Meta, Panel, date, formatPlace, tabKeys } from './ui';
 
 const LocationPicker = lazy(() => import('./LocationPicker'));
 
 const territory = (community?: Commune) => community?.administrativeArea
-  ? [community.administrativeArea.districtName, community.administrativeArea.provinceName].filter(Boolean).join(' · ')
-  : community?.locality || community?.zone;
+  ? [formatPlace(community.administrativeArea.districtName), formatPlace(community.administrativeArea.provinceName)].filter(Boolean).join(' · ')
+  : formatPlace(community?.locality || community?.zone) || undefined;
 
 function CommunityDetails({ community, person, submittedAt, data, personLabel = 'Representante' }: { community?: Commune; person?: User; submittedAt?: string; data: PageProps['data']; personLabel?: string }) {
   if (!community) return <p>No hay una ficha disponible.</p>;
@@ -44,6 +44,13 @@ export function AdminCommunities(p: PageProps) {
   const [rejected, setRejected] = useState<Admission | null>(null), [reason, setReason] = useState(''), [error, setError] = useState<unknown>();
   const pending = p.data.admissions?.filter(a => a.state === 'PENDING') ?? [];
   const history = p.data.admissions?.filter(a => ['APPROVED', 'REJECTED'].includes(a.state)).slice().reverse() ?? [];
+  const registeredCount = p.data.communes.length;
+  useEffect(() => {
+    if (typeof window === 'undefined' || new URLSearchParams(window.location.search).has('tab')) return;
+    if (currentTab === 'pending' && pending.length === 0 && registeredCount > 0) {
+      selectTab('registered');
+    }
+  }, [currentTab, pending.length, registeredCount, selectTab]);
   const rows = currentTab === 'pending' ? pending : history;
   const detail = p.data.admissions?.find(a => a.id === detailId);
   function showDetails(id: string) { setError(undefined); setDetailId(id); }
@@ -56,7 +63,7 @@ export function AdminCommunities(p: PageProps) {
   return <>
     <Header title="Comunidades" action={<button className="btn primary" onClick={() => setInviting(true)}><Plus size={17}/>Invitar comunidad</button>}/><ErrorBox error={error} reveal={!detail}/>
     <AdminAccessNavigation active="comunidades"/><div className="tabs registration-tabs" role="tablist" aria-label="Comunidades" onKeyDown={tabKeys}>
-      {([['pending', 'Por revisar'], ['registered', 'Registradas'], ['invitations', 'Invitaciones'], ['history', 'Historial']] as const).map(([value, label]) => <button key={value} id={`registration-tab-${value}`} role="tab" aria-label={value === 'pending' && pending.length ? `${label} (${pending.length})` : label} aria-controls="registration-content" aria-selected={currentTab === value} tabIndex={currentTab === value ? 0 : -1} className={currentTab === value ? 'active' : ''} onClick={() => { selectTab(value); setDetailId(''); }}>{label}{value === 'pending' && pending.length > 0 && <span aria-hidden="true">{pending.length}</span>}</button>)}
+      {([['pending', 'Por revisar', pending.length], ['registered', 'Registradas', registeredCount], ['invitations', 'Invitaciones', 0], ['history', 'Historial', 0]] as const).map(([value, label, count]) => <button key={value} id={`registration-tab-${value}`} role="tab" aria-label={count ? `${label} (${count})` : label} aria-controls="registration-content" aria-selected={currentTab === value} tabIndex={currentTab === value ? 0 : -1} className={currentTab === value ? 'active' : ''} onClick={() => { selectTab(value); setDetailId(''); }}>{label}{count > 0 && <span aria-hidden="true">{count}</span>}</button>)}
     </div>
     <div role="tabpanel" id="registration-content" aria-labelledby={`registration-tab-${currentTab}`}>
       {currentTab === 'registered' ? <RegisteredCommunities {...p}/> : currentTab === 'invitations' ? <Panel><InvitationsList {...p} includeClosed/></Panel> : <Panel>

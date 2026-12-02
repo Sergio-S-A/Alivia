@@ -3,7 +3,7 @@ import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Plus, Check, X, PackageCheck, ClipboardList, ChevronRight, QrCode } from 'lucide-react';
 import type { Commune, CommandResult, CommunityCenter, CommunityPermission, Membership, PageProps } from './types';
 import { CommunityForm, DeclaredPoint, PlaceFields, placePayload, placeValues } from './CommunityForms';
-import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, navigate, prefixes, WorkspaceRefreshContext } from './ui';
+import { Alert, Badge, ConfirmDialog, Empty, ErrorBox, FieldError, Header, Link, Meta, Panel, date, formatPlace, navigate, prefixes, WorkspaceRefreshContext } from './ui';
 import { post } from './api';
 import { AccountStatus, UsernameField, type InvitationPreview } from './IdentityFields';
 import { AddPersonalAccess } from './IdentityPages';
@@ -297,10 +297,10 @@ export function CommunityProfileCard(p: PageProps) {
     }}/>;
   }
   return <section className="organization-profile">
-    {area && <p className="territory-path">Perú · {area.departmentName} · {area.provinceName} · {area.districtName}</p>}
+    {area && <p className="territory-path">Perú · {formatPlace(area.departmentName)} · {formatPlace(area.provinceName)} · {formatPlace(area.districtName)}</p>}
     <Meta items={[
       ['Nombre de la comunidad', commune.name],
-      ['Localidad o sector', commune.locality || commune.zone || 'Sin registrar'],
+      ['Localidad o sector', formatPlace(commune.locality || commune.zone) || 'Sin registrar'],
       ['Población estimada', commune.population ?? 'Sin estimar'],
     ]}/>
     <DeclaredPoint place={commune} map={p.data.map}/>

@@ -147,10 +147,22 @@
 
 .ngo-needs-list{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .ngo-needs-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 18px;padding:16px 18px;background:var(--surface);border:1px solid #dbe6eb;border-radius:12px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
+.ngo-need{min-width:0;display:grid;gap:6px}
+.ngo-need-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .ngo-needs-list h2{font-size:16px;margin:0;overflow-wrap:anywhere}
 .ngo-need small{font-size:12px;color:var(--muted)}
 .ngo-needs-list>li>a{min-height:44px}
 .ngo-task-next .ngo-task-actions .btn.primary{padding:8px 14px;text-align:center;white-space:normal}
+@media(min-width:761px){
+  .ngo-support-filters{flex-wrap:wrap;overflow-x:visible}
+}
+@media(min-width:1100px){
+  .ngo-home-layout:not(.without-map) .ngo-home-map{background:var(--surface);border:1px solid #dbe6eb;border-radius:12px;padding:14px 16px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
+  .ngo-home-layout:not(.without-map) .ngo-home-map summary{padding-top:0;min-height:36px}
+  .ngo-needs-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .ngo-needs-list>li{display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;gap:14px}
+  .ngo-needs-list>li>.ngo-need-cta,.ngo-needs-list>li>.ngo-row-end{align-self:flex-end}
+}
 @media(max-width:600px){.ngo-needs-list>li{grid-template-columns:minmax(0,1fr);padding:14px}.ngo-needs-list>li>.ngo-need-cta{width:100%;justify-content:center}}
 .ngo-empty-work { display: grid; gap: 4px; }
 .ngo-empty-work > p { margin: 0; }
@@ -187,6 +199,10 @@
 .ngo-stock-list { list-style: none; padding: 4px 18px; margin: 0; background: var(--surface); border: 1px solid #dbe6eb; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03); }
 .ngo-stock-list > li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e6eff1; }
 .ngo-stock-list > li:last-child { border-bottom: 0; }
+@media (min-width: 1100px) {
+  .ngo-stock-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; background: transparent; border: 0; box-shadow: none; }
+  .ngo-stock-list > li, .ngo-stock-list > li:last-child { padding: 14px 16px; background: var(--surface); border: 1px solid #dbe6eb; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03); }
+}
 .ngo-stock-info { min-width: 0; flex: 1; }
 .ngo-stock-info strong { display: block; font-size: 15px; }
 .ngo-stock-info small { display: block; font-size: 12px; color: var(--muted); }

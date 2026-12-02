@@ -14,6 +14,30 @@ export function shortCode(code: string | undefined, kind: 'request' | 'dispatch'
   return code;
 }
 
+const PLACE_LOWER_WORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'en']);
+
+export function formatPlace(raw?: string | null) {
+  if (!raw) return '';
+  return raw
+    .split('·')
+    .map(segment => {
+      const text = segment.trim();
+      if (!text) return '';
+      if (text !== text.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]/.test(text)) return text;
+      return text
+        .toLocaleLowerCase('es')
+        .split(/\s+/)
+        .map((word, idx) =>
+          idx > 0 && PLACE_LOWER_WORDS.has(word)
+            ? word
+            : word.charAt(0).toLocaleUpperCase('es') + word.slice(1),
+        )
+        .join(' ');
+    })
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export const roleNames = { COM: 'Representante de comunidad', ONG: 'Responsable de ONG', BRI: 'Responsable de brigada', DC: 'Defensa Civil', ADMIN: 'Superadmin', PENDING: 'Cuenta personal' };
 export const roleLabel = (user: User) => user.role === 'COM' && user.communityRole === 'COLLABORATOR' ? 'Integrante del equipo' : user.role === 'ONG' && user.ngoRole === 'MEMBER' ? 'Integrante de ONG' : user.role === 'BRI' && user.brigadeRole === 'MEMBER' ? 'Integrante de brigada' : roleNames[user.role];
 export const WorkspaceRefreshContext = createContext<{ refresh: () => void; refreshing: boolean; checkedAt: Date | null; unavailable: boolean; emergencyFilter?: ReactNode; emergencyLabel?: string } | null>(null);

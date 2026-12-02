@@ -40,13 +40,21 @@
 .brigade-dispatch-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .brigade-dispatch-list>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 18px;padding:16px 18px;background:var(--surface);border:1px solid #dbe6eb;border-radius:12px;box-shadow:0 2px 10px rgba(15,23,42,.03)}
 .brigade-dispatch-list>li.brigade-dispatch-next{border-left:4px solid var(--primary)}
+.brigade-dispatch-info{min-width:0;display:grid;gap:6px}
+.brigade-dispatch-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .brigade-dispatch-info h3{font-size:16px;margin:0;overflow-wrap:anywhere}
-.brigade-dispatch-info p{margin:4px 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.brigade-dispatch-info p{margin:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.brigade-dispatch-info .community-request-items{color:var(--text);font-size:14.5px;margin:2px 0 0}
 .brigade-dispatch-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px}
 .brigade-dispatch-info small{color:var(--muted);font-size:12px}
 .brigade-dispatch-list>li>a{min-height:44px;justify-content:center}
 .brigade-home .pickup-offer{padding-inline:0}
 .brigade-home .pickup-offer>button{min-height:44px}
+@media(min-width:1100px){
+  .brigade-dispatch-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .brigade-dispatch-list>li{display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;gap:14px}
+  .brigade-dispatch-list>li>a{align-self:flex-end}
+}
 @media(max-width:600px){.brigade-dispatch-list>li{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px}.brigade-dispatch-list>li>a{width:100%;white-space:normal}}
 
 .route-verify-form { display: grid; gap: 14px; padding-top: 8px; }
