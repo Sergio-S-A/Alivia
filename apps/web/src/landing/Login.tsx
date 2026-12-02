@@ -15,6 +15,12 @@ interface LoginAccess {
   setupPending: boolean;
 }
 
+const defaultLoginAccess: LoginAccess = {
+  usernameAccess: true,
+  registrationEnabled: true,
+  setupPending: false,
+};
+
 export default function Login({
   onLogin,
   search,
@@ -31,7 +37,8 @@ export default function Login({
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [access, setAccess] = useState<LoginAccess>();
+  const [access, setAccess] = useState<LoginAccess>(defaultLoginAccess);
+  const [accessReady, setAccessReady] = useState(false);
   const [accessAttempt, setAccessAttempt] = useState(0);
 
   useEffect(() => {
@@ -41,12 +48,15 @@ export default function Login({
       .then((status) => {
         if (controller.signal.aborted) return;
         setAccess(status);
+        setAccessReady(true);
       })
       .catch(() => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          setAccessReady(false);
           setError(
             new Error('No pudimos cargar el acceso. Revisa tu conexión e inténtalo de nuevo.'),
           );
+        }
       });
     return () => controller.abort();
   }, [accessAttempt]);
@@ -59,7 +69,7 @@ export default function Login({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!access || busy) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -108,24 +118,19 @@ export default function Login({
           )}
 
           <ErrorBox error={error} />
-          {!access &&
-            (error ? (
-              <button
-                className="btn secondary"
-                onClick={() => {
-                  setError(null);
-                  setAccessAttempt((count) => count + 1);
-                }}
-              >
-                Reintentar
-              </button>
-            ) : (
-              <p role="status" className="login-loading-status">
-                Cargando acceso…
-              </p>
-            ))}
+          {!accessReady && Boolean(error) && (
+            <button
+              className="btn secondary"
+              onClick={() => {
+                setError(null);
+                setAccessAttempt((count) => count + 1);
+              }}
+            >
+              Reintentar
+            </button>
+          )}
 
-          {access && (
+          {(!error || accessReady) && (
             <form onSubmit={submit}>
               {access.usernameAccess ? (
                 <UsernameField value={username} change={setUsername} error={error} />
