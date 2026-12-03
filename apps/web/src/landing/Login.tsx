@@ -24,7 +24,7 @@ const defaultLoginAccess: LoginAccess = {
 export default function Login({
   onLogin,
   search,
-  pathname = typeof window !== 'undefined' ? window.location.pathname : '/',
+  pathname = typeof window !== 'undefined' ? window.location.pathname : '/login',
 }: {
   onLogin: (user?: User) => Promise<void>;
   search: string;
@@ -95,22 +95,15 @@ export default function Login({
     >
       <div className="unified-login-shell">
         <div className="login-box">
-          {isAdmin ? (
-            <div className="guided-login-header">
-              <Link to="/" className="login-home">
-                <ArrowLeft size={16} aria-hidden="true" />
-                Inicio
-              </Link>
-              <Link to="/" className="guided-login-brand" aria-label="Inicio de Alivía">
-                <Wordmark />
-              </Link>
-            </div>
-          ) : (
-            <header className="unified-login-brand">
+          <div className="guided-login-header">
+            <Link to="/" className="login-home">
+              <ArrowLeft size={16} aria-hidden="true" />
+              Inicio
+            </Link>
+            <Link to="/" className="guided-login-brand" aria-label="Inicio de Alivía">
               <Wordmark />
-              <p className="unified-login-tagline">Coordinación de ayuda humanitaria</p>
-            </header>
-          )}
+            </Link>
+          </div>
 
           <h1>{isAdmin ? 'Administración' : 'Iniciar sesión'}</h1>
           {isAdmin && (
@@ -203,7 +196,7 @@ export default function Login({
                 </span>
               </Link>
             </nav>
-            <Link className="unified-about-link" to="/landing">
+            <Link className="unified-about-link" to="/">
               <span>
                 ¿Primera vez en Alivía? <strong>Conoce qué es y cómo funciona</strong>
               </span>
