@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ClipboardList, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ClipboardList, Search } from 'lucide-react';
 import Wordmark from './Wordmark';
 import { api, post } from '../api';
 import { UsernameField } from '../IdentityFields';
@@ -203,6 +203,12 @@ export default function Login({
                 </span>
               </Link>
             </nav>
+            <Link className="unified-about-link" to="/landing">
+              <span>
+                ¿Primera vez en Alivía? <strong>Conoce qué es y cómo funciona</strong>
+              </span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
           </section>
         )}
       </div>

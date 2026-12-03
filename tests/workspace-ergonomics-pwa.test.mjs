@@ -132,25 +132,19 @@ test('metadatos Open Graph y vista previa para enlaces compartidos están comple
   assert.ok(rawHtml.includes('name="twitter:card" content="summary_large_image"'));
   assert.doesNotMatch(expectedDesc, /aliv[ií]a/i);
 
-  const prodAsset = staticAsset(indexPath, 'https://alivia-demo-gratis.onrender.com');
+  const prodAsset = staticAsset(indexPath, 'https://alivia-peru.com');
   const prodHtml = prodAsset.body.toString('utf8');
+  assert.ok(prodHtml.includes('property="og:url" content="https://alivia-peru.com/"'));
   assert.ok(
-    prodHtml.includes('property="og:url" content="https://alivia-demo-gratis.onrender.com/"'),
+    prodHtml.includes('property="og:image" content="https://alivia-peru.com/og-preview.jpg?v=2"'),
   );
   assert.ok(
     prodHtml.includes(
-      'property="og:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
+      'property="og:image:secure_url" content="https://alivia-peru.com/og-preview.jpg?v=2"',
     ),
   );
   assert.ok(
-    prodHtml.includes(
-      'property="og:image:secure_url" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
-    ),
-  );
-  assert.ok(
-    prodHtml.includes(
-      'name="twitter:image" content="https://alivia-demo-gratis.onrender.com/og-preview.jpg?v=2"',
-    ),
+    prodHtml.includes('name="twitter:image" content="https://alivia-peru.com/og-preview.jpg?v=2"'),
   );
 
   const localAsset = staticAsset(indexPath, 'http://127.0.0.1:4173');
@@ -465,7 +459,7 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     // Invitation QR card renders crisp inline SVG QR + download + copy actions
     const inviteQrHtml = renderToStaticMarkup(
       createElement(InvitationShareCard, {
-        link: 'https://alivia-demo-gratis.onrender.com/invitacion#token-demo-123',
+        link: 'https://alivia-peru.com/invitacion#token-demo-123',
         onCreateAnother: () => {},
       }),
     );

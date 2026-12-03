@@ -149,7 +149,11 @@ const AdminNgos = deferredPage('AdminNgos', () => import('./NgoPages').then((m) 
 const InvitationAcceptance = deferredPage('InvitationAcceptance', () =>
   import('./CommunityPages').then((m) => m.InvitationAcceptance),
 );
+const LandingPage = deferredPage('LandingPage', () =>
+  import('./landing/LandingPage').then((m) => m.default),
+);
 const publicAccessPaths = ['/registro', '/invitacion', '/configuracion'];
+const isLandingPath = (p: string) => p === '/landing' || p === '/landing/';
 const trackingCodeFor = (p: string) => {
   if (p === '/rastrear') return '';
   const match = p.match(/^\/rastrear\/([^/]+)$/);
@@ -596,8 +600,12 @@ export default function App() {
     [toast, setToast] = useState(''),
     [menu, setMenu] = useState(false);
   useEffect(() => {
+    if (isLandingPath(path)) {
+      document.title = 'Alivía · La ayuda encuentra su camino';
+      return;
+    }
     document.title = data ? `${sessionRole(data.user)} · Alivía` : 'Alivía';
-  }, [data?.user.role, data?.user.adminLevel]);
+  }, [data?.user.role, data?.user.adminLevel, path]);
   const inFlight = useRef(false),
     refreshVersion = useRef(0),
     pendingCommand = useRef<{ owner: string; command: PendingCommand } | null>(null);
@@ -681,7 +689,11 @@ export default function App() {
       navigate(`/comuna/perfil${window.location.search}${window.location.hash}`, true);
       return;
     }
-    if (publicAccessPaths.includes(current) || isPublicTransparencyPath(current)) {
+    if (
+      publicAccessPaths.includes(current) ||
+      isPublicTransparencyPath(current) ||
+      isLandingPath(current)
+    ) {
       setLoading(false);
       return;
     }
@@ -1037,6 +1049,14 @@ export default function App() {
   } catch {
     /* Optional invitation context. */
   }
+  if (isLandingPath(path))
+    return (
+      <PageBoundary path={path}>
+        <Suspense fallback={<PageLoading />}>
+          <LandingPage />
+        </Suspense>
+      </PageBoundary>
+    );
   if (path === '/transacciones')
     return (
       <PageBoundary path={path}>
