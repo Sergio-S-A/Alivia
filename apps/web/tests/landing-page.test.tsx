@@ -42,6 +42,12 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
   expect(screen.getByRole('heading', { name: /Elige tu rol y empieza/i })).toBeTruthy();
   expect(screen.getByRole('heading', { name: /Tecnología cívica hecha en Piura/i })).toBeTruthy();
 
+  expect(screen.getByRole('link', { name: /Alivía · Inicio/i }).getAttribute('href')).toBe('/');
+  expect(
+    screen
+      .getAllByRole('link')
+      .some((link) => (link.getAttribute('href') ?? '').includes('/landing')),
+  ).toBe(false);
   expect(screen.getByRole('link', { name: /Registrar comunidad/i }).getAttribute('href')).toBe(
     '/registro?tipo=COM',
   );

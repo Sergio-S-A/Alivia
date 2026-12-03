@@ -39,6 +39,7 @@ import { readWorkspace, clearReadCache, invalidateWorkspace } from './workspace-
 import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 import Missing from './Missing';
+import LandingPage from './landing/LandingPage';
 import Login from './landing/Login';
 import PublicAccess from './PublicAccess';
 import PublicTracking from './PublicTracking';
@@ -149,11 +150,8 @@ const AdminNgos = deferredPage('AdminNgos', () => import('./NgoPages').then((m) 
 const InvitationAcceptance = deferredPage('InvitationAcceptance', () =>
   import('./CommunityPages').then((m) => m.InvitationAcceptance),
 );
-const LandingPage = deferredPage('LandingPage', () =>
-  import('./landing/LandingPage').then((m) => m.default),
-);
 const publicAccessPaths = ['/registro', '/invitacion', '/configuracion'];
-const isLandingPath = (p: string) => p === '/landing' || p === '/landing/';
+const isHomePath = (p: string) => p === '/';
 const trackingCodeFor = (p: string) => {
   if (p === '/rastrear') return '';
   const match = p.match(/^\/rastrear\/([^/]+)$/);
@@ -189,7 +187,7 @@ function routeRole(path: string) {
 }
 function guidedLoginPathFor(path: string) {
   const role = routeRole(path);
-  return role === 'admin' ? ADMIN_LOGIN_PATH : '/';
+  return role === 'admin' ? ADMIN_LOGIN_PATH : '/login';
 }
 function homePathFor(user: User) {
   return user.role === 'ADMIN' && user.adminLevel === 'OPERATOR'
@@ -600,7 +598,7 @@ export default function App() {
     [toast, setToast] = useState(''),
     [menu, setMenu] = useState(false);
   useEffect(() => {
-    if (isLandingPath(path)) {
+    if (isHomePath(path)) {
       document.title = 'Alivía · La ayuda encuentra su camino';
       return;
     }
@@ -692,7 +690,7 @@ export default function App() {
     if (
       publicAccessPaths.includes(current) ||
       isPublicTransparencyPath(current) ||
-      isLandingPath(current)
+      isHomePath(current)
     ) {
       setLoading(false);
       return;
@@ -1049,12 +1047,10 @@ export default function App() {
   } catch {
     /* Optional invitation context. */
   }
-  if (isLandingPath(path))
+  if (isHomePath(path))
     return (
       <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <LandingPage />
-        </Suspense>
+        <LandingPage />
       </PageBoundary>
     );
   if (path === '/transacciones')

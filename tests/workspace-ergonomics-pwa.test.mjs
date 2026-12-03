@@ -136,15 +136,15 @@ test('metadatos Open Graph y vista previa para enlaces compartidos están comple
   const prodHtml = prodAsset.body.toString('utf8');
   assert.ok(prodHtml.includes('property="og:url" content="https://alivia-peru.com/"'));
   assert.ok(
-    prodHtml.includes('property="og:image" content="https://alivia-peru.com/og-preview.jpg?v=2"'),
+    prodHtml.includes('property="og:image" content="https://alivia-peru.com/og-preview.jpg?v=3"'),
   );
   assert.ok(
     prodHtml.includes(
-      'property="og:image:secure_url" content="https://alivia-peru.com/og-preview.jpg?v=2"',
+      'property="og:image:secure_url" content="https://alivia-peru.com/og-preview.jpg?v=3"',
     ),
   );
   assert.ok(
-    prodHtml.includes('name="twitter:image" content="https://alivia-peru.com/og-preview.jpg?v=2"'),
+    prodHtml.includes('name="twitter:image" content="https://alivia-peru.com/og-preview.jpg?v=3"'),
   );
 
   const localAsset = staticAsset(indexPath, 'http://127.0.0.1:4173');
@@ -239,9 +239,10 @@ test('AccessTypeField oculta Defensa Civil y Superadmin, modales y accesos refle
     );
 
     const publicLoginHtml = renderToStaticMarkup(
-      createElement(Login, { onLogin: async () => {}, search: '', pathname: '/' }),
+      createElement(Login, { onLogin: async () => {}, search: '', pathname: '/login' }),
     );
     assert.match(publicLoginHtml, /Iniciar sesión/);
+    assert.match(publicLoginHtml, /href="\/"/);
     assert.match(publicLoginHtml, /Rastrear ayuda/);
     assert.match(publicLoginHtml, /Transacciones/);
     assert.doesNotMatch(publicLoginHtml, /Necesito ayuda|Quiero ayudar|Tipo de acceso/);

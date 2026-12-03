@@ -167,7 +167,7 @@ export default function PublicAccess({
         <div className="access-box-header">
           <Link to="/" className="access-back">
             <ArrowLeft size={16} aria-hidden="true" />
-            Iniciar sesión
+            Inicio
           </Link>
           <Link to="/" className="access-brand" aria-label="Volver al inicio de Alivía">
             <Wordmark />
@@ -426,12 +426,17 @@ export default function PublicAccess({
           )
         )}
 
+        {!preview && !setup && (
+          <p className="access-footer-link">
+            ¿Ya tienes cuenta? <Link to="/login">Iniciar sesión</Link>
+          </p>
+        )}
         {preview && !isOperatorInvite && (
           <p className="access-footer-link">
             {existingInvite
               ? `${preview.username ?? preview.email} · ${preview.accessType ? accessLabels[preview.accessType] : ''}`
               : '¿Ya tienes cuenta?'}{' '}
-            <Link to="/">Iniciar sesión para aceptar</Link>
+            <Link to="/login">Iniciar sesión para aceptar</Link>
           </p>
         )}
         {preview && isOperatorInvite && (

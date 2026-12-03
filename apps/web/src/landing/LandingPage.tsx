@@ -229,7 +229,7 @@ export default function LandingPage() {
 
       <header className="lp-header">
         <div className="lp-container lp-topbar">
-          <Link to="/landing" className="lp-brand" aria-label="Alivía · Presentación">
+          <Link to="/" className="lp-brand" aria-label="Alivía · Inicio">
             <Wordmark />
           </Link>
 

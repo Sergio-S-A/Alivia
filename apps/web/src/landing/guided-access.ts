@@ -49,7 +49,7 @@ const adminOption = {
 export const [contribute, transport, community] = options;
 
 export function isLoginRoute(pathname: string) {
-  return pathname === '/' || pathname === '/login' || pathname === ADMIN_LOGIN_PATH;
+  return pathname === '/login' || pathname === ADMIN_LOGIN_PATH;
 }
 
 export function guidedAccess(search: string, pathname?: string) {

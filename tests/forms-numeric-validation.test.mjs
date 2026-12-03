@@ -87,10 +87,9 @@ test('sessionMatchesGuidedAccess solo auto-reanuda cuando el acceso guiado coinc
   );
   assert.equal(sessionMatchesGuidedAccess({ role: 'BRI' }, ''), true);
   assert.equal(sessionMatchesGuidedAccess(null, '?acceso=comunidad'), false);
-  assert.equal(isLoginRoute('/'), true);
+  assert.equal(isLoginRoute('/'), false);
   assert.equal(isLoginRoute('/login'), true);
   assert.equal(isLoginRoute(ADMIN_LOGIN_PATH), true);
-  assert.equal(isLoginRoute('/landing'), false);
   assert.equal(isLoginRoute('/rastrear'), false);
   assert.equal(guidedAccess('', ADMIN_LOGIN_PATH)?.accessType, 'ADMIN');
   assert.equal(sessionMatchesGuidedAccess({ role: 'ADMIN' }, '', ADMIN_LOGIN_PATH), true);
