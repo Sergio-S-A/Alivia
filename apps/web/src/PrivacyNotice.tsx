@@ -1,29 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 
-export default function PrivacyNotice() {
+export default function PrivacyNotice({
+  compact = false,
+  closeLabel = 'Volver al inicio de sesión',
+}: {
+  compact?: boolean;
+  closeLabel?: string;
+} = {}) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (open) dialog.current?.showModal();
-    else dialog.current?.close();
+    const el = dialog.current;
+    if (!el) return;
+    if (open) el.showModal?.();
+    else if (el.open) el.close?.();
   }, [open]);
 
   return (
     <>
-      <div className="login-privacy">
-        <ShieldCheck size={19} aria-hidden="true" />
-        <div>
-          <p>
-            Usamos tu cuenta y los datos operativos para coordinar la ayuda. Puedes solicitar tu
-            ubicación desde el mapa; el permiso es opcional.
-          </p>
-          <button type="button" className="privacy-link" onClick={() => setOpen(true)}>
-            Ver aviso de privacidad
-          </button>
+      {compact ? (
+        <button type="button" className="privacy-link" onClick={() => setOpen(true)}>
+          Aviso de privacidad
+        </button>
+      ) : (
+        <div className="login-privacy">
+          <ShieldCheck size={19} aria-hidden="true" />
+          <div>
+            <p>
+              Usamos tu cuenta y los datos operativos para coordinar la ayuda. Puedes solicitar tu
+              ubicación desde el mapa; el permiso es opcional.
+            </p>
+            <button type="button" className="privacy-link" onClick={() => setOpen(true)}>
+              Ver aviso de privacidad
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       <dialog
         ref={dialog}
         className="confirm-dialog privacy-dialog"
@@ -107,7 +121,7 @@ export default function PrivacyNotice() {
         </div>
         <div className="form-actions">
           <button type="button" className="btn primary" onClick={() => setOpen(false)}>
-            Volver al inicio de sesión
+            {closeLabel}
           </button>
         </div>
       </dialog>

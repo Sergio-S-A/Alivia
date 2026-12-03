@@ -330,6 +330,33 @@
   color: #5b707d;
 }
 
+.unified-about-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.45rem 0.75rem;
+  border-radius: 12px;
+  color: #46606d;
+  font-size: 0.84rem;
+  text-decoration: none;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.unified-about-link strong {
+  color: #0a5c6b;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.unified-about-link:hover {
+  background: rgba(10, 92, 107, 0.06);
+  color: #0f172a;
+}
+
 @media (max-width: 440px) {
   .unified-login .login-box {
     padding: 1.35rem 1.2rem 1.15rem;

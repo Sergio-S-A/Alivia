@@ -16,9 +16,9 @@ const mime: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 const route =
-  /^\/(?:$|(?:login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
+  /^\/(?:$|(?:landing|login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
 const asset =
-  /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|mark)\.jpg|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
+  /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|mark|landing-hero)\.jpg|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
 
 export function browserAssets(directory: string, origin: string) {
   if (!existsSync(join(directory, 'index.html')))

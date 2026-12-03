@@ -2,16 +2,17 @@
 
 Alivía coordina la entrega de ayuda humanitaria en Piura, Perú. Una comunidad registra lo que necesita, una ONG prepara el aporte, una brigada lo traslada y la comunidad confirma lo recibido.
 
-[Entrar a Alivía](https://alivia-peru.onrender.com/)
+[Entrar a Alivía](https://alivia-peru.com/) · [Conocer Alivía](https://alivia-peru.com/landing)
 
 ## Consultar o participar
 
 Puedes hacer estas consultas sin cuenta.
 
-- Sigue una entrega con su código. [Rastrear ayuda](https://alivia-peru.onrender.com/rastrear)
-- Revisa el registro público de solicitudes, aportes y entregas. [Ver transacciones](https://alivia-peru.onrender.com/transacciones)
+- Conoce qué es Alivía y cómo funciona. [Ver presentación](https://alivia-peru.com/landing)
+- Sigue una entrega con su código. [Rastrear ayuda](https://alivia-peru.com/rastrear)
+- Revisa el registro público de solicitudes, aportes y entregas. [Ver transacciones](https://alivia-peru.com/transacciones)
 
-Si quieres participar, crea una cuenta personal. Con ella puedes acceder a los espacios donde tengas autorización. Las altas de comunidades, ONG y brigadas están disponibles en toda la región Piura y se habilitan por aprobación o invitación. [Solicitar acceso](https://alivia-peru.onrender.com/registro)
+Si quieres participar, crea una cuenta personal. Con ella puedes acceder a los espacios donde tengas autorización. Las altas de comunidades, ONG y brigadas están disponibles en toda la región Piura y se habilitan por aprobación o invitación. [Solicitar acceso](https://alivia-peru.com/registro)
 
 ## Probar y contribuir
 
