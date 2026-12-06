@@ -1,4 +1,4 @@
-import { view } from './model.mjs';
+import { view } from './browser/projection.mjs';
 import { assignmentNeedsPreparation } from '@alivia/contracts/assignment-state.mjs';
 import { compareAttention } from './assessments.mjs';
 import { isOpenRequest } from './community-access.mjs';

@@ -111,26 +111,33 @@ const group = {
 
 export async function directoryScope(db, actor, secret) {
   const role = actor?.role ?? 'PUBLIC';
-  const [organizations, places, products] = await Promise.all([
-    rows(
-      db,
-      `SELECT o.id,o.kind,o.name,o.district_code,o.active,o.version,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.contact END AS contact,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.latitude END AS latitude,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.longitude END AS longitude,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.location_reference END AS location_reference,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.locality END AS locality,
-      CASE WHEN $1 <> 'PUBLIC' THEN o.population END AS population,
-      d.name AS district_name,p.name AS province_name,m.user_id AS responsible
-      FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
-      JOIN territory.provinces p ON p.code=d.province_code
-      LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
-      ORDER BY o.created_at,o.id`,
-      [role],
-    ),
-    role === 'PUBLIC' ? [] : rows(db, 'SELECT * FROM org.places ORDER BY created_at,id'),
-    rows(db, 'SELECT id,name,unit,category,expires FROM logistics.products ORDER BY name,id'),
-  ]);
+  const organizations = await rows(
+    db,
+    `SELECT o.id,o.kind,o.name,o.district_code,o.active,o.version,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.contact END AS contact,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.latitude END AS latitude,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.longitude END AS longitude,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.location_reference END AS location_reference,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.locality END AS locality,
+    CASE WHEN $1 <> 'PUBLIC' THEN o.population END AS population,
+    d.name AS district_name,p.name AS province_name,m.user_id AS responsible
+    FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
+    JOIN territory.provinces p ON p.code=d.province_code
+    LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
+    ORDER BY o.created_at,o.id`,
+    [role],
+  );
+  const places =
+    role === 'PUBLIC' || role === 'ADMIN' || role === 'PENDING'
+      ? []
+      : await rows(db, 'SELECT * FROM org.places ORDER BY created_at,id');
+  const products =
+    role === 'ADMIN' || role === 'PENDING'
+      ? []
+      : await rows(
+          db,
+          'SELECT id,name,unit,category,expires FROM logistics.products ORDER BY name,id',
+        );
   const scope = {
     products,
     communes: [],
@@ -214,34 +221,34 @@ export async function directoryScope(db, actor, secret) {
   const isOperator = role === 'ADMIN' && actor.adminLevel === 'OPERATOR';
   const adminScope = isRoot ? 'ROOT' : isOperator ? 'OPERATOR' : role;
   const params = [role, actor.id, actor.organizationId];
-  const [memberships, people, admissions, invitations, aliases, operationId] = await Promise.all([
-    rows(
-      db,
-      `SELECT m.*,o.kind FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
-      WHERE $1='ADMIN' OR m.user_id=$2 OR m.organization_id=$3 OR o.kind='BRI' ORDER BY m.created_at,m.id`,
-      params,
-    ),
-    rows(
-      db,
-      `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,u.state,u.version
-      ,u.extra_roles::text[] AS extra_roles FROM identity.users u
-      WHERE $1='ROOT'
-        OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2))
-        OR u.id=$2
-        OR EXISTS (SELECT FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
-          WHERE m.user_id=u.id AND (m.organization_id=$3 OR o.kind='BRI'))
-      ORDER BY u.created_at NULLS FIRST,u.id`,
-      [adminScope, actor.id, actor.organizationId],
-    ),
-    rows(
-      db,
-      `SELECT a.*,d.name AS district_name,p.name AS province_name FROM org.admissions a
-      JOIN territory.districts d ON d.code=a.district_code JOIN territory.provinces p ON p.code=d.province_code
-      WHERE $1='ADMIN' OR a.applicant_id=$2 ORDER BY a.created_at,a.id`,
-      params.slice(0, 2),
-    ),
+  const memberships = await rows(
+    db,
+    `SELECT m.*,o.kind FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
+    WHERE $1='ADMIN' OR m.user_id=$2 OR m.organization_id=$3 OR o.kind='BRI' ORDER BY m.created_at,m.id`,
+    params,
+  );
+  const people = await rows(
+    db,
+    `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,u.state,u.version
+    ,u.extra_roles::text[] AS extra_roles FROM identity.users u
+    WHERE $1='ROOT'
+      OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2))
+      OR u.id=$2
+      OR EXISTS (SELECT FROM org.memberships m JOIN org.organizations o ON o.id=m.organization_id
+        WHERE m.user_id=u.id AND (m.organization_id=$3 OR o.kind='BRI'))
+    ORDER BY u.created_at NULLS FIRST,u.id`,
+    [adminScope, actor.id, actor.organizationId],
+  );
+  const admissions = await rows(
+    db,
+    `SELECT a.*,d.name AS district_name,p.name AS province_name FROM org.admissions a
+    JOIN territory.districts d ON d.code=a.district_code JOIN territory.provinces p ON p.code=d.province_code
+    WHERE $1='ADMIN' OR a.applicant_id=$2 ORDER BY a.created_at,a.id`,
+    params.slice(0, 2),
+  );
+  const invitations =
     role === 'ADMIN' || actor.permissions.includes('members')
-      ? rows(
+      ? await rows(
           db,
           `SELECT i.id,i.kind,i.invite_admin_level,i.organization_id,i.username,i.permissions,i.issuer,i.succession,
           i.expires_at,i.revoked_at,i.accepted_by,i.created_at FROM identity.invitations i
@@ -251,16 +258,15 @@ export async function directoryScope(db, actor, secret) {
           ORDER BY i.created_at,i.id`,
           [adminScope, actor.id, actor.organizationId],
         )
-      : [],
-    rows(
-      db,
-      `SELECT a.username,a.user_id,a.access_type FROM identity.login_aliases a
-      JOIN identity.users u ON u.id=a.user_id
-      WHERE $1='ROOT' OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2)) OR a.user_id=$2`,
-      [adminScope, actor.id],
-    ),
-    browserInstallation(db),
-  ]);
+      : [];
+  const aliases = await rows(
+    db,
+    `SELECT a.username,a.user_id,a.access_type FROM identity.login_aliases a
+    JOIN identity.users u ON u.id=a.user_id
+    WHERE $1='ROOT' OR ($1='OPERATOR' AND (NOT u.admin OR u.id=$2)) OR a.user_id=$2`,
+    [adminScope, actor.id],
+  );
+  const operationId = await browserInstallation(db);
   scope.operationId = operationId;
   for (const row of memberships) {
     const config = group[row.kind];

@@ -26,23 +26,28 @@ import { signedDownload } from '../modules/receipts/repository.ts';
 import { locatePiuraPoint, searchPiuraTerritory } from '../modules/territory/repository.ts';
 import { receiptDocument } from '../modules/transparency/read.ts';
 import {
+  publicTransactionsToCsv,
+  queryPublicCasesSql,
+  queryPublicSummarySql,
+  queryPublicTrackingSql,
+  queryPublicTransactionsSql,
+} from '../modules/transparency/public-web.ts';
+import {
   browserCommand,
   browserInput,
   isInvitationCommand,
   prepareActionEvidence,
 } from './commands.ts';
-// @ts-expect-error The browser projection shares the established SQLite view model.
+// @ts-expect-error The browser projection shares the established browser directory model.
 import { browserInstallation, browserUser, directoryScope } from './directory.mjs';
 // @ts-expect-error Projected PostgreSQL records use the existing browser response shape.
-import { logisticsScope } from './logistics.mjs';
+import { emptyLogisticsScope, logisticsScope } from './logistics.mjs';
 // @ts-expect-error Both stores use the same role and screen projection.
 import { projectWorkspace, workspaceLocation } from '../workspace.mjs';
-// @ts-expect-error Both stores use the same public presentation.
-import * as publicLedger from '../public-ledger.mjs';
 // @ts-expect-error Both stores use the same administrative catalog payload.
 import { administrativeList, districtGeometry } from '../administrative-territory.mjs';
-// @ts-expect-error Both stores use the same route projection.
-import { suggestedRoute, view } from '../model.mjs';
+// @ts-expect-error Decoupled route projection without legacy SQLite command executors.
+import { suggestedRoute } from './projection.mjs';
 // @ts-expect-error Road routing uses the existing optional service.
 import { calculateRoadRoute, routingServiceUrl } from '../route-service.mjs';
 
@@ -106,24 +111,21 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     routingEnabled: Boolean(routingServiceUrl()),
   };
   const useActor = (request: FastifyRequest) => identity.readSession(pool, token(request));
-  const scope = async (db: PoolClient, actor?: Actor) => ({
+  const scope = async (db: PoolClient, actor?: Actor, includeLogistics = true) => ({
     ...(await directoryScope(db, actor, secret)),
-    ...(await logisticsScope(db, actor)),
+    ...(includeLogistics ? await logisticsScope(db, actor) : emptyLogisticsScope()),
   });
-  const publicRead = <T>(project: (data: Awaited<ReturnType<typeof scope>>) => T) =>
-    readOnly(pool, async (db) => project(await scope(db)));
   const sendPublicJson = async (
     request: FastifyRequest,
     reply: FastifyReply,
     cacheKey: string,
-    project: (data: Awaited<ReturnType<typeof scope>>) => unknown,
+    queryFn: (db: PoolClient) => Promise<unknown>,
     notFoundMessage?: string,
   ) => {
     const result = await publicCache.serve(cacheKey, request.headers['if-none-match'], pool, () =>
       readOnly(pool, async (db) => {
         const stamp = await readPublicStamp(db);
-        const snapshot = await scope(db);
-        const payload = project(snapshot);
+        const payload = await queryFn(db);
         if (!payload) return null;
         return { payload, stamp };
       }),
@@ -187,7 +189,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     };
   });
   app.get('/api/public/summary', rate(90), (request, reply) =>
-    sendPublicJson(request, reply, 'summary', publicLedger.buildPublicSummary),
+    sendPublicJson(request, reply, 'summary', queryPublicSummarySql),
   );
   app.get('/api/public/cases', rate(90), (request, reply) => {
     const query = browserInput(queryShape, request.query);
@@ -197,20 +199,18 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       q: query.q ?? '',
       stage: query.stage ?? '',
     })}`;
-    return sendPublicJson(request, reply, key, (snapshot) =>
-      publicLedger.queryPublicCases(snapshot, query),
-    );
+    return sendPublicJson(request, reply, key, (db) => queryPublicCasesSql(db, query));
   });
   app.get('/api/public/transactions', rate(60), async (request, reply) => {
     const query = browserInput(queryShape, request.query);
     if (query.format === 'csv') {
-      const { csvRows } = await publicRead((snapshot) =>
-        publicLedger.queryPublicTransactions(snapshot, query),
+      const { csvRows } = await readOnly(pool, (db) =>
+        queryPublicTransactionsSql(db, { ...query, csv: true }),
       );
       return reply
         .type('text/csv; charset=utf-8')
         .header('Content-Disposition', 'attachment; filename="alivia-transacciones.csv"')
-        .send(publicLedger.transactionsToCsv(csvRows));
+        .send(publicTransactionsToCsv(csvRows));
     }
     const key = `tx:${JSON.stringify({
       page: query.page,
@@ -218,11 +218,8 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       q: query.q ?? '',
       category: query.category ?? '',
     })}`;
-    return sendPublicJson(request, reply, key, (snapshot) => {
-      const { csvRows: _csvRows, ...payload } = publicLedger.queryPublicTransactions(
-        snapshot,
-        query,
-      );
+    return sendPublicJson(request, reply, key, async (db) => {
+      const { csvRows: _csvRows, ...payload } = await queryPublicTransactionsSql(db, query);
       return payload;
     });
   });
@@ -232,7 +229,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       request,
       reply,
       `track:${code}`,
-      (snapshot) => publicLedger.buildPublicTracking(snapshot, code),
+      (db) => queryPublicTrackingSql(db, code),
       'No encontramos una solicitud o entrega con ese código.',
     );
   });
@@ -475,7 +472,9 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       const user = browserUser(actor);
       const path = workspaceLocation(screen, user);
       const stamp = await readWorkspaceStamp(db);
-      const data = await scope(db, actor);
+      const includeLogistics =
+        actor.role !== 'ADMIN' && actor.role !== 'PENDING' && path.pathname !== '/acceso-denegado';
+      const data = await scope(db, actor, includeLogistics);
       return {
         payload: {
           ...projectWorkspace(data, user, path, stamp.revision),
@@ -495,17 +494,6 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     await useActor(request);
     return reply.code(204).send();
   });
-  app.get('/api/state', hidden, (request) =>
-    readOnly(pool, async (db) => {
-      const actor = await identity.readSession(db, token(request));
-      return {
-        ...view(await scope(db, actor), browserUser(actor)),
-        map,
-        demoMode: false,
-        simulatedOperations: false,
-      };
-    }),
-  );
   app.post('/api/action', { ...rate(120), bodyLimit: 2_100_000 }, async (request) => {
     const { type, payload } = browserInput(commandSchema, request.body);
     const key = browserInput(c.idempotencyKey, request.headers['x-request-id']);

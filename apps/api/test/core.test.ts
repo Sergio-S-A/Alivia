@@ -255,6 +255,7 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
       '0007_preprod_refinements.sql',
       '0008_admin_delegation.sql',
       '0009_soft_delete_uniqueness.sql',
+      '0010_scalability_indexes.sql',
     ],
   );
   await assert.rejects(

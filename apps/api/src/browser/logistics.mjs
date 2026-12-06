@@ -1,8 +1,22 @@
 import { rows, iso } from './directory.mjs';
 
+export function emptyLogisticsScope() {
+  return {
+    requests: [],
+    assignments: [],
+    dispatches: [],
+    receipts: [],
+    lots: [],
+    caps: {},
+    proposals: [],
+    audit: [],
+  };
+}
+
 export async function logisticsScope(db, actor) {
   const role = actor?.role ?? 'PUBLIC';
   const org = actor?.organizationId ?? null;
+  if (role === 'ADMIN' || role === 'PENDING') return emptyLogisticsScope();
   const requests = await rows(
     db,
     `SELECT r.id,r.public_code,r.community_id,r.center_id,r.destination_name,
@@ -10,7 +24,20 @@ export async function logisticsScope(db, actor) {
     r.justification,r.version,r.created_at,r.legacy_case_state,u.id AS author_id,u.name AS author_name
     FROM logistics.requests r JOIN identity.users u ON u.id=r.created_by
     WHERE $1='PUBLIC' OR $1='COM' AND r.community_id=$2 OR $1='ONG' AND (
-      r.legacy_case_state IS NULL AND EXISTS (SELECT FROM logistics.request_balances b WHERE b.request_id=r.id AND b.pending>0)
+      r.legacy_case_state IS NULL AND EXISTS (
+        SELECT 1 FROM logistics.request_lines rl
+        WHERE rl.request_id=r.id AND rl.quantity>0
+          AND rl.quantity > greatest(
+            coalesce((SELECT sum(al.quantity - al.released) FROM logistics.assignment_lines al
+              WHERE al.request_id=rl.request_id AND al.product_id=rl.product_id), 0)
+            - coalesce((SELECT sum(rep.quantity) FROM logistics.replacements rep
+              JOIN logistics.receipts rx ON rx.id=rep.receipt_id
+              JOIN logistics.dispatches dx ON dx.id=rx.dispatch_id
+              JOIN logistics.assignments ax ON ax.id=dx.assignment_id
+              WHERE ax.request_id=rl.request_id AND rep.product_id=rl.product_id), 0),
+            0
+          )
+      )
       OR EXISTS (SELECT FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$2))
     OR $1='BRI' AND EXISTS (SELECT FROM logistics.assignments a
       LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id WHERE a.request_id=r.id AND
@@ -20,128 +47,138 @@ export async function logisticsScope(db, actor) {
     [role, org],
   );
   const ids = requests.map((row) => row.id);
+  const hasRequests = ids.length > 0;
   const params = [ids, org, role];
-  const [
-    needs,
-    corrections,
-    allocations,
-    assignments,
-    shipments,
-    receipts,
-    receiptsLines,
-    lots,
-    caps,
-    ledger,
-    handoffs,
-    returns,
-  ] = await Promise.all([
-    rows(
-      db,
-      'SELECT request_id,product_id,quantity FROM logistics.request_lines WHERE request_id=ANY($1::uuid[]) AND quantity>0 ORDER BY product_id',
-      [ids],
-    ),
-    role === 'PUBLIC' || role === 'BRI'
+  const needs = hasRequests
+    ? await rows(
+        db,
+        'SELECT request_id,product_id,quantity FROM logistics.request_lines WHERE request_id=ANY($1::uuid[]) AND quantity>0 ORDER BY product_id',
+        [ids],
+      )
+    : [];
+  const corrections =
+    !hasRequests || role === 'PUBLIC' || role === 'BRI'
       ? []
-      : rows(
+      : await rows(
           db,
           `SELECT request_id,version,reason FROM logistics.request_revisions WHERE request_id=ANY($1::uuid[]) ORDER BY version`,
           [ids],
-        ),
-    rows(
-      db,
-      `SELECT assignment_id,product_id,lot_id,quantity,withdrawn,released FROM logistics.allocations
-      WHERE assignment_id IN (SELECT id FROM logistics.assignments WHERE request_id=ANY($1::uuid[]))`,
-      [ids],
-    ),
-    rows(
-      db,
-      `SELECT a.*,d.id AS dispatch_id,COALESCE((SELECT jsonb_agg(
-      jsonb_build_object('productId',l.product_id,'quantity',l.quantity,'released',l.released,
-        'directQuantity',l.direct_quantity,
-        'effectiveQuantity',greatest(l.quantity-l.released-coalesce(p.quantity,0),0)) ORDER BY l.product_id)
-      FROM logistics.assignment_lines l LEFT JOIN logistics.receipts x ON x.dispatch_id=d.id
-      LEFT JOIN logistics.replacements p ON p.receipt_id=x.id AND p.product_id=l.product_id
-      WHERE l.assignment_id=a.id),'[]') AS lines
-      FROM logistics.assignments a LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id
-      WHERE a.request_id=ANY($1::uuid[]) ORDER BY a.created_at,a.id`,
-      [ids],
-    ),
-    rows(
-      db,
-      `SELECT d.*,a.request_id,a.ngo_id,a.warehouse_id,a.origin_name,
-      a.origin_latitude,a.origin_longitude,a.origin_reference,
-      coalesce((SELECT jsonb_agg(jsonb_build_object('productId',l.product_id,'sent',l.sent,
-        'returned',l.returned,'lost',l.lost) ORDER BY l.product_id)
-        FROM logistics.dispatch_lines l WHERE l.dispatch_id=d.id),'[]') AS lines
-      FROM logistics.dispatches d JOIN logistics.assignments a ON a.id=d.assignment_id
-      WHERE a.request_id=ANY($1::uuid[]) ORDER BY d.created_at,d.id`,
-      [ids],
-    ),
-    rows(
-      db,
-      `SELECT x.*,a.request_id,u.name AS person,
-      CASE WHEN $2 IN ('COM','ONG','BRI') THEN (SELECT file_name FROM logistics.evidence_files WHERE receipt_id=x.id ORDER BY created_at,id LIMIT 1) END AS evidence_name,
-      EXISTS (SELECT FROM logistics.evidence_files WHERE receipt_id=x.id) AS has_evidence
-      FROM logistics.receipts x JOIN logistics.dispatches d ON d.id=x.dispatch_id
-      JOIN logistics.assignments a ON a.id=d.assignment_id JOIN identity.users u ON u.id=x.confirmed_by
-      WHERE a.request_id=ANY($1::uuid[]) ORDER BY x.confirmed_at,x.id`,
-      [ids, role],
-    ),
-    rows(
-      db,
-      `SELECT l.*,p.quantity AS replacement_quantity FROM logistics.receipt_lines l
-      JOIN logistics.dispatches d ON d.id=l.dispatch_id JOIN logistics.assignments a ON a.id=d.assignment_id
-      LEFT JOIN logistics.replacements p ON p.receipt_id=l.receipt_id AND p.product_id=l.product_id
-      WHERE a.request_id=ANY($1::uuid[]) ORDER BY l.product_id`,
-      [ids],
-    ),
-    role === 'ONG' || role === 'BRI'
-      ? rows(
+        );
+  const allocations = hasRequests
+    ? await rows(
+        db,
+        `SELECT assignment_id,product_id,lot_id,quantity,withdrawn,released FROM logistics.allocations
+        WHERE assignment_id IN (SELECT id FROM logistics.assignments WHERE request_id=ANY($1::uuid[]))`,
+        [ids],
+      )
+    : [];
+  const assignments = hasRequests
+    ? await rows(
+        db,
+        `SELECT a.*,d.id AS dispatch_id,COALESCE((SELECT jsonb_agg(
+        jsonb_build_object('productId',l.product_id,'quantity',l.quantity,'released',l.released,
+          'directQuantity',l.direct_quantity,
+          'effectiveQuantity',greatest(l.quantity-l.released-coalesce(p.quantity,0),0)) ORDER BY l.product_id)
+        FROM logistics.assignment_lines l LEFT JOIN logistics.receipts x ON x.dispatch_id=d.id
+        LEFT JOIN logistics.replacements p ON p.receipt_id=x.id AND p.product_id=l.product_id
+        WHERE l.assignment_id=a.id),'[]') AS lines
+        FROM logistics.assignments a LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id
+        WHERE a.request_id=ANY($1::uuid[]) ORDER BY a.created_at,a.id`,
+        [ids],
+      )
+    : [];
+  const shipments = hasRequests
+    ? await rows(
+        db,
+        `SELECT d.*,a.request_id,a.ngo_id,a.warehouse_id,a.origin_name,
+        a.origin_latitude,a.origin_longitude,a.origin_reference,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('productId',l.product_id,'sent',l.sent,
+          'returned',l.returned,'lost',l.lost) ORDER BY l.product_id)
+          FROM logistics.dispatch_lines l WHERE l.dispatch_id=d.id),'[]') AS lines
+        FROM logistics.dispatches d JOIN logistics.assignments a ON a.id=d.assignment_id
+        WHERE a.request_id=ANY($1::uuid[]) ORDER BY d.created_at,d.id`,
+        [ids],
+      )
+    : [];
+  const receipts = hasRequests
+    ? await rows(
+        db,
+        `SELECT x.*,a.request_id,u.name AS person,
+        CASE WHEN $2 IN ('COM','ONG','BRI') THEN (SELECT file_name FROM logistics.evidence_files WHERE receipt_id=x.id ORDER BY created_at,id LIMIT 1) END AS evidence_name,
+        EXISTS (SELECT FROM logistics.evidence_files WHERE receipt_id=x.id) AS has_evidence
+        FROM logistics.receipts x JOIN logistics.dispatches d ON d.id=x.dispatch_id
+        JOIN logistics.assignments a ON a.id=d.assignment_id JOIN identity.users u ON u.id=x.confirmed_by
+        WHERE a.request_id=ANY($1::uuid[]) ORDER BY x.confirmed_at,x.id`,
+        [ids, role],
+      )
+    : [];
+  const receiptsLines = hasRequests
+    ? await rows(
+        db,
+        `SELECT l.*,p.quantity AS replacement_quantity FROM logistics.receipt_lines l
+        JOIN logistics.dispatches d ON d.id=l.dispatch_id JOIN logistics.assignments a ON a.id=d.assignment_id
+        LEFT JOIN logistics.replacements p ON p.receipt_id=l.receipt_id AND p.product_id=l.product_id
+        WHERE a.request_id=ANY($1::uuid[]) ORDER BY l.product_id`,
+        [ids],
+      )
+    : [];
+  const lots =
+    role === 'ONG' || (role === 'BRI' && hasRequests)
+      ? await rows(
           db,
           `SELECT l.* FROM logistics.lots l
-      WHERE l.ngo_id=$2 AND $3='ONG' OR $3='BRI' AND EXISTS (
-        SELECT FROM logistics.allocations p JOIN logistics.assignments a ON a.id=p.assignment_id
-        WHERE p.lot_id=l.id AND a.state='PREPARADA' AND a.request_id=ANY($1::uuid[]))
-      ORDER BY l.created_at,l.id`,
+        WHERE l.ngo_id=$2 AND $3='ONG' OR $3='BRI' AND EXISTS (
+          SELECT FROM logistics.allocations p JOIN logistics.assignments a ON a.id=p.assignment_id
+          WHERE p.lot_id=l.id AND a.state='PREPARADA' AND a.request_id=ANY($1::uuid[]))
+        ORDER BY l.created_at,l.id`,
           params,
         )
-      : [],
+      : [];
+  const caps =
     role === 'ONG'
-      ? rows(db, 'SELECT ngo_id,product_id,max_quantity FROM logistics.caps WHERE ngo_id=$1', [org])
-      : [],
-    rows(
-      db,
-      `SELECT e.seq::text,e.occurred_at,e.actor_role,e.actor_id,e.organization_id,e.event_type,e.entity_id,
-        e.request_id,e.data,u.name AS actor_name
-      FROM audit.events e LEFT JOIN identity.users u ON u.id=e.actor_id
-      WHERE ($3='PUBLIC' AND e.public_category IS NOT NULL AND e.request_id=ANY($1::uuid[])) OR
-        ($3<>'PUBLIC' AND (e.request_id=ANY($1::uuid[]) OR $3='ONG' AND EXISTS
-          (SELECT FROM logistics.lots l WHERE l.id=e.entity_id AND l.ngo_id=$2)))
-      ORDER BY e.seq`,
-      params,
-    ),
-    role === 'PUBLIC'
+      ? await rows(
+          db,
+          'SELECT ngo_id,product_id,max_quantity FROM logistics.caps WHERE ngo_id=$1',
+          [org],
+        )
+      : [];
+  const ledger =
+    hasRequests || role === 'ONG'
+      ? await rows(
+          db,
+          `SELECT e.seq::text,e.occurred_at,e.actor_role,e.actor_id,e.organization_id,e.event_type,e.entity_id,
+          e.request_id,e.data,u.name AS actor_name
+        FROM audit.events e LEFT JOIN identity.users u ON u.id=e.actor_id
+        WHERE ($3='PUBLIC' AND e.public_category IS NOT NULL AND e.request_id=ANY($1::uuid[])) OR
+          ($3<>'PUBLIC' AND (e.request_id=ANY($1::uuid[]) OR $3='ONG' AND EXISTS
+            (SELECT FROM logistics.lots l WHERE l.id=e.entity_id AND l.ngo_id=$2)))
+        ORDER BY e.seq`,
+          params,
+        )
+      : [];
+  const handoffs =
+    !hasRequests || role === 'PUBLIC'
       ? []
-      : rows(
+      : await rows(
           db,
           `SELECT h.* FROM logistics.handoffs h
-      JOIN logistics.dispatches d ON d.id=h.dispatch_id JOIN logistics.assignments a ON a.id=d.assignment_id
-      WHERE a.request_id=ANY($1::uuid[]) AND h.accepted_by IS NULL`,
+        JOIN logistics.dispatches d ON d.id=h.dispatch_id JOIN logistics.assignments a ON a.id=d.assignment_id
+        WHERE a.request_id=ANY($1::uuid[]) AND h.accepted_by IS NULL`,
           [ids],
-        ),
-    role === 'PUBLIC'
+        );
+  const returns =
+    !hasRequests || role === 'PUBLIC'
       ? []
-      : rows(
+      : await rows(
           db,
           `SELECT x.id,x.dispatch_id,x.reason,x.location,
-      coalesce(jsonb_agg(jsonb_build_object('productId',l.product_id,'quantity',l.quantity)
-        ORDER BY l.product_id) FILTER (WHERE l.product_id IS NOT NULL),'[]') AS lines
-      FROM logistics.returns x JOIN logistics.dispatches d ON x.dispatch_id=d.id
-      JOIN logistics.assignments a ON a.id=d.assignment_id LEFT JOIN logistics.return_lines l ON l.return_id=x.id
-      WHERE a.request_id=ANY($1::uuid[]) AND x.accepted_by IS NULL GROUP BY x.id`,
+        coalesce(jsonb_agg(jsonb_build_object('productId',l.product_id,'quantity',l.quantity)
+          ORDER BY l.product_id) FILTER (WHERE l.product_id IS NOT NULL),'[]') AS lines
+        FROM logistics.returns x JOIN logistics.dispatches d ON x.dispatch_id=d.id
+        JOIN logistics.assignments a ON a.id=d.assignment_id LEFT JOIN logistics.return_lines l ON l.return_id=x.id
+        WHERE a.request_id=ANY($1::uuid[]) AND x.accepted_by IS NULL GROUP BY x.id`,
           [ids],
-        ),
-  ]);
+        );
   const requestById = new Map(requests.map((request) => [request.id, request]));
   const needsByRequest = Map.groupBy(needs, (row) => row.request_id);
   const correctionsByRequest = Map.groupBy(corrections, (row) => row.request_id);
