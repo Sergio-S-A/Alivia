@@ -50,7 +50,7 @@ const errors = {
   503: errorBody,
 };
 
-export function http(app: FastifyInstance, pool: Pool) {
+export function http(app: FastifyInstance, pool: Pool, onWrite?: () => void) {
   function route<
     B extends z.ZodType | undefined,
     Q extends z.ZodType | undefined,
@@ -130,7 +130,7 @@ export function http(app: FastifyInstance, pool: Pool) {
           const previewActor = await readSession(pool, token, false);
           await beforeTx({ ...ctx, actor: previewActor });
         }
-        return transaction(pool, async (db) => {
+        const saved = await transaction(pool, async (db) => {
           const actor = await readSession(db, token, true);
           const current = actor.organizationId
             ? `${actor.role}:${actor.organizationId}`
@@ -147,6 +147,8 @@ export function http(app: FastifyInstance, pool: Pool) {
             handler({ ...ctx, db, actor, token: token! }),
           );
         });
+        onWrite?.();
+        return saved;
       },
       true,
     );

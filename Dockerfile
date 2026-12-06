@@ -33,5 +33,5 @@ COPY packages/contracts/src ./packages/contracts/src
 RUN rm -f apps/api/src/production-bootstrap.mjs
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/v2/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 CMD ["node", "apps/api/src/server.ts"]

@@ -1248,6 +1248,61 @@ test(
       });
       assert.equal(opXlsxRes.statusCode, 200);
       assert.equal(opXlsxRes.rawPayload.subarray(0, 2).toString('utf8'), 'PK');
+
+      // 8. Liveness sin BD, caché pública con ETag/304 y cortocircuito 304 en /api/workspace
+      const liveRes = await app.inject({ method: 'GET', url: '/api/live' });
+      assert.equal(liveRes.statusCode, 200);
+      assert.deepEqual(liveRes.json(), { ok: true });
+
+      const pub1 = await app.inject({ method: 'GET', url: '/api/public/summary' });
+      assert.equal(pub1.statusCode, 200);
+      assert.match(String(pub1.headers['cache-control']), /public, max-age=15/);
+      assert.ok(pub1.headers.etag);
+      const pub304 = await app.inject({
+        method: 'GET',
+        url: '/api/public/summary',
+        headers: { 'if-none-match': String(pub1.headers.etag) },
+      });
+      assert.equal(pub304.statusCode, 304);
+
+      const ws1 = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fusuarios',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(ws1.statusCode, 200);
+      assert.ok(ws1.headers.etag);
+      const ws304 = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fusuarios',
+        headers: { cookie: rootCookie, 'if-none-match': String(ws1.headers.etag) },
+      });
+      assert.equal(ws304.statusCode, 304);
+
+      // Tras una mutación, tanto /api/workspace como /api/public/summary invalidan el ETag anterior
+      const toggleAfter = await action(rootCookie, 'SET_NGO_ACTIVE', {
+        id: ngoAId,
+        version: persistedNgoA.rows[0].version + 1,
+        active: false,
+        reason: 'Prueba invalidación de caché',
+      });
+      assert.equal(toggleAfter.statusCode, 200);
+
+      const wsAfter = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fusuarios',
+        headers: { cookie: rootCookie, 'if-none-match': String(ws1.headers.etag) },
+      });
+      assert.equal(wsAfter.statusCode, 200);
+      assert.notEqual(wsAfter.headers.etag, ws1.headers.etag);
+
+      const pubAfter = await app.inject({
+        method: 'GET',
+        url: '/api/public/summary',
+        headers: { 'if-none-match': String(pub1.headers.etag) },
+      });
+      assert.equal(pubAfter.statusCode, 200);
+      assert.notEqual(pubAfter.headers.etag, pub1.headers.etag);
     } finally {
       await app.close();
       await pool.end();

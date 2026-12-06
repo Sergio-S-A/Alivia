@@ -7,9 +7,9 @@ export type Queryable = Pool | PoolClient;
 export function connect(connectionString: string, options?: { max?: number }) {
   const pool = new pg.Pool({
     connectionString,
-    max: options?.max ?? 12,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5000,
+    max: options?.max ?? 8,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
     statement_timeout: 10000,
     lock_timeout: 5000,
     idle_in_transaction_session_timeout: 15000,

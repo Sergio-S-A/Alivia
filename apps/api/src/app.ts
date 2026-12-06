@@ -15,6 +15,7 @@ import * as c from '@alivia/contracts/api';
 import { ApiError, fail, type Pool } from './infra/database.ts';
 import type { TrustProxySetting } from './infra/config.ts';
 import { http } from './infra/http.ts';
+import { createPublicCache } from './infra/read-cache.ts';
 import type { ObjectStorage } from './infra/storage.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
 import { organizationRoutes } from './modules/organizations/routes.ts';
@@ -40,10 +41,14 @@ interface Options {
   adminUsername?: string;
   docsEnabled?: boolean;
   trustProxy?: TrustProxySetting;
+  publicCacheTtlMs?: number;
 }
 export async function buildApp(options: Options) {
   const { pool, storage, origin, invitationSecret } = options;
   const docsEnabled = options.docsEnabled ?? process.env.NODE_ENV !== 'production';
+  const publicCache = createPublicCache({
+    ttlMs: options.publicCacheTtlMs ?? (process.env.NODE_ENV === 'production' ? 5_000 : 0),
+  });
   const isHttpsOrigin = new URL(origin).protocol === 'https:';
   const app = Fastify({
     trustProxy: options.trustProxy ?? false,
@@ -151,7 +156,7 @@ export async function buildApp(options: Options) {
       app.get('/', { schema: { hide: true } }, (_, reply) => reply.redirect('/docs'));
     }
   }
-  browserRoutes(app, options);
+  browserRoutes(app, { ...options, publicCache });
 
   if (options.review) {
     const reviewFiles = [
@@ -176,7 +181,7 @@ export async function buildApp(options: Options) {
         reply.type(mime).send(await readFile(file)),
       );
   }
-  const api = http(app, pool);
+  const api = http(app, pool, () => publicCache.invalidate());
   const tags = ['Administración'];
   api.route(
     {

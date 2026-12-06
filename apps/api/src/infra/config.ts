@@ -70,7 +70,7 @@ function buildEnvSchema(defaultDocsEnabled: boolean) {
       ALIVIA_TRUST_PROXY: trustProxySchema,
       ALIVIA_DB_POOL_MAX: z.preprocess(
         emptyToUndefined,
-        z.coerce.number().int().min(2).max(100).default(12),
+        z.coerce.number().int().min(2).max(100).default(8),
       ),
       ALIVIA_LOCAL_REVIEW: booleanFlag(false),
       ALIVIA_R2_ENDPOINT: z.preprocess(emptyToUndefined, z.url().optional()),

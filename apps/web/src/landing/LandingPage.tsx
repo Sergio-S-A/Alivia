@@ -189,7 +189,7 @@ export default function LandingPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/public/summary', { signal: controller.signal, cache: 'no-store' })
+    fetch('/api/public/summary', { signal: controller.signal })
       .then((res) => (res.ok ? (res.json() as Promise<PublicSummaryResponse>) : null))
       .then((payload) => {
         if (controller.signal.aborted || !payload?.totals) return;
