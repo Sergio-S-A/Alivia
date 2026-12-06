@@ -98,7 +98,6 @@ test('/api/live touches zero DB queries and /api/territory/* serves cacheable re
     pool: mockPool,
     origin: 'http://127.0.0.1:4191',
     invitationSecret: 'test-invitation-secret-at-least-32-chars',
-    docsEnabled: false,
   });
 
   try {

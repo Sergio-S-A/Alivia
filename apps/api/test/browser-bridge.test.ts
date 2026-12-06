@@ -7,8 +7,8 @@ import { connect, type Pool } from '../src/infra/database.ts';
 import { migrate } from '../src/infra/migrate.ts';
 // @ts-expect-error Document generator is shared with V1 report helpers.
 import { manifest } from '../src/documents.mjs';
-// @ts-expect-error View projection is shared between SQLite and PostgreSQL browser bridge.
-import { view } from '../src/model.mjs';
+// @ts-expect-error View projection used by the unified browser API.
+import { view } from '../src/browser/projection.mjs';
 
 const secret = 'test-invitation-secret-with-more-than-thirty-two-bytes';
 const setupToken = 'test-setup-token-with-more-than-thirty-two-bytes';
@@ -19,23 +19,21 @@ const dummyPool = {
   },
 } as unknown as Pool;
 
-test('OpenAPI oculta rutas /api/* del puente y /docs responde 404 cuando docsEnabled=false', async () => {
-  const hiddenApp = await buildApp({
+test('API unificada: /docs y /api/v2/* responden 404 y CSRF/cabeceras de seguridad protegen /api/*', async () => {
+  const app = await buildApp({
     pool: dummyPool,
     origin: 'https://alivia.example.org',
     invitationSecret: secret,
-    docsEnabled: false,
     trustProxy: true,
   });
   try {
-    const docsRes = await hiddenApp.inject({ method: 'GET', url: '/docs' });
-    assert.equal(docsRes.statusCode, 404);
-    const jsonRes = await hiddenApp.inject({ method: 'GET', url: '/docs/json' });
-    assert.equal(jsonRes.statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: '/docs' })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: '/docs/json' })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v2/health' })).statusCode, 404);
 
-    const csrfRes = await hiddenApp.inject({
+    const csrfRes = await app.inject({
       method: 'POST',
-      url: '/api/v2/auth/login',
+      url: '/api/login',
       headers: {
         'content-type': 'application/json',
         'sec-fetch-site': 'cross-site',
@@ -50,25 +48,7 @@ test('OpenAPI oculta rutas /api/* del puente y /docs responde 404 cuando docsEna
     assert.equal(csrfRes.headers['x-frame-options'], 'DENY');
     assert.match(String(csrfRes.headers['permissions-policy']), /geolocation=\(self\)/);
   } finally {
-    await hiddenApp.close();
-  }
-
-  const openApp = await buildApp({
-    pool: dummyPool,
-    origin: 'http://127.0.0.1:4191',
-    invitationSecret: secret,
-    docsEnabled: true,
-  });
-  try {
-    const specRes = await openApp.inject({ method: 'GET', url: '/docs/json' });
-    assert.equal(specRes.statusCode, 200);
-    const spec = specRes.json() as { paths: Record<string, unknown> };
-    const paths = Object.keys(spec.paths);
-    assert.ok(paths.some((p) => p.startsWith('/api/v2/')));
-    const leaked = paths.filter((p) => p.startsWith('/api/') && !p.startsWith('/api/v2/'));
-    assert.deepEqual(leaked, []);
-  } finally {
-    await openApp.close();
+    await app.close();
   }
 });
 
@@ -211,7 +191,6 @@ test(
       invitationSecret: secret,
       setupToken,
       adminUsername: 'admin_bridge',
-      docsEnabled: false,
     });
     try {
       const setupRes = await app.inject({
@@ -328,7 +307,6 @@ test(
       invitationSecret: secret,
       setupToken,
       adminUsername: 'admin_preprod',
-      docsEnabled: false,
     });
     const action = (cookie: string, type: string, payload: Record<string, unknown>) =>
       app.inject({
@@ -639,7 +617,6 @@ test(
       invitationSecret: secret,
       setupToken,
       adminUsername: 'root_titular',
-      docsEnabled: false,
     });
     const cookieOf = (res: { headers: Record<string, unknown> }) =>
       String(res.headers['set-cookie'] ?? '').split(';')[0];
@@ -881,16 +858,6 @@ test(
         (
           await app.inject({
             method: 'GET',
-            url: '/api/v2/accounts',
-            headers: { cookie: op1Cookie },
-          })
-        ).statusCode,
-        403,
-      );
-      assert.equal(
-        (
-          await app.inject({
-            method: 'GET',
             url: '/api/diagnostics',
             headers: { cookie: op1Cookie },
           })
@@ -1015,7 +982,6 @@ test(
       invitationSecret: secret,
       setupToken,
       adminUsername: 'root_soft',
-      docsEnabled: false,
     });
     const cookieOf = (res: { headers: Record<string, unknown> }) =>
       String(res.headers['set-cookie'] ?? '').split(';')[0];

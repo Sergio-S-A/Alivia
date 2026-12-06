@@ -69,13 +69,11 @@ const readOnly = <T>(pool: Pool, run: (db: PoolClient) => Promise<T>) =>
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     return run(db);
   });
-const hidden = { schema: { hide: true } } as const;
 const rate = (
   max: number,
   timeWindow = '1 minute',
   keyGenerator?: (req: FastifyRequest) => string,
 ) => ({
-  ...hidden,
   config: { rateLimit: { max, timeWindow, ...(keyGenerator ? { keyGenerator } : {}) } },
 });
 const PUBLIC_JSON_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=30';
@@ -172,12 +170,12 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       }),
     );
 
-  app.get('/api/live', hidden, async () => ({ ok: true }));
-  app.get('/api/health', hidden, async () => {
+  app.get('/api/live', async () => ({ ok: true }));
+  app.get('/api/health', async () => {
     await browserInstallation(pool);
     return { ok: true };
   });
-  app.get('/api/public-status', hidden, async () => {
+  app.get('/api/public-status', async () => {
     const setupPending =
       Boolean(setupToken) &&
       !(await pool.query('SELECT FROM identity.users WHERE admin LIMIT 1')).rowCount;
@@ -434,15 +432,15 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       expiresAt: value.expiresAt,
     };
   });
-  app.get('/api/session', hidden, async (request) => ({
+  app.get('/api/session', async (request) => ({
     user: browserUser(await useActor(request)),
   }));
-  app.post('/api/logout', hidden, async (request, reply) => {
+  app.post('/api/logout', async (request, reply) => {
     if (token(request)) await transaction(pool, (db) => identity.logOut(db, token(request)!));
     reply.clearCookie(identity.sessionCookie, cookie);
     return { ok: true };
   });
-  app.post('/api/sessions/revoke', hidden, async (request, reply) => {
+  app.post('/api/sessions/revoke', async (request, reply) => {
     const result = await transaction(pool, async (db) => {
       await identity.revokeSessions(db, await identity.readSession(db, token(request), true));
       return { message: 'Sesiones revocadas.' };
@@ -450,7 +448,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     reply.clearCookie(identity.sessionCookie, cookie);
     return result;
   });
-  app.get('/api/workspace', hidden, async (request, reply) => {
+  app.get('/api/workspace', async (request, reply) => {
     const { screen } = browserInput(
       z.object({ screen: z.string().max(1200).optional() }),
       request.query,
@@ -488,11 +486,6 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     reply.header('ETag', etag);
     if (ifNoneMatch === etag) return reply.code(304).send();
     return payload;
-  });
-  // The client already polls after an SSE connection ends. Shared push transport belongs to the next phase.
-  app.get('/api/workspace-events', hidden, async (request, reply) => {
-    await useActor(request);
-    return reply.code(204).send();
   });
   app.post('/api/action', { ...rate(120), bodyLimit: 2_100_000 }, async (request) => {
     const { type, payload } = browserInput(commandSchema, request.body);
@@ -549,7 +542,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     }
     return saved;
   });
-  app.get('/api/commands/:key', hidden, async (request) => {
+  app.get('/api/commands/:key', async (request) => {
     const actor = await useActor(request);
     const { key } = browserInput(z.object({ key: c.idempotencyKey }), request.params);
     return required(
@@ -622,14 +615,22 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       .header('Cache-Control', 'no-store')
       .send(file);
   });
-  app.get('/api/diagnostics', hidden, async (request) => {
+  app.get('/api/diagnostics', async (request) => {
     requireRootAdmin(await useActor(request));
     const database = await required(
       pool,
       "SELECT current_setting('server_version') AS version,true AS ok",
       [],
     );
-    return { database, maintenance: { ok: true } };
+    const { rows: migrations } = await pool.query(
+      'SELECT name,applied_at FROM public.alivia_migrations ORDER BY name',
+    );
+    return {
+      database,
+      maintenance: { ok: true },
+      migrations,
+      evidenceStorageConfigured: Boolean(storage),
+    };
   });
 
   async function authorizedDispatch(request: FastifyRequest, id: string) {
@@ -665,16 +666,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       request.query,
     );
     const { actor } = await authorizedDispatch(request, dispatchId);
-    if (at) {
-      const history = await required<{ route: object }>(
-        pool,
-        `SELECT data->'routeAtWithdrawal' AS route FROM migration.sqlite_archive
-          WHERE collection='dispatchHistory' AND legacy_id=$1 AND data->'routeAtWithdrawal' IS NOT NULL`,
-        [dispatchId],
-        'Retiro sin recorrido archivado.',
-      );
-      return history.route;
-    }
+    if (at) fail(404, 'Retiro sin recorrido archivado.');
     return readOnly(pool, async (db) => {
       const data = await scope(db, actor);
       const item = data.dispatches.find((row: { id: string }) => row.id === dispatchId);

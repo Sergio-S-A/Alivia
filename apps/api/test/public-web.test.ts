@@ -31,18 +31,12 @@ import {
   queryPublicTrackingSql,
   queryPublicTransactionsSql,
 } from '../src/modules/transparency/public-web.ts';
-// @ts-expect-error Parity comparison against legacy JS projection on the same PostgreSQL snapshot.
-import { directoryScope } from '../src/browser/directory.mjs';
-// @ts-expect-error Parity comparison against legacy JS projection on the same PostgreSQL snapshot.
-import { logisticsScope } from '../src/browser/logistics.mjs';
-// @ts-expect-error Parity comparison against legacy JS projection on the same PostgreSQL snapshot.
-import * as legacyLedger from '../src/public-ledger.mjs';
 
 const adminUrl = process.env.ALIVIA_TEST_DATABASE_URL;
-const secret = 'test-public-web-sql-parity-secret-32-chars';
+const secret = 'test-public-web-sql-contract-secret-32-chars';
 
 test(
-  'public-web SQL direct queries match legacy public-ledger contract and retire /api/state',
+  'public-web SQL direct queries, 0010 indexes, 0011 legacy cleanup, and retired routes',
   { skip: !adminUrl },
   async () => {
     const tempDb = `alivia_pub_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -56,13 +50,12 @@ test(
       pool,
       origin: 'http://127.0.0.1:4191',
       invitationSecret: secret,
-      docsEnabled: false,
     });
 
     try {
       await migrate(pool);
 
-      // Verify 0010 indexes exist in pg_indexes
+      // Verify 0010 indexes exist and 0011 removed migration schema + legacy columns
       const { rows: idxRows } = await pool.query<{ indexname: string }>(
         `SELECT indexname FROM pg_indexes WHERE indexname = ANY($1::text[])`,
         [
@@ -77,6 +70,19 @@ test(
       );
       assert.equal(idxRows.length, 5);
 
+      const { rows: legacySchemas } = await pool.query(
+        `SELECT schema_name FROM information_schema.schemata WHERE schema_name = 'migration'`,
+      );
+      assert.equal(legacySchemas.length, 0);
+
+      const { rows: legacyCols } = await pool.query(
+        `SELECT column_name FROM information_schema.columns
+         WHERE (table_schema='logistics' AND table_name='dispatches' AND column_name='legacy_public_code')
+            OR (table_schema='logistics' AND table_name='requests' AND column_name='legacy_case_state')
+            OR (table_schema='audit' AND table_name='events' AND column_name='legacy_id')`,
+      );
+      assert.equal(legacyCols.length, 0);
+
       const pass = 'AliviaParity2026!';
       const area = {
         countryCode: 'PE' as const,
@@ -87,8 +93,6 @@ test(
       };
       const loc = { latitude: -5.201467, longitude: -80.622789, reference: 'Castilla centro' };
 
-      // Seed actors & organizations, then execute each lifecycle step in its own transaction
-      // (matching real HTTP requests with distinct occurred_at timestamps).
       const actors = await transaction(pool, async (db) => {
         await bootstrapAdministrator(db, { username: 'root_pub', name: 'Root', password: pass });
         const { actor: admin } = await logIn(db, { username: 'root_pub', password: pass });
@@ -114,7 +118,7 @@ test(
 
         const comAdm = await applyForOrganization(db, comSignup.actor, {
           kind: 'COM',
-          name: 'Comunidad Castilla Norte',
+          name: 'Comunidad Castilla Norte Privada',
           contact: '999111222',
           locality: 'Castilla',
           population: 250,
@@ -125,7 +129,7 @@ test(
 
         const ngoAdm = await applyForOrganization(db, ngoSignup.actor, {
           kind: 'ONG',
-          name: 'ONG Solidaria Piura',
+          name: 'ONG Solidaria Privada',
           contact: '999333444',
           area,
         });
@@ -133,7 +137,7 @@ test(
 
         const briAdm = await applyForOrganization(db, briSignup.actor, {
           kind: 'BRI',
-          name: 'Brigada Norte',
+          name: 'Brigada Norte Privada',
           contact: '999555666',
           area,
         });
@@ -144,7 +148,7 @@ test(
         const { actor: bri } = await logIn(db, { username: 'bri_pub', password: pass });
 
         const center = await savePlace(db, com, {
-          name: 'Local comunal',
+          name: 'Local comunal secreto',
           location: loc,
           function: 'Recepción',
         });
@@ -280,74 +284,112 @@ test(
         }),
       );
 
-      const seeded = {
-        req1Code: req1.code,
-        req2Code: req2.code,
-        dispatch1Code: publicTrackingCode('dispatch', disp1.id),
-      };
+      const dispatch1Code = publicTrackingCode('dispatch', disp1.id);
 
-      // Compare SQL direct output vs legacy public-ledger output on the exact same DB snapshot
-      const legacySnapshot = {
-        ...(await directoryScope(pool, undefined, secret)),
-        ...(await logisticsScope(pool, undefined)),
-      };
+      // Summary totals & redaction
+      const summary = await queryPublicSummarySql(pool);
+      assert.deepEqual(summary.totals, {
+        emergenciesActive: 0,
+        requestsTotal: 2,
+        requestsOpen: 1,
+        requestsAttended: 1,
+        dispatchesActive: 0,
+        dispatchesInTransit: 0,
+        deliveriesConfirmed: 1,
+        unitsRequested: 30,
+        unitsCommitted: 20,
+        unitsDelivered: 18,
+        communitiesReached: 1,
+        organizationsActive: 1,
+        brigadesActive: 1,
+        transactionsTotal: 10,
+      });
+      assert.equal(summary.recentCases.length, 2);
+      const summaryText = JSON.stringify(summary);
+      assert.ok(!summaryText.includes('Privada'));
+      assert.ok(!summaryText.includes('secreto'));
 
-      const legacySummary = legacyLedger.buildPublicSummary(legacySnapshot);
-      const sqlSummary = await queryPublicSummarySql(pool);
-      assert.deepEqual(sqlSummary, legacySummary);
+      // Cases filters & search (including synthetic dispatch code ENV-...)
+      const deliveredCases = await queryPublicCasesSql(pool, {
+        page: 1,
+        pageSize: 12,
+        stage: 'delivered',
+      });
+      assert.equal(deliveredCases.items.length, 1);
+      assert.equal(deliveredCases.items[0].code, req1.code);
+      assert.equal(deliveredCases.items[0].state, 'CON_OBSERVACIONES');
+      assert.deepEqual(deliveredCases.facets.countsByStage, {
+        all: 2,
+        open: 1,
+        transit: 0,
+        delivered: 1,
+      });
 
-      for (const params of [
-        { page: 1, pageSize: 12 },
-        { page: 1, pageSize: 1, stage: 'delivered' },
-        { page: 1, pageSize: 12, stage: 'open' },
-        { page: 1, pageSize: 12, q: 'castilla' },
-        { page: 1, pageSize: 12, q: seeded.dispatch1Code },
-      ]) {
-        const legacyCases = legacyLedger.queryPublicCases(legacySnapshot, params);
-        const sqlCases = await queryPublicCasesSql(pool, params);
-        assert.deepEqual(sqlCases, legacyCases);
-      }
+      const byDispatchSearch = await queryPublicCasesSql(pool, {
+        page: 1,
+        pageSize: 12,
+        q: dispatch1Code,
+      });
+      assert.equal(byDispatchSearch.items.length, 1);
+      assert.equal(byDispatchSearch.items[0].code, req1.code);
 
-      for (const params of [
-        { page: 1, pageSize: 20 },
-        { page: 1, pageSize: 5, category: 'traslados' },
-        { page: 1, pageSize: 5, category: 'entregas' },
-        { page: 1, pageSize: 5, category: 'incidencias' },
-        { page: 1, pageSize: 10, q: seeded.req1Code },
-      ]) {
-        const { csvRows: _lCsv, ...legacyTx } = legacyLedger.queryPublicTransactions(
-          legacySnapshot,
-          params,
-        );
-        const { csvRows: _sCsv, ...sqlTx } = await queryPublicTransactionsSql(pool, params);
-        assert.deepEqual(sqlTx, legacyTx);
-      }
+      // Transactions pagination, category filter, search & CSV
+      const allTx = await queryPublicTransactionsSql(pool, { page: 1, pageSize: 20 });
+      assert.equal(allTx.filteredTotal, 10);
+      assert.equal(allTx.facets.countsByCategory.entregas, 1);
+      assert.equal(allTx.facets.countsByCategory.incidencias, 1);
+      assert.equal(allTx.facets.countsByCategory.solicitudes, 2);
 
-      const legacyCsv = legacyLedger.transactionsToCsv(
-        legacyLedger.queryPublicTransactions(legacySnapshot, {}).csvRows,
-      );
-      const sqlCsv = publicTransactionsToCsv(
+      const onlyDeliveries = await queryPublicTransactionsSql(pool, {
+        page: 1,
+        pageSize: 5,
+        category: 'entregas',
+      });
+      assert.equal(onlyDeliveries.items.length, 1);
+      assert.equal(onlyDeliveries.items[0].units, 18);
+      assert.equal(onlyDeliveries.items[0].hasDifference, true);
+
+      const csv = publicTransactionsToCsv(
         (await queryPublicTransactionsSql(pool, { csv: true })).csvRows,
       );
-      assert.equal(sqlCsv, legacyCsv);
+      assert.match(csv, /^\uFEFFFecha y hora,Categoría,Movimiento,/);
+      assert.ok(csv.includes(req1.code));
+      assert.ok(!csv.includes('Privada'));
 
-      for (const code of [seeded.req1Code, seeded.req2Code, seeded.dispatch1Code]) {
-        const legacyTrack = legacyLedger.buildPublicTracking(legacySnapshot, code);
-        const sqlTrack = await queryPublicTrackingSql(pool, code);
-        assert.deepEqual(sqlTrack, legacyTrack);
-      }
+      // Tracking by both ALV-* and ENV-*
+      const trackByReq = await queryPublicTrackingSql(pool, req1.code);
+      assert.ok(trackByReq);
+      assert.equal(trackByReq.matchedBy, 'request');
+      assert.equal(trackByReq.code, req1.code);
+      assert.equal(trackByReq.unitsDelivered, 18);
+      assert.equal(trackByReq.items[0].differences, 2);
+      assert.equal(trackByReq.dispatches[0].code, dispatch1Code);
 
-      // HTTP checks: retired /api/state returns 404, public routes work & return cache headers
-      const stateRes = await app.inject({ method: 'GET', url: '/api/state' });
-      assert.equal(stateRes.statusCode, 404);
+      const trackByDisp = await queryPublicTrackingSql(pool, dispatch1Code);
+      assert.ok(trackByDisp);
+      assert.equal(trackByDisp.matchedBy, 'dispatch');
+      assert.equal(trackByDisp.focusedDispatchCode, dispatch1Code);
+      assert.equal(trackByDisp.code, req1.code);
+
+      const trackOpen = await queryPublicTrackingSql(pool, req2.code);
+      assert.ok(trackOpen);
+      assert.equal(trackOpen.stage, 1);
+
+      // HTTP routes: retired /api/state, /api/workspace-events, /api/v2/* return 404
+      assert.equal((await app.inject({ method: 'GET', url: '/api/state' })).statusCode, 404);
+      assert.equal(
+        (await app.inject({ method: 'GET', url: '/api/workspace-events' })).statusCode,
+        404,
+      );
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v2/health' })).statusCode, 404);
 
       const trackRes = await app.inject({
         method: 'GET',
-        url: `/api/public/track/${seeded.req1Code}`,
+        url: `/api/public/track/${req1.code}`,
       });
       assert.equal(trackRes.statusCode, 200);
       assert.match(String(trackRes.headers['cache-control']), /public, max-age=15/);
-      assert.equal(trackRes.json().code, seeded.req1Code);
+      assert.equal(trackRes.json().code, req1.code);
 
       const csvRes = await app.inject({
         method: 'GET',
@@ -355,7 +397,7 @@ test(
       });
       assert.equal(csvRes.statusCode, 200);
       assert.match(String(csvRes.headers['content-type']), /text\/csv/);
-      assert.equal(csvRes.body, legacyCsv);
+      assert.equal(csvRes.body, csv);
     } finally {
       await app.close();
       await pool.end();

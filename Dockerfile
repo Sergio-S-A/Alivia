@@ -22,7 +22,6 @@ ENV NODE_ENV=production \
     ALIVIA_API_HOST=0.0.0.0 \
     ALIVIA_SERVE_WEB=true \
     ALIVIA_TRUST_PROXY=true \
-    ALIVIA_DOCS_ENABLED=false \
     ALIVIA_AUTO_MIGRATE=false
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=build /app/apps/web/dist ./apps/web/dist
@@ -30,7 +29,6 @@ COPY apps/api/migrations ./apps/api/migrations
 COPY apps/api/src ./apps/api/src
 COPY apps/api/scripts ./apps/api/scripts
 COPY packages/contracts/src ./packages/contracts/src
-RUN rm -f apps/api/src/production-bootstrap.mjs
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"

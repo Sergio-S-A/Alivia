@@ -136,7 +136,7 @@ interface CaseRow {
   has_interrupted: boolean;
   has_observations: boolean;
   active_dispatches_count: number;
-  dispatch_refs: Array<{ id: string; legacyCode: string | null }>;
+  dispatch_refs: Array<{ id: string }>;
   items_summary: string;
 }
 
@@ -190,7 +190,7 @@ dispatch_agg AS (
     max(greatest(d.created_at, coalesce(d.withdrawn_at, d.created_at), coalesce(d.arrived_at, d.created_at)))
       FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')) AS last_dispatch_at,
     coalesce(
-      jsonb_agg(jsonb_build_object('id', d.id, 'legacyCode', d.legacy_public_code) ORDER BY d.created_at, d.id)
+      jsonb_agg(jsonb_build_object('id', d.id) ORDER BY d.created_at, d.id)
       FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')),
       '[]'::jsonb
     ) AS dispatch_refs
@@ -317,8 +317,8 @@ function classifyCase(row: CaseRow) {
     stageBucket = 'open';
   }
 
-  const dispatchCodes = (row.dispatch_refs ?? []).map(
-    (ref) => ref.legacyCode ?? publicTrackingCode('dispatch', ref.id),
+  const dispatchCodes = (row.dispatch_refs ?? []).map((ref) =>
+    publicTrackingCode('dispatch', ref.id),
   );
 
   return {
@@ -461,17 +461,14 @@ export async function queryPublicCasesSql(
     const { rows: dispatches } = await db.query<{
       id: string;
       request_id: string;
-      legacy_public_code: string | null;
     }>(
-      `SELECT d.id, a.request_id, d.legacy_public_code
+      `SELECT d.id, a.request_id
        FROM logistics.dispatches d
        JOIN logistics.assignments a ON a.id = d.assignment_id
        WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')`,
     );
     dispatchMatchIds = dispatches
-      .filter((d) =>
-        (d.legacy_public_code ?? publicTrackingCode('dispatch', d.id)).toLowerCase().includes(q),
-      )
+      .filter((d) => publicTrackingCode('dispatch', d.id).toLowerCase().includes(q))
       .map((d) => d.request_id);
   }
 
@@ -543,7 +540,6 @@ interface EventRawRow {
   request_code: string;
   district_name: string;
   dispatch_id: string | null;
-  dispatch_legacy_code: string | null;
   fallback_lines: Array<{
     productId: string;
     quantity?: number;
@@ -606,9 +602,7 @@ function projectTransactionRow(
 
   const lines = eventLines ?? row.fallback_lines ?? [];
   const communeName = row.district_name || 'Comunidad';
-  const dispatchCode = row.dispatch_id
-    ? (row.dispatch_legacy_code ?? publicTrackingCode('dispatch', row.dispatch_id))
-    : null;
+  const dispatchCode = row.dispatch_id ? publicTrackingCode('dispatch', row.dispatch_id) : null;
 
   let code: string | null;
   let trackCode: string | null = row.request_code;
@@ -743,7 +737,6 @@ const EVENT_JOIN_SELECT = `
     r.public_code AS request_code,
     t.name AS district_name,
     coalesce(d_direct.id, d_receipt.id) AS dispatch_id,
-    coalesce(d_direct.legacy_public_code, d_receipt.legacy_public_code) AS dispatch_legacy_code,
     CASE
       WHEN e.event_type IN ('SOLICITUD_PRESENTADA', 'SOLICITUD_CORREGIDA') THEN (
         SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
@@ -955,37 +948,19 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
       requestId = match?.id ?? null;
     }
   } else {
-    const { rows } = await db.query<{
+    const { rows: allDispatches } = await db.query<{
       id: string;
       request_id: string;
-      legacy_public_code: string | null;
     }>(
-      `SELECT d.id, a.request_id, d.legacy_public_code
+      `SELECT d.id, a.request_id
        FROM logistics.dispatches d
-       JOIN logistics.assignments a ON a.id = d.assignment_id
-       WHERE d.legacy_public_code = $1`,
-      [normalized],
+       JOIN logistics.assignments a ON a.id = d.assignment_id`,
     );
-    let found: { id: string; request_id: string; legacy_public_code: string | null } | undefined =
-      rows[0];
-    if (!found) {
-      const { rows: allDispatches } = await db.query<{
-        id: string;
-        request_id: string;
-        legacy_public_code: string | null;
-      }>(
-        `SELECT d.id, a.request_id, d.legacy_public_code
-         FROM logistics.dispatches d
-         JOIN logistics.assignments a ON a.id = d.assignment_id`,
-      );
-      found = allDispatches.find(
-        (d) => (d.legacy_public_code ?? publicTrackingCode('dispatch', d.id)) === normalized,
-      );
-    }
+    const found = allDispatches.find((d) => publicTrackingCode('dispatch', d.id) === normalized);
     if (found) {
       requestId = found.request_id;
       matchedBy = 'dispatch';
-      focusedDispatchCode = found.legacy_public_code ?? publicTrackingCode('dispatch', found.id);
+      focusedDispatchCode = publicTrackingCode('dispatch', found.id);
     }
   }
 
@@ -1039,7 +1014,6 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   const { rows: dispatchesRaw } = await db.query<{
     id: string;
     assignment_id: string;
-    legacy_public_code: string | null;
     state: string;
     created_at: Date;
     accepted_by: string | null;
@@ -1049,7 +1023,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     lines: Array<{ productId: string; sent: number; returned: number; lost: number }>;
     planned_lines: Array<{ productId: string; quantity: number }>;
   }>(
-    `SELECT d.id, d.assignment_id, d.legacy_public_code, d.state, d.created_at, d.accepted_by,
+    `SELECT d.id, d.assignment_id, d.state, d.created_at, d.accepted_by,
       d.withdrawn_at, d.arrived_at,
       (SELECT count(*)::int FROM audit.events e
         WHERE e.entity_id = d.id AND e.event_type IN ('INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')) AS incidents_count,
@@ -1346,7 +1320,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
       ? x.lines.filter((l) => l.sent > 0).map((l) => ({ productId: l.productId, quantity: l.sent }))
       : x.planned_lines;
     return {
-      code: x.legacy_public_code ?? publicTrackingCode('dispatch', x.id),
+      code: publicTrackingCode('dispatch', x.id),
       state: x.state,
       stateLabel:
         receipt && receipt.final

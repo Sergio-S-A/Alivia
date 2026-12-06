@@ -1,74 +1,8 @@
-import type { z } from 'zod';
-import type { publicCase, publicEvent, Pagination } from '@alivia/contracts/api';
-import { fail, readPage, required, type Queryable } from '../../infra/database.ts';
+import { fail, required, type Queryable } from '../../infra/database.ts';
 import { need, type Actor } from '../identity/permissions.ts';
 
-// @ts-expect-error The existing document generator is also used by the SQLite application.
+// @ts-expect-error Document generator will be migrated to TypeScript in a subsequent cleanup.
 import { manifest, deliveryAct } from '../../documents.mjs';
-
-type PublicCase = z.infer<typeof publicCase>;
-type PublicEvent = z.infer<typeof publicEvent>;
-const stages = `CASE
-  WHEN EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
-    JOIN logistics.receipts x ON x.dispatch_id=d.id WHERE a.request_id=r.id) THEN 'delivered'
-  WHEN r.legacy_case_state='FINALIZADA' THEN 'closed'
-  WHEN EXISTS (SELECT 1 FROM logistics.assignments a JOIN logistics.dispatches d ON d.assignment_id=a.id
-    WHERE a.request_id=r.id AND d.state IN ('EN_TRANSITO','LLEGADA_REGISTRADA','INTERRUMPIDO') AND d.withdrawn_at IS NOT NULL)
-    THEN 'transit'
-  ELSE 'open' END`;
-const cases = `SELECT r.public_code AS code,t.name AS district,
-  to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt",
-  ${stages} AS stage, COALESCE((
-    SELECT jsonb_agg(jsonb_build_object('productId',b.product_id,'name',p.name,'requested',b.quantity,
-      'committed',b.committed,'received',b.received) ORDER BY p.id)
-    FROM logistics.request_balances b JOIN logistics.products p ON p.id=b.product_id WHERE b.request_id=r.id AND b.quantity>0),'[]') AS lines
-  FROM logistics.requests r JOIN org.organizations o ON o.id=r.community_id JOIN territory.districts t ON t.code=o.district_code`;
-const events = `SELECT e.seq::text AS seq,to_char(e.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
-   e.public_category AS category,e.event_type AS type,r.public_code AS "trackingCode"
-   FROM audit.events e JOIN logistics.requests r ON r.id=e.request_id WHERE e.public_category IS NOT NULL`;
-
-export async function listCases(db: Queryable, page: Pagination, stage?: string) {
-  return readPage<PublicCase>(db, page, {
-    sql: `SELECT * FROM (${cases}) c WHERE $1::text IS NULL OR stage=$1`,
-    order: '"createdAt" DESC,code',
-    values: [stage ?? null],
-  });
-}
-export async function trackCase(db: Queryable, code: string) {
-  const result = await required<PublicCase>(
-    db,
-    cases +
-      ` WHERE r.public_code=$1 OR r.id=(
-        SELECT a.request_id FROM logistics.dispatches d
-        JOIN logistics.assignments a ON a.id=d.assignment_id WHERE d.legacy_public_code=$1
-      )`,
-    [code.toUpperCase()],
-    'No se encontró ese código de seguimiento.',
-  );
-  const { rows } = await db.query<PublicEvent>(
-    `SELECT at,category,type,"trackingCode" FROM (${events}) e WHERE "trackingCode"=$1 ORDER BY seq::bigint DESC LIMIT 50`,
-    [result.code],
-  );
-  return { ...result, events: rows };
-}
-export async function listPublicEvents(db: Queryable, page: Pagination, category?: string) {
-  return readPage<PublicEvent>(db, page, {
-    sql: `SELECT * FROM (${events}) e WHERE $1::text IS NULL OR category=$1`,
-    order: 'seq::bigint DESC',
-    values: [category ?? null],
-  });
-}
-
-export function publicCsv(rows: PublicEvent[]) {
-  const cell = (input: string) =>
-    '"' + input.replace(/"/g, '""').replace(/^([=+@\-\t\r\n])/, "'$1") + '"';
-  return (
-    [
-      'Fecha,Categoría,Registro,Seguimiento',
-      ...rows.map((e) => [e.at, e.category, e.type, e.trackingCode].map(cell).join(',')),
-    ].join('\r\n') + '\r\n'
-  );
-}
 
 interface ExportRow {
   id: string;
@@ -92,6 +26,7 @@ interface ExportRow {
   observation: string;
   evidence_name: string | null;
 }
+
 interface ExportLine {
   productId: string;
   name: string;
@@ -104,6 +39,7 @@ interface ExportLine {
   reason: string;
   excludedBeforeReceipt: number;
 }
+
 export async function receiptDocument(db: Queryable, actor: Actor, id: string, excel: boolean) {
   const communityId = need(actor, 'COM', 'receipts');
   const row = await required<ExportRow>(

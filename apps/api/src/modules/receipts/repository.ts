@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { evidenceUpload, receive, replacement } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
 import { dispatchLines, lockDispatch } from '../dispatch/repository.ts';
-import { requestRecord, requireOpenDemand } from '../requests/repository.ts';
+import { requestRecord } from '../requests/repository.ts';
 import { need, type Actor } from '../identity/permissions.ts';
 import { fail, required, type PoolClient, type Queryable } from '../../infra/database.ts';
 import type { Attachment, ObjectStorage } from '../../infra/storage.ts';
@@ -27,7 +27,7 @@ async function writableDispatch(db: Queryable, actor: Actor, id: string) {
     db,
     `SELECT d.id,d.state FROM logistics.dispatches d
     JOIN logistics.assignments a ON a.id=d.assignment_id JOIN logistics.requests r ON r.id=a.request_id
-    WHERE d.id=$1 AND r.community_id=$2 AND r.legacy_case_state IS DISTINCT FROM 'FINALIZADA'`,
+    WHERE d.id=$1 AND r.community_id=$2`,
     [id, communityId],
     'Recepción no disponible para esta comunidad.',
   );
@@ -295,7 +295,7 @@ export async function authorizeReplacement(
   );
   await writableDispatch(db, actor, initial.dispatch_id);
   const { assignment } = await lockDispatch(db, initial.dispatch_id);
-  requireOpenDemand(await requestRecord(db, assignment.request_id));
+  await requestRecord(db, assignment.request_id);
   const member = await required<{ responsible: boolean }>(
     db,
     'SELECT responsible FROM org.memberships WHERE id=$1',
