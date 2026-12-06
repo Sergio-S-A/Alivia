@@ -1,8 +1,16 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import * as c from '@alivia/contracts/api';
 import { fail, required, transaction, type Pool, type PoolClient } from '../infra/database.ts';
+import {
+  createPublicCache,
+  readPublicStamp,
+  readWorkspaceStamp,
+  weakEtag,
+  type PublicReadCache,
+  type WorkspaceStamp,
+} from '../infra/read-cache.ts';
 import type { ObjectStorage } from '../infra/storage.ts';
 import * as identity from '../modules/identity/repository.ts';
 import { idempotent } from '../modules/audit/repository.ts';
@@ -45,6 +53,7 @@ interface BrowserOptions {
   storage?: ObjectStorage;
   setupToken?: string;
   adminUsername?: string;
+  publicCache?: PublicReadCache;
 }
 
 const commandSchema = z.strictObject({ type: z.string().regex(/^[A-Z_]{1,96}$/), payload: c.row });
@@ -64,8 +73,9 @@ const rate = (
   ...hidden,
   config: { rateLimit: { max, timeWindow, ...(keyGenerator ? { keyGenerator } : {}) } },
 });
-const weakEtag = (value: string) =>
-  `W/"${createHash('sha256').update(value).digest('base64url').slice(0, 24)}"`;
+const PUBLIC_JSON_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=30';
+const TERRITORY_CACHE_CONTROL = 'public, max-age=86400';
+const TERRITORY_LOCATE_CACHE_CONTROL = 'public, max-age=3600';
 const queryShape = z.object({
   page: c.pagination.shape.page,
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
@@ -77,6 +87,7 @@ const queryShape = z.object({
 
 export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   const { pool, origin, invitationSecret: secret, storage, setupToken } = options;
+  const publicCache = options.publicCache ?? createPublicCache();
   const cookie = {
     path: '/',
     httpOnly: true,
@@ -101,10 +112,68 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   });
   const publicRead = <T>(project: (data: Awaited<ReturnType<typeof scope>>) => T) =>
     readOnly(pool, async (db) => project(await scope(db)));
+  const sendPublicJson = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    cacheKey: string,
+    project: (data: Awaited<ReturnType<typeof scope>>) => unknown,
+    notFoundMessage?: string,
+  ) => {
+    const result = await publicCache.serve(cacheKey, request.headers['if-none-match'], pool, () =>
+      readOnly(pool, async (db) => {
+        const stamp = await readPublicStamp(db);
+        const snapshot = await scope(db);
+        const payload = project(snapshot);
+        if (!payload) return null;
+        return { payload, stamp };
+      }),
+    );
+    if (result.status === 'not_found') fail(404, notFoundMessage ?? 'Recurso no disponible.');
+    reply
+      .type('application/json; charset=utf-8')
+      .header('Cache-Control', PUBLIC_JSON_CACHE_CONTROL)
+      .header('ETag', result.etag);
+    if (result.status === 'not_modified') return reply.code(304).send();
+    return reply.send(result.body);
+  };
+  const sendStaticJson = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    payload: unknown,
+    cacheControl: string,
+  ) => {
+    const body = JSON.stringify(payload);
+    const etag = weakEtag(body);
+    reply
+      .type('application/json; charset=utf-8')
+      .header('Cache-Control', cacheControl)
+      .header('ETag', etag);
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    return reply.send(body);
+  };
+  const workspaceEtag = (
+    stamp: WorkspaceStamp,
+    day: string,
+    path: string,
+    user: ReturnType<typeof browserUser>,
+    contexts: Actor['contexts'],
+  ) =>
+    weakEtag(
+      JSON.stringify({
+        v: 2,
+        stamp,
+        day,
+        path,
+        user,
+        contexts,
+        routingEnabled: map.routingEnabled,
+      }),
+    );
 
+  app.get('/api/live', hidden, async () => ({ ok: true }));
   app.get('/api/health', hidden, async () => {
     await browserInstallation(pool);
-    return { ok: true, database: 'PostgreSQL 16' };
+    return { ok: true };
   });
   app.get('/api/public-status', hidden, async () => {
     const setupPending =
@@ -117,28 +186,55 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       trainingWorkspace: false,
     };
   });
-  app.get('/api/public/summary', rate(90), () => publicRead(publicLedger.buildPublicSummary));
-  app.get('/api/public/cases', rate(90), (request) => {
+  app.get('/api/public/summary', rate(90), (request, reply) =>
+    sendPublicJson(request, reply, 'summary', publicLedger.buildPublicSummary),
+  );
+  app.get('/api/public/cases', rate(90), (request, reply) => {
     const query = browserInput(queryShape, request.query);
-    return publicRead((snapshot) => publicLedger.queryPublicCases(snapshot, query));
+    const key = `cases:${JSON.stringify({
+      page: query.page,
+      pageSize: query.pageSize ?? null,
+      q: query.q ?? '',
+      stage: query.stage ?? '',
+    })}`;
+    return sendPublicJson(request, reply, key, (snapshot) =>
+      publicLedger.queryPublicCases(snapshot, query),
+    );
   });
   app.get('/api/public/transactions', rate(60), async (request, reply) => {
     const query = browserInput(queryShape, request.query);
-    const { csvRows, ...payload } = await publicRead((snapshot) =>
-      publicLedger.queryPublicTransactions(snapshot, query),
-    );
-    if (query.format === 'csv')
+    if (query.format === 'csv') {
+      const { csvRows } = await publicRead((snapshot) =>
+        publicLedger.queryPublicTransactions(snapshot, query),
+      );
       return reply
         .type('text/csv; charset=utf-8')
         .header('Content-Disposition', 'attachment; filename="alivia-transacciones.csv"')
         .send(publicLedger.transactionsToCsv(csvRows));
-    return payload;
+    }
+    const key = `tx:${JSON.stringify({
+      page: query.page,
+      pageSize: query.pageSize ?? null,
+      q: query.q ?? '',
+      category: query.category ?? '',
+    })}`;
+    return sendPublicJson(request, reply, key, (snapshot) => {
+      const { csvRows: _csvRows, ...payload } = publicLedger.queryPublicTransactions(
+        snapshot,
+        query,
+      );
+      return payload;
+    });
   });
-  app.get('/api/public/track/:code', rate(30), async (request) => {
+  app.get('/api/public/track/:code', rate(30), async (request, reply) => {
     const { code } = browserInput(c.publicCode, request.params);
-    const result = await publicRead((snapshot) => publicLedger.buildPublicTracking(snapshot, code));
-    if (!result) fail(404, 'No encontramos una solicitud o entrega con ese código.');
-    return result;
+    return sendPublicJson(
+      request,
+      reply,
+      `track:${code}`,
+      (snapshot) => publicLedger.buildPublicTracking(snapshot, code),
+      'No encontramos una solicitud o entrega con ese código.',
+    );
   });
 
   app.get('/api/territory/search', rate(120), (request, reply) => {
@@ -146,10 +242,9 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       z.object({ q: z.string().trim().max(120).optional() }),
       request.query,
     );
-    reply.header('Cache-Control', 'public, max-age=3600');
-    return searchPiuraTerritory(q ?? '');
+    return sendStaticJson(request, reply, searchPiuraTerritory(q ?? ''), TERRITORY_CACHE_CONTROL);
   });
-  app.get('/api/territory/locate', rate(120), (request) => {
+  app.get('/api/territory/locate', rate(120), (request, reply) => {
     const { lat, lng } = browserInput(
       z.object({
         lat: z.coerce.number().min(-90).max(90),
@@ -157,9 +252,14 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       }),
       request.query,
     );
-    return locatePiuraPoint(lat, lng);
+    return sendStaticJson(
+      request,
+      reply,
+      locatePiuraPoint(lat, lng),
+      TERRITORY_LOCATE_CACHE_CONTROL,
+    );
   });
-  app.get('/api/territory/:level', rate(90), (request) => {
+  app.get('/api/territory/:level', rate(90), (request, reply) => {
     const { level } = browserInput(
       z.object({ level: z.enum(['departments', 'provinces', 'districts']) }),
       request.params,
@@ -173,21 +273,19 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       }),
       request.query,
     );
-    return administrativeList(level, parent);
+    return sendStaticJson(
+      request,
+      reply,
+      administrativeList(level, parent),
+      TERRITORY_CACHE_CONTROL,
+    );
   });
   app.get('/api/territory/district/:code', rate(90), (request, reply) => {
     const { code } = browserInput(
       z.object({ code: z.string().regex(/^20\d{4}$/) }),
       request.params,
     );
-    const body = JSON.stringify(districtGeometry(code));
-    const etag = weakEtag(body);
-    reply
-      .type('application/json; charset=utf-8')
-      .header('Cache-Control', 'public, max-age=3600')
-      .header('ETag', etag);
-    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
-    return reply.send(body);
+    return sendStaticJson(request, reply, districtGeometry(code), TERRITORY_CACHE_CONTROL);
   });
 
   app.post(
@@ -242,6 +340,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
           credentials,
         ),
       );
+      publicCache.invalidate();
       reply.setCookie(identity.sessionCookie, session.token, cookie);
       return { user: browserUser(session.actor) };
     }
@@ -252,6 +351,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
         await identity.addBrowserAccess(db, result.actor, role, body.username);
       return result;
     });
+    publicCache.invalidate();
     reply.setCookie(identity.sessionCookie, session.token, cookie);
     return { user: browserUser(session.actor) };
   });
@@ -284,6 +384,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       ),
     );
     const session = await identity.authenticate(pool, { username, password: input.password });
+    publicCache.invalidate();
     reply.setCookie(identity.sessionCookie, session.token, cookie);
     return { user: browserUser(session.actor) };
   });
@@ -353,33 +454,40 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     return result;
   });
   app.get('/api/workspace', hidden, async (request, reply) => {
-    const payload = await readOnly(pool, async (db) => {
-      const actor = await identity.readSession(db, token(request));
-      const { screen } = browserInput(
-        z.object({ screen: z.string().max(1200).optional() }),
-        request.query,
-      );
+    const { screen } = browserInput(
+      z.object({ screen: z.string().max(1200).optional() }),
+      request.query,
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    const ifNoneMatch = request.headers['if-none-match'];
+    if (ifNoneMatch) {
+      const [actor, stamp] = await Promise.all([useActor(request), readWorkspaceStamp(pool)]);
       const user = browserUser(actor);
       const path = workspaceLocation(screen, user);
-      const { revision } = await required<{ revision: string }>(
-        db,
-        'SELECT coalesce(max(seq),0)::text AS revision FROM audit.events',
-        [],
-      );
+      const fastEtag = workspaceEtag(stamp, day, path, user, actor.contexts);
+      if (ifNoneMatch === fastEtag) {
+        reply.header('ETag', fastEtag);
+        return reply.code(304).send();
+      }
+    }
+    const { payload, etag } = await readOnly(pool, async (db) => {
+      const actor = await identity.readSession(db, token(request));
+      const user = browserUser(actor);
+      const path = workspaceLocation(screen, user);
+      const stamp = await readWorkspaceStamp(db);
+      const data = await scope(db, actor);
       return {
-        ...projectWorkspace(await scope(db, actor), user, path, revision),
-        map,
-        demoMode: false,
-        simulatedOperations: false,
+        payload: {
+          ...projectWorkspace(data, user, path, stamp.revision),
+          map,
+          demoMode: false,
+          simulatedOperations: false,
+        },
+        etag: workspaceEtag(stamp, day, path, user, actor.contexts),
       };
     });
-    const etagPayload = {
-      ...payload,
-      workspace: { ...payload.workspace, generatedAt: '' },
-    };
-    const etag = weakEtag(JSON.stringify(etagPayload));
     reply.header('ETag', etag);
-    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    if (ifNoneMatch === etag) return reply.code(304).send();
     return payload;
   });
   // The client already polls after an SSE connection ends. Shared push transport belongs to the next phase.
@@ -440,6 +548,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
           ),
       );
     });
+    publicCache.invalidate();
     if (
       committedActor &&
       isInvitationCommand(type) &&

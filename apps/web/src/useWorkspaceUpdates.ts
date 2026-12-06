@@ -1,5 +1,8 @@
 import { useEffect, useRef } from 'react';
 
+const POLL_INTERVAL_MS = 30_000;
+const FOCUS_COOLDOWN_MS = 5_000;
+
 export function useWorkspaceUpdates(
   screen: string | null,
   identity: string | undefined,
@@ -11,25 +14,23 @@ export function useWorkspaceUpdates(
 
   useEffect(() => {
     if (!identity || !screen) return;
-    let source: EventSource | undefined;
-    let connected = false,
-      openedOnce = false,
-      retryAt = 0,
-      refreshTimer: number | undefined;
-    let pending = false,
-      refreshing = false,
-      disposed = false;
+    let refreshTimer: number | undefined;
+    let pending = false;
+    let refreshing = false;
+    let disposed = false;
+    let lastRefreshAt = Date.now();
     const visible = () => document.visibilityState === 'visible' && navigator.onLine;
 
     function flush() {
       refreshTimer = undefined;
       if (disposed || !visible() || !pending || refreshing) return;
       if (!callbacks.current.canRefresh()) {
-        refreshTimer = window.setTimeout(flush, 300);
+        refreshTimer = window.setTimeout(flush, 500);
         return;
       }
       pending = false;
       refreshing = true;
+      lastRefreshAt = Date.now();
       void callbacks.current
         .refresh()
         .catch(() => {})
@@ -44,69 +45,32 @@ export function useWorkspaceUpdates(
       if (!refreshing && refreshTimer === undefined) refreshTimer = window.setTimeout(flush, 200);
     }
 
-    function close() {
-      source?.close();
-      source = undefined;
-      connected = false;
-    }
-
-    function connect() {
-      if (!visible() || source || Date.now() < retryAt || typeof EventSource === 'undefined')
-        return;
-      const stream = new EventSource(`/api/workspace-events?screen=${encodeURIComponent(screen!)}`);
-      source = stream;
-      stream.onopen = () => {
-        if (source !== stream) return;
-        connected = true;
-        openedOnce = true;
-        // Catch the gap between the previous workspace read and subscribing.
-        enqueueRefresh();
-      };
-      stream.addEventListener('workspace', () => {
-        if (source === stream) enqueueRefresh();
-      });
-      stream.onerror = () => {
-        if (source !== stream) return;
-        const wasOpen = connected;
-        close();
-        retryAt = Date.now() + (openedOnce ? 30_000 + Math.floor(Math.random() * 15_000) : 300_000);
-        if (wasOpen && visible()) enqueueRefresh();
-      };
-    }
-
-    function visibility() {
-      if (!visible()) {
-        close();
-        return;
-      }
-      connect();
+    function onVisibilityOrFocus() {
+      if (!visible()) return;
+      if (Date.now() - lastRefreshAt < FOCUS_COOLDOWN_MS) return;
       enqueueRefresh();
     }
 
-    function online() {
-      retryAt = 0;
-      visibility();
+    function onOnline() {
+      if (!visible()) return;
+      enqueueRefresh();
     }
 
-    connect();
     const timer = window.setInterval(() => {
-      if (!visible() || connected) return;
-      connect();
+      if (!visible()) return;
       enqueueRefresh();
-    }, 15_000);
-    document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('focus', visibility);
-    window.addEventListener('offline', visibility);
-    window.addEventListener('online', online);
+    }, POLL_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+    window.addEventListener('online', onOnline);
     return () => {
       disposed = true;
-      close();
       window.clearTimeout(refreshTimer);
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('focus', visibility);
-      window.removeEventListener('offline', visibility);
-      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      window.removeEventListener('online', onOnline);
     };
   }, [screen, identity]);
 }

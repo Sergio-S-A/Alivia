@@ -116,8 +116,8 @@ export default function PublicTransactions({ search }: { search: string }) {
       qs.set('pageSize', String(pageSize));
       try {
         const [summaryRes, txRes] = await Promise.all([
-          fetch('/api/public/summary', { signal: controller.signal, cache: 'no-store' }),
-          fetch(`/api/public/transactions?${qs}`, { signal: controller.signal, cache: 'no-store' }),
+          fetch('/api/public/summary', { signal: controller.signal }),
+          fetch(`/api/public/transactions?${qs}`, { signal: controller.signal }),
         ]);
         if (controller.signal.aborted) return;
         if (summaryRes.ok) {
@@ -144,23 +144,25 @@ export default function PublicTransactions({ search }: { search: string }) {
   );
 
   useEffect(() => {
+    let lastRefreshAt = Date.now();
+    const triggerRefresh = (force = false) => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (!force && Date.now() - lastRefreshAt < 10_000) return;
+      lastRefreshAt = Date.now();
+      void loadAll(true);
+    };
     void loadAll(false);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        void loadAll(true);
-      }
-    }, 12_000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        void loadAll(true);
-      }
-    };
+      triggerRefresh(true);
+    }, 45_000);
+    const onVisible = () => triggerRefresh(false);
+    const onOnline = () => triggerRefresh(true);
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', onVisible);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', onVisible);
+      window.removeEventListener('online', onOnline);
       activeRequest.current?.abort();
     };
   }, [loadAll]);
