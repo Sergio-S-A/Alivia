@@ -28,7 +28,6 @@ try {
     webDirectory,
     setupToken: options.setupToken,
     adminUsername: options.adminUsername,
-    docsEnabled: options.docsEnabled,
     trustProxy: options.trustProxy,
     log: true,
   });

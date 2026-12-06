@@ -15,15 +15,20 @@ Si quieres participar, crea una cuenta personal. Con ella puedes acceder a los e
 
 ## Probar y contribuir
 
-Usa la versión de Node.js indicada en `.nvmrc`. Desde la raíz del repositorio, ejecuta estos comandos para abrir la demo con datos de práctica.
+Usa la versión de Node.js indicada en `.nvmrc` y PostgreSQL 16. Desde la raíz del repositorio, levanta PostgreSQL local, aplica migraciones y abre la aplicación:
 
 ```bash
 npm ci
-npm run demo
+docker compose --profile desarrollo up -d --wait postgres
+export ALIVIA_DATABASE_URL=postgresql://alivia:alivia_dev@127.0.0.1:5434/alivia_dev
+export ALIVIA_INVITATION_SECRET="$(openssl rand -hex 32)"
+npm run db:migrate:postgres
+npm run build
+npm run web:postgres
 ```
 
-[Abrir la demo local](http://127.0.0.1:4173/)
+[Abrir Alivía local](http://127.0.0.1:4191/)
 
 Para contribuir, crea una rama desde `desarrollo` y abre tu propuesta hacia esa rama. Describe cada cambio con un mensaje del tipo `tipo(alcance): cambio verificable`.
 
-[Guía de operación](docs/OPERACION.md) · [Guía de la API y pruebas en Scalar](docs/API-POSTGRESQL.md)
+[Guía de operación](docs/OPERACION.md) · [Guía de la API y PostgreSQL](docs/API-POSTGRESQL.md)

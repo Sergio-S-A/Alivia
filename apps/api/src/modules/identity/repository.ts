@@ -472,16 +472,6 @@ async function liveInvitation(db: Queryable, token: string, lock: boolean) {
   await inviteAuthorized(db, invite);
   return invite;
 }
-export async function previewInvite(db: Queryable, value: string) {
-  const invite = await liveInvitation(db, value, false);
-  return {
-    role: invite.kind ?? 'ADMIN',
-    adminLevel: invite.invite_admin_level,
-    organizationId: invite.organization_id,
-    expiresAt: invite.expires_at.toISOString(),
-  };
-}
-
 export async function browserInvitation(db: Queryable, value: string) {
   const invite = await liveInvitation(db, value, false);
   const {
@@ -779,11 +769,6 @@ export async function addBrowserAccess(db: PoolClient, actor: Actor, role: Role,
   );
   await audit(db, actor, 'USUARIO_DE_ACCESO_REGISTRADO', actor.id, { data: { role } });
   return { id: actor.id };
-}
-
-export async function registerAccount(pool: Pool, input: z.infer<typeof register>) {
-  const credentials = await hashPassword(input.password);
-  return transaction(pool, (client) => signUp(client, input, credentials));
 }
 
 export async function registerAdminOperator(

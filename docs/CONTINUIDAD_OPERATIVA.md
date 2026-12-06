@@ -13,4 +13,4 @@ Los borradores se guardan en IndexedDB y se reabren con la misma cuenta autoriza
 
 La página pública de desconexión es el único recurso que guarda el Service Worker en su caché. Al volver la red, la aplicación consulta al servidor y comprueba los permisos antes de reabrir información de trabajo.
 
-Las bandejas visibles se actualizan por HTTP cada 15 segundos en PostgreSQL. En SQLite pueden recibir avisos SSE cuando cambia su proyección autorizada. La pantalla conserva su edición y recupera la información por HTTP. Las actualizaciones se pausan cuando la pestaña está oculta o pierde la conexión.
+Las bandejas visibles se actualizan por HTTP cada 15 segundos con validación por `ETag`. La pantalla conserva su edición y recupera la información por HTTP. Las actualizaciones se pausan cuando la pestaña está oculta o pierde la conexión.

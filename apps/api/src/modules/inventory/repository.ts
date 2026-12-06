@@ -12,7 +12,7 @@ import {
 import { audit } from '../audit/repository.ts';
 import { need, type Actor } from '../identity/permissions.ts';
 import { organization, usePlace } from '../organizations/repository.ts';
-import { requestBalance, requestRecord, requireOpenDemand } from '../requests/repository.ts';
+import { requestBalance, requestRecord } from '../requests/repository.ts';
 import { fail, required, type PoolClient, type Queryable } from '../../infra/database.ts';
 
 export interface Assignment {
@@ -177,9 +177,7 @@ export async function assignmentRecord(db: Queryable, id: string) {
 
 export async function lockAssignment(db: PoolClient, id: string) {
   const current = await assignmentRecord(db, id);
-  const request = await requestRecord(db, current.request_id, true);
-  if (request.legacy_case_state === 'FINALIZADA')
-    fail(409, 'El expediente histórico está cerrado.');
+  await requestRecord(db, current.request_id, true);
   return required<Assignment>(
     db,
     'SELECT id,request_id,ngo_id,warehouse_id,version,state,prepared_at FROM logistics.assignments WHERE id=$1 FOR UPDATE',
@@ -297,7 +295,6 @@ export async function commit(
 ) {
   const ngoId = need(actor, 'ONG', 'contributions');
   const request = await requestRecord(db, requestId, true);
-  requireOpenDemand(request);
   if (request.version !== input.version) fail(409, 'La solicitud cambió. Revisa su versión.');
   if (!(await organization(db, request.community_id, true)).active)
     fail(409, 'La comunidad está desactivada.');

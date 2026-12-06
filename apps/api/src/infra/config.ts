@@ -48,7 +48,7 @@ const trustProxySchema = z.preprocess(
   ),
 );
 
-function buildEnvSchema(defaultDocsEnabled: boolean) {
+function buildEnvSchema() {
   return z
     .object({
       ALIVIA_DATABASE_URL: databaseUrl,
@@ -66,13 +66,11 @@ function buildEnvSchema(defaultDocsEnabled: boolean) {
       ALIVIA_AUTO_MIGRATE: booleanFlag(false),
       ALIVIA_SETUP_TOKEN: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
       ALIVIA_ADMIN_USERNAME: z.preprocess(emptyToUndefined, usernameSchema.optional()),
-      ALIVIA_DOCS_ENABLED: booleanFlag(defaultDocsEnabled),
       ALIVIA_TRUST_PROXY: trustProxySchema,
       ALIVIA_DB_POOL_MAX: z.preprocess(
         emptyToUndefined,
         z.coerce.number().int().min(2).max(100).default(8),
       ),
-      ALIVIA_LOCAL_REVIEW: booleanFlag(false),
       ALIVIA_R2_ENDPOINT: z.preprocess(emptyToUndefined, z.url().optional()),
       ALIVIA_R2_BUCKET: z.preprocess(emptyToUndefined, z.string().min(3).optional()),
       ALIVIA_R2_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -103,7 +101,7 @@ function buildEnvSchema(defaultDocsEnabled: boolean) {
 }
 
 export function config(env: NodeJS.ProcessEnv) {
-  const parsed = buildEnvSchema(env.NODE_ENV !== 'production').safeParse(env);
+  const parsed = buildEnvSchema().safeParse(env);
   if (!parsed.success)
     throw new Error(
       'Configuración inválida: ' +
@@ -131,8 +129,6 @@ export function config(env: NodeJS.ProcessEnv) {
           secretAccessKey: value.ALIVIA_R2_SECRET_ACCESS_KEY,
         }
       : undefined;
-  const localReview =
-    value.ALIVIA_LOCAL_REVIEW && ['127.0.0.1', 'localhost', '[::1]'].includes(host);
   return {
     database: value.ALIVIA_DATABASE_URL,
     invitationSecret: value.ALIVIA_INVITATION_SECRET,
@@ -144,10 +140,7 @@ export function config(env: NodeJS.ProcessEnv) {
     autoMigrate: value.ALIVIA_AUTO_MIGRATE,
     setupToken: value.ALIVIA_SETUP_TOKEN,
     adminUsername: value.ALIVIA_ADMIN_USERNAME,
-    docsEnabled: value.ALIVIA_DOCS_ENABLED,
     trustProxy: value.ALIVIA_TRUST_PROXY,
     dbPoolMax: value.ALIVIA_DB_POOL_MAX,
-    localReview,
-    review: localReview,
   };
 }

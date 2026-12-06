@@ -21,10 +21,10 @@ export async function logisticsScope(db, actor) {
     db,
     `SELECT r.id,r.public_code,r.community_id,r.center_id,r.destination_name,
     r.destination_latitude,r.destination_longitude,r.destination_reference,r.population,r.situation,
-    r.justification,r.version,r.created_at,r.legacy_case_state,u.id AS author_id,u.name AS author_name
+    r.justification,r.version,r.created_at,u.id AS author_id,u.name AS author_name
     FROM logistics.requests r JOIN identity.users u ON u.id=r.created_by
     WHERE $1='PUBLIC' OR $1='COM' AND r.community_id=$2 OR $1='ONG' AND (
-      r.legacy_case_state IS NULL AND EXISTS (
+      EXISTS (
         SELECT 1 FROM logistics.request_lines rl
         WHERE rl.request_id=r.id AND rl.quantity>0
           AND rl.quantity > greatest(
@@ -196,7 +196,7 @@ export async function logisticsScope(db, actor) {
       publicCode: row.public_code,
       communeId: row.community_id,
       emergencyId: null,
-      historicalState: row.legacy_case_state,
+      historicalState: null,
       destination: role === 'PUBLIC' ? undefined : destination(row),
       submittedBy: role === 'COM' ? { id: row.author_id, name: row.author_name } : undefined,
       version: row.version,
@@ -263,8 +263,8 @@ export async function logisticsScope(db, actor) {
             }));
       return {
         id: row.id,
-        code: row.legacy_public_code ?? request.public_code,
-        publicCode: row.legacy_public_code,
+        code: request.public_code,
+        publicCode: null,
         assignmentId: row.assignment_id,
         requestId: row.request_id,
         communeId: request.community_id,

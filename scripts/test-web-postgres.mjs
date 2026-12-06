@@ -3,29 +3,32 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
-import {
-  demoUsername,
-  demoPassword,
-  evidenceBytes,
-} from '../apps/api/test/fixtures/sqlite-review.mjs';
 
-const origin = new URL(process.env.ALIVIA_WEB_TEST_ORIGIN ?? 'http://127.0.0.1:4196');
-const reference = new URL(process.env.ALIVIA_WEB_REFERENCE_ORIGIN ?? 'http://127.0.0.1:4179');
-assert(
-  [origin, reference].every(({ hostname }) =>
-    ['127.0.0.1', 'localhost', '[::1]'].includes(hostname),
-  ),
+const demoUsername = {
+  ADMIN: 'admin_revision',
+  COM: 'comunidad_revision',
+  ONG: 'ong_revision',
+  BRI: 'brigada_revision',
+};
+const demoPassword = process.env.ALIVIA_REVIEW_PASSWORD;
+assert(demoPassword, 'Define ALIVIA_REVIEW_PASSWORD con la contraseña de demo:postgres.');
+const evidenceBytes = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
 );
+
+const origin = new URL(process.env.ALIVIA_WEB_TEST_ORIGIN ?? 'http://127.0.0.1:4191');
+assert(['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname));
 assert(process.env.ALIVIA_CHROMIUM, 'Indica la ruta de Chromium en ALIVIA_CHROMIUM.');
 const browser = await chromium.launch({ executablePath: process.env.ALIVIA_CHROMIUM });
 const roles = { COM: 'comuna', ONG: 'ong', BRI: 'brigada', ADMIN: 'admin' };
 const viewports = [
-  { name: 'móvil', width: 390, height: 844, product: 'Carpa familiar', offline: true },
-  { name: 'escritorio', width: 1440, height: 900, product: 'Linterna con pilas', offline: false },
+  { name: 'móvil', width: 390, height: 844, product: 'Frazada', offline: true },
+  { name: 'escritorio', width: 1440, height: 900, product: 'Frazada', offline: false },
 ];
 const button = (page, name) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const field = (page, name) => page.getByLabel(name, { exact: typeof name === 'string' });
-const visit = (page, path, base = origin) => page.goto(new URL(path, base).href);
+const visit = (page, path) => page.goto(new URL(path, origin).href);
 
 async function open(viewport) {
   const context = await browser.newContext({
@@ -37,16 +40,8 @@ async function open(viewport) {
   return { context, page };
 }
 
-async function login(page, role, base = origin) {
-  if (role === 'ADMIN' && base === reference) {
-    const response = await page.request.post(new URL('/api/login', base).href, {
-      data: { username: demoUsername.ADMIN, password: demoPassword, accessType: 'ADMIN' },
-    });
-    assert.equal(response.status(), 200);
-    await visit(page, '/admin/dashboard', base);
-    return;
-  }
-  await visit(page, '/login', base);
+async function login(page, role) {
+  await visit(page, '/login');
   await field(page, 'Usuario').fill(demoUsername[role]);
   await field(page, 'Contraseña').fill(demoPassword);
   await button(page, 'Iniciar sesión').click();
@@ -73,36 +68,31 @@ async function action(page, type, activate) {
   return response.json();
 }
 
-async function compare(viewport) {
+async function verifyRoles(viewport) {
   for (const role of Object.keys(roles)) {
-    const results = [];
-    for (const base of [reference, origin]) {
-      const { context, page } = await open(viewport);
-      try {
-        await login(page, role, base);
-        await page.locator('.app-shell').waitFor();
-        await page.locator('.app-shell main h1').first().waitFor();
-        await page.evaluate(() => document.fonts.ready);
-        results.push(
-          await page.evaluate(() => {
-            const link = [...document.querySelectorAll('.sidebar a, .mobile-bottom-nav a')];
-            const header = document.querySelector('.app-shell main h1');
-            const body = document.querySelector('.app-shell');
-            return {
-              nav: link.map((item) => [item.getAttribute('href'), item.textContent.trim()]),
-              heading: header?.textContent?.trim(),
-              font: getComputedStyle(body).fontFamily,
-              color: getComputedStyle(body).color,
-              headingSize: header && getComputedStyle(header).fontSize,
-            };
-          }),
-        );
-      } finally {
-        await context.close();
-      }
+    const { context, page } = await open(viewport);
+    try {
+      await login(page, role);
+      await page.locator('.app-shell').waitFor();
+      await page.locator('.app-shell main h1').first().waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const snapshot = await page.evaluate(() => {
+        const link = [...document.querySelectorAll('.sidebar a, .mobile-bottom-nav a')];
+        const header = document.querySelector('.app-shell main h1');
+        const body = document.querySelector('.app-shell');
+        return {
+          nav: link.map((item) => [item.getAttribute('href'), item.textContent.trim()]),
+          heading: header?.textContent?.trim(),
+          font: getComputedStyle(body).fontFamily,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      assert(snapshot.nav.length > 0, role + ' requiere navegación operativa');
+      assert(snapshot.heading, role + ' requiere encabezado principal');
+      assert.equal(snapshot.overflow, false, role + ' no debe desbordar horizontalmente');
+    } finally {
+      await context.close();
     }
-    assert(results[0].nav.length, role + ' requiere navegación operativa');
-    assert.deepEqual(results[1], results[0], 'Comparación visual y funcional de ' + role);
   }
 }
 
@@ -407,11 +397,11 @@ try {
   for (const viewport of selected) {
     const check = process.env.ALIVIA_WEB_CHECK;
     if (!check || check === 'comparacion') {
-      await compare(viewport);
+      await verifyRoles(viewport);
       console.log(
         JSON.stringify({
           viewport: viewport.name,
-          interfaz: 'comparada para los cuatro roles',
+          interfaz: 'verificada para los cuatro roles',
           ...(await measureEntry(viewport)),
         }),
       );

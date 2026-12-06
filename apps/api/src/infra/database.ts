@@ -66,20 +66,3 @@ export class ApiError extends Error {
 export function fail(status: number, message: string, fields?: Record<string, string>): never {
   throw new ApiError(status, message, fields);
 }
-
-export async function readPage<T extends QueryResultRow>(
-  db: Queryable,
-  page: { page: number; pageSize: number },
-  specific: { sql: string; order: string; values?: unknown[] },
-) {
-  const values = specific.values ?? [];
-  const { rows } = await db.query<{ items: T[]; total: number }>(
-    `WITH filtered AS (${specific.sql}),
-        paged AS (SELECT * FROM filtered ORDER BY ${specific.order}
-          LIMIT $${values.length + 1} OFFSET $${values.length + 2})
-      SELECT (SELECT count(*)::int FROM filtered) AS total,
-             coalesce((SELECT jsonb_agg(to_jsonb(paged) ORDER BY ${specific.order}) FROM paged), '[]'::jsonb) AS items`,
-    [...values, page.pageSize, (page.page - 1) * page.pageSize],
-  );
-  return { ...page, ...rows[0] };
-}

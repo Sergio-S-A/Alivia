@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
 import { PIURA_DEPARTMENT_CODE } from '@alivia/contracts/territory-scope.mjs';
 import { pointWithinGeometry } from '@alivia/contracts/territory-point.mjs';
 import type { z } from 'zod';
@@ -95,7 +95,6 @@ export function locatePiuraPoint(latitude: number, longitude: number) {
 }
 type Geometry = Parameters<typeof pointWithinGeometry>[0];
 let features: Record<string, { geometry: Geometry }> | undefined;
-const geometryCache = new Map<string, Buffer>();
 
 function districtFeature(code: string) {
   features ??= JSON.parse(
@@ -104,28 +103,6 @@ function districtFeature(code: string) {
     ).toString('utf8'),
   );
   return features?.[code];
-}
-
-export function districtCollection(code: string) {
-  const district = districtsByCode.get(code);
-  if (!district) fail(404, 'Distrito no disponible.');
-  const feature = districtFeature(code);
-  if (!feature) fail(404, 'Geometría distrital no disponible.');
-  return {
-    type: 'FeatureCollection',
-    features: [feature],
-    bbox: district.bounds,
-    metadata: catalog.metadata,
-  };
-}
-
-export function compressedDistrict(code: string) {
-  const cached = geometryCache.get(code);
-  if (cached) return cached;
-  const zipped = gzipSync(JSON.stringify(districtCollection(code)));
-  if (geometryCache.size >= 16) geometryCache.delete(geometryCache.keys().next().value!);
-  geometryCache.set(code, zipped);
-  return zipped;
 }
 
 export function territoryRows(level: 'departments' | 'provinces' | 'districts', parent?: string) {
