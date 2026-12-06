@@ -1,6 +1,6 @@
 export const MAX_SAFE_QUANTITY = 1_000_000_000;
 
-export interface IntegerSanitizeResult {
+interface IntegerSanitizeResult {
   value: string;
   accepted: boolean;
   reason: 'ok' | 'max' | 'min-zero';
@@ -32,27 +32,4 @@ export function sanitizeNonNegativeInteger(
     return { value: normalized, accepted: false, reason: 'max' };
   }
   return { value: normalized, accepted: true, reason: 'ok' };
-}
-
-/**
- * Strictly accepts geographic decimal coordinates (e.g. -5.1945, -80.6328):
- * optional leading '-', digits 0-9, and at most one decimal dot (converting ',' to '.').
- * Blocks 'e', 'E', '+', letters, spaces, and extra symbols.
- */
-export function sanitizeCoordinate(raw: string): string {
-  const withDot = raw.replace(/,/g, '.');
-  let out = '';
-  let hasDot = false;
-  for (let i = 0; i < withDot.length; i++) {
-    const ch = withDot[i];
-    if (ch === '-' && out.length === 0) {
-      out += '-';
-    } else if (ch >= '0' && ch <= '9') {
-      out += ch;
-    } else if (ch === '.' && !hasDot) {
-      hasDot = true;
-      out += out === '' || out === '-' ? '0.' : '.';
-    }
-  }
-  return out;
 }

@@ -1,4 +1,3 @@
-import type { SimulationSummary } from './simulation-activity';
 export type Role = 'COM' | 'ONG' | 'BRI' | 'DC' | 'ADMIN' | 'PENDING';
 export type AccessType = Exclude<Role, 'PENDING'>;
 export type AdminLevel = 'ROOT' | 'OPERATOR';
@@ -102,15 +101,6 @@ export interface AdminActivityPage {
   totalPages: number;
   items: AdminActivityItem[];
   actorSummaries: AdminActorSummary[];
-}
-export interface SupervisionAccess {
-  id: string;
-  userId: string;
-  active: boolean;
-  version: number;
-  person?: User;
-  reason?: string;
-  createdAt: string;
 }
 export type NgoPermission = 'inventory' | 'contributions' | 'deliveries' | 'members';
 export interface User {
@@ -248,12 +238,6 @@ export interface GeographicReference {
   note?: string;
   currentStatus?: string;
 }
-export interface CollectionSite extends GeographicReference {
-  id: string;
-  name: string;
-  csvId: string | null;
-  simulatedAssociation: true;
-}
 export interface RiskAssessment {
   level: string;
   score?: number;
@@ -293,84 +277,6 @@ export interface Boundary {
   source: string;
   kind: 'district';
   affectedPerimeterVerified: false;
-}
-export interface Locality {
-  id: string;
-  name: string;
-  district: string;
-  province: string;
-  position: Point | null;
-  source: string;
-  status: 'VERIFICADA_INEI_2017' | 'REFERENCIA_CSV';
-  ineiCode: string | null;
-  csvReference: { position: Point; source: string; date: string; confidence: string };
-  googleReview?: {
-    queryUrl: string;
-    observedName: string | null;
-    note: string;
-    ambiguousIdentity: boolean;
-  };
-  note: string;
-  boundary: null;
-  operational: false;
-}
-export interface ReferenceFacility {
-  id: string;
-  name: string;
-  kind: string;
-  district: string;
-  province: string;
-  position: Point;
-  source: string;
-  date: string;
-  status: string;
-  note: string;
-  operational: false;
-}
-export interface LogisticReference {
-  id: string;
-  name: string;
-  kind: string;
-  district: string;
-  province: string;
-  position: null;
-  referenceId: string | null;
-  operator: string;
-  date: string;
-  status: string;
-  source: string;
-  note: string;
-  operational: false;
-}
-export interface FloodMetadata {
-  source: string;
-  publisher: string;
-  year: number;
-  capturedAt: string;
-  featureCount: number;
-  extent: [number, number, number, number];
-  metricsMethod: string;
-  limitation: string;
-  visibleCount?: number;
-  needsZoom?: boolean;
-  overview?: { url: string; width: number; height: number; projection: string; note: string };
-}
-export interface TerritoryCatalog {
-  capturedAt: string;
-  definition: string;
-  localities: Locality[];
-  facilities: ReferenceFacility[];
-  logistics: LogisticReference[];
-  collectionSites: CollectionSite[];
-  quality: {
-    localityCount: number;
-    officialMatches: number;
-    unmappedLocalities: number;
-    facilities: number;
-    unlocatedLogistics: number;
-    unlocatedShelters: number;
-  };
-  flood: FloodMetadata;
 }
 export interface AdministrativeArea {
   countryCode: string;
@@ -425,88 +331,12 @@ export interface Warehouse {
   active?: boolean;
   version?: number;
 }
-export type ScopeLevel = 'COUNTRY' | 'DEPARTMENT' | 'PROVINCE' | 'DISTRICT';
-export interface EmergencyScope {
-  level: ScopeLevel;
-  countryCode: string;
-  departmentCode?: string;
-  provinceCode?: string;
-  districtCode?: string;
-  catalogVersion?: string;
-  label?: string;
-  departmentName?: string;
-  provinceName?: string;
-  districtName?: string;
-  bounds?: [number, number, number, number];
-}
-export interface EmergencyHistory {
-  id: string;
-  at: string;
-  actor: { id: string; name: string; role: string };
-  action: string;
-  reason: string;
-  previous?: unknown;
-}
-export interface CoordinationAccess {
-  id: string;
-  userId: string;
-  active: boolean;
-  scope: EmergencyScope;
-  version: number;
-  reason: string;
-  changedAt: string;
-  person?: Pick<User, 'id' | 'name' | 'active'>;
-  history: EmergencyHistory[];
-  openEmergencyIds?: string[];
-}
 export interface Emergency {
-  progress?: {
-    selectedCommunityId?: string;
-    communities: (Pick<Commune, 'id' | 'name' | 'position'> & { summary: SimulationSummary })[];
-    operations: {
-      id: string;
-      code: string;
-      communeId: string;
-      state: string;
-      unassigned: boolean;
-      preparing: number;
-      pickup: number;
-      transit: number;
-      receiptPending: number;
-      incidents: number;
-      pendingOperations: number;
-    }[];
-  };
-  simulation?: boolean;
-  canManageSimulation?: boolean;
   id: string;
   name: string;
   state: string;
-  startAt: string;
-  closedAt?: string;
-  description: string;
-  registrationVersion?: number;
-  districts?: EmergencyScope[];
-  version?: number;
-  hazardType?: string;
-  informationStatus?: string;
-  registeredAt?: string;
-  registeredBy?: { id: string; name: string };
-  updatedAt?: string;
-  scope?: EmergencyScope;
-  location?: { reference: string; position: Point | null };
-  source?: { reference: string; observedAt: string | null };
-  communityIds?: string[];
-  coordinator?: { userId: string; name: string; assignedAt: string; assignedBy: string };
-  canCoordinate?: boolean;
-  history?: EmergencyHistory[];
-  summary?: {
-    requests: number;
-    reservations: number;
-    pendingDispatches: number;
-    unsatisfiedRequests: number;
-    reportId: string | null;
-  };
+  startAt?: string;
+  description?: string;
 }
 export interface Line {
   effectiveQuantity?: number;
@@ -747,22 +577,6 @@ export interface Graph {
   source?: string;
   capturedAt?: string;
 }
-export interface Report {
-  summaryOnly?: boolean;
-  requestsCount?: number;
-  receiptsCount?: number;
-  catalogs?: Pick<Data, 'products' | 'communes' | 'ngos' | 'brigades'>;
-  id: string;
-  code: string;
-  emergency: Emergency;
-  publishedAt: string;
-  requests: Request[];
-  dispatches: Dispatch[];
-  receipts: Receipt[];
-  proposals: Proposal[];
-  assignments: Assignment[];
-  audit: Audit[];
-}
 export interface PreparedPickup {
   id: string;
   requestId: string;
@@ -781,15 +595,11 @@ export interface Data {
   trainingWorkspace?: boolean;
   emergencyAccessVersion?: number;
   emergencyContext?: string;
-  hazardTypes?: Record<string, string>;
-  coordinationAccesses?: CoordinationAccess[];
-  coordinatorCandidates?: { userId: string; name: string; scope: EmergencyScope }[];
   responderAccessVersion?: number;
   brigadeMemberships?: BrigadeMembership[];
   brigadeTeam?: BrigadeMembership[];
   brigadeAdmissions?: BrigadeAdmission[];
   responderInvitations?: ResponderInvitation[];
-  supervisionAccesses?: SupervisionAccess[];
   eligibleBrigadeIds?: string[];
   operationId?: string;
   identityAccessVersion?: number;
@@ -834,7 +644,6 @@ export interface Data {
   stock: Stock[];
   warehouseStock: (Stock & { warehouseId: string })[];
   movements: Audit[];
-  reports: Report[];
   graph: Graph | null;
 }
 export interface CommandResult {

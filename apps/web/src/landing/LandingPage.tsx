@@ -27,13 +27,8 @@ interface PublicSummaryTotals {
   transactionsTotal: number;
 }
 
-interface PublicSummaryCase {
-  code?: string;
-}
-
 interface PublicSummaryResponse {
   totals?: Partial<PublicSummaryTotals>;
-  recentCases?: PublicSummaryCase[];
 }
 
 interface LiveMetric {
@@ -185,7 +180,6 @@ function pickLiveMetrics(totals: PublicSummaryTotals | null): LiveMetric[] {
 export default function LandingPage() {
   const [trackingCode, setTrackingCode] = useState('');
   const [summary, setSummary] = useState<PublicSummaryTotals | null>(null);
-  const [sampleCode, setSampleCode] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -204,8 +198,6 @@ export default function LandingPage() {
           brigadesActive: Number(t.brigadesActive ?? 0),
           transactionsTotal: Number(t.transactionsTotal ?? 0),
         });
-        const firstCode = payload.recentCases?.[0]?.code;
-        if (typeof firstCode === 'string' && firstCode.trim()) setSampleCode(firstCode.trim());
       })
       .catch(() => {
         // Optional progressive data; the page stays complete without it.
@@ -282,7 +274,7 @@ export default function LandingPage() {
 
             <figure className="lp-hero-figure">
               <img
-                src="/brand/alivia-landing-hero.jpg"
+                src="/brand/alivia-landing-hero.webp"
                 width={1440}
                 height={720}
                 alt="Ilustración del ciclo de Alivía: almacén de ONG, traslado de brigada y entrega en comunidad"
@@ -395,7 +387,7 @@ export default function LandingPage() {
                     type="text"
                     value={trackingCode}
                     onChange={(event) => setTrackingCode(event.target.value)}
-                    placeholder={`Ej. ${sampleCode || 'ALV-7K9M2P'}`}
+                    placeholder="Ingresa tu código de seguimiento"
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={40}
@@ -407,15 +399,6 @@ export default function LandingPage() {
                 </form>
 
                 <div className="lp-transparency-links">
-                  {sampleCode && (
-                    <Link
-                      to={`/rastrear/${encodeURIComponent(sampleCode)}`}
-                      className="lp-light-link"
-                    >
-                      Ver ejemplo ({sampleCode})
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </Link>
-                  )}
                   <Link to="/transacciones" className="lp-light-link">
                     Libro de transacciones
                     <ArrowRight size={14} aria-hidden="true" />

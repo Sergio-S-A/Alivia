@@ -59,8 +59,6 @@ const PointMap = lazy(() => import('./LocationPicker'));
 const NgoAdmissionPage = lazy(() =>
   import('./NgoPages').then((m) => ({ default: m.NgoAdmissionPage })),
 );
-
-export const permissionLabels = communityPermissionLabels;
 export const can = (p: PageProps, permission: CommunityPermission) =>
   !p.data.communityAccessVersion || Boolean(p.data.user.permissions?.includes(permission));
 export const representative = (p: PageProps) =>

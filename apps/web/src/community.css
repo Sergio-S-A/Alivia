@@ -357,19 +357,6 @@
     gap: 8px;
   }
 }
-.community-optional {
-  border: 1px solid #e2ecef;
-  border-radius: 10px;
-  padding: 10px 14px;
-  background: #f9fcfd;
-}
-.community-optional > summary {
-  font-weight: 600;
-  color: var(--primary-dark);
-}
-.community-optional > .form-grid {
-  padding-top: 12px;
-}
 .community-form {
   max-width: none;
   padding: 22px;
@@ -514,17 +501,6 @@
 .declared-point .btn {
   justify-self: start;
 }
-.community-cards > .community-center {
-  border-top: 3px solid #34856a;
-}
-.community-cards > .community-center.inactive {
-  border-top-color: #9caeb4;
-  background: #f7f9fa;
-}
-.community-center.inactive .panel-heading {
-  background: #f1f4f5;
-}
-.community-center .badge.neutral,
 .community-point-row .badge.neutral {
   background: #edf1f2;
   color: #52636a;
@@ -565,31 +541,15 @@
   line-height: 1.65;
   font-size: 14px;
 }
-.community-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 20px;
-}
-.community-cards > .panel {
-  margin: 0;
-}
-.community-cards .declared-point,
-.community-cards .badge,
 .panel > .declared-point {
   margin-left: 22px;
   margin-right: 22px;
 }
-.community-cards .form-actions {
-  padding: 0 22px 20px;
-  margin: 12px 0 0;
-}
-.compact-record,
-.admission-card {
+.compact-record {
   padding: 20px 22px;
   border-bottom: 1px solid var(--border);
 }
-.compact-record:last-child,
-.admission-card:last-child {
+.compact-record:last-child {
   border-bottom: 0;
 }
 .compact-record {
@@ -613,38 +573,11 @@
   color: var(--muted);
   line-height: 1.5;
 }
-.record-actions,
-.record-heading {
+.record-actions {
   display: flex;
   align-items: center;
   gap: 12px;
   justify-content: space-between;
-}
-.record-heading {
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-.record-heading h2,
-.record-heading h3 {
-  font-size: 17px;
-}
-.record-heading p {
-  margin: 6px 0;
-  font-size: 14px;
-  color: var(--muted);
-}
-.record-heading small {
-  font-size: 12px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.admission-card > p {
-  font-size: 13px;
-  line-height: 1.6;
-  margin: 14px 0;
-}
-.admission-card .form-actions {
-  margin-bottom: 0;
 }
 .invite-form {
   padding: 22px;
@@ -779,8 +712,7 @@
     flex-direction: column;
     gap: 12px;
   }
-  .compact-record,
-  .admission-card {
+  .compact-record {
     padding: 18px;
   }
   .record-actions {
@@ -796,18 +728,9 @@
   .community-shortcuts > .btn {
     justify-content: center;
   }
-  .community-cards .declared-point,
-  .community-cards .badge,
   .panel > .declared-point {
     margin-left: 18px;
     margin-right: 18px;
-  }
-  .community-cards .form-actions {
-    padding: 0 18px 18px;
-    flex-wrap: wrap;
-  }
-  .community-cards .form-actions > .btn {
-    flex: 1;
   }
   .panel > p {
     margin: 14px 18px;
@@ -820,14 +743,6 @@
     justify-self: stretch;
     justify-content: center;
   }
-  .admission-card .form-actions {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
-  .admission-card .form-actions > .btn {
-    justify-content: center;
-  }
   .dialog-title h2 {
     font-size: 20px;
   }
@@ -835,19 +750,6 @@
     max-height: calc(100dvh - 24px);
     overscroll-behavior: contain;
   }
-}
-
-.representative-invite {
-  margin: 0 22px 22px;
-}
-.representative-invite > summary {
-  cursor: pointer;
-  min-height: 44px;
-  font-size: 13px;
-  color: var(--primary-dark);
-}
-.representative-invite .invite-form {
-  padding: 12px 0;
 }
 
 .admission-status > .badge {
@@ -925,9 +827,6 @@
   .registration-tabs span {
     margin-left: 4px;
   }
-  .admission-card .record-heading h2 {
-    font-size: 17px;
-  }
   .detail-dialog .invite-form {
     max-width: none;
   }
@@ -988,11 +887,6 @@
   font-weight: 600;
   color: var(--primary-dark);
 }
-.territory-country {
-  margin: 0 0 14px;
-  font-size: 13px;
-  color: var(--muted);
-}
 .territory-fields .full {
   grid-column: 1/-1;
 }
@@ -1013,12 +907,6 @@
   font-size: 12px;
   line-height: 1.4;
   pointer-events: none;
-}
-
-@media (max-width: 760px) {
-  .record-actions > .supervision-revoke {
-    flex: 1 0 100%;
-  }
 }
 
 .destination-map-preview .location-picker {
@@ -1156,20 +1044,6 @@
 .community-home-notice:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 3px;
-}
-.community-edit .community-form {
-  max-width: none;
-}
-.community-edit .community-form > .form-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 850;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 0;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
 }
 .place-map {
   min-width: 0;
@@ -1331,10 +1205,6 @@
   }
   .point-select strong {
     font-size: 14px;
-  }
-  .community-edit .community-form > .form-actions > .btn {
-    flex: 1;
-    justify-content: center;
   }
 }
 @media (max-height: 560px) {
@@ -1507,9 +1377,6 @@
 .receipt-differences label {
   margin: 10px 0;
 }
-.community-request-form .declared-point {
-  padding-inline: 22px;
-}
 @media (max-width: 760px) {
   .community-dialog {
     width: calc(100% - 16px);
@@ -1590,9 +1457,6 @@
   .receipt-differences .receipt-fields > label:last-child {
     grid-column: 1/-1;
   }
-  .community-request-form .declared-point {
-    padding-inline: 18px;
-  }
 }
 .organization-profile {
   min-width: 0;
@@ -1646,7 +1510,6 @@
   background: var(--primary-dark);
   color: white;
 }
-.community-edit-link,
 .declared-point > .btn {
   min-height: 44px;
 }
@@ -1665,8 +1528,7 @@
   padding: 12px 0;
   border-top: 1px solid var(--border);
 }
-.community-list-title,
-.community-list-items {
+.community-list-title {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1771,7 +1633,6 @@
     min-height: 52px;
     padding: 9px 12px;
   }
-  .community-list-items,
   .community-list-item .row-link {
     grid-column: 1 / -1;
   }
@@ -1826,13 +1687,6 @@
   .invitation-actions .btn {
     justify-content: center;
   }
-}
-
-.community-profile-details > summary {
-  display: list-item;
-  padding-block: 10px;
-  min-height: 44px;
-  font-weight: 600;
 }
 .community-requests {
   width: 100%;
@@ -1933,46 +1787,6 @@
     gap: 14px;
   }
 }
-.requests-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px 18px;
-  margin: 0 0 16px;
-  padding: 14px 18px;
-  background: var(--surface);
-  border: 1px solid #dbe6eb;
-  border-radius: 12px;
-  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
-}
-.requests-toolbar-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 18px;
-  flex: 1;
-  min-width: 0;
-}
-.requests-toolbar .operational-emergency-filter {
-  margin: 0;
-  gap: 7px;
-  font-size: var(--ui-label);
-  font-weight: 500;
-  color: var(--text);
-  min-width: 240px;
-  max-width: 360px;
-  flex: 1 1 240px;
-}
-.requests-status-filter {
-  min-width: 210px;
-  max-width: 280px;
-  flex: 0 1 240px;
-}
-.requests-toolbar select {
-  width: 100%;
-  min-height: 44px;
-}
 .community-request-count {
   color: var(--muted);
   font-size: 14px;
@@ -2002,18 +1816,6 @@
   font-weight: 700;
 }
 @media (max-width: 760px) {
-  .requests-toolbar {
-    padding: 12px 14px;
-  }
-  .requests-toolbar-filters {
-    width: 100%;
-  }
-  .requests-toolbar .operational-emergency-filter,
-  .requests-status-filter {
-    max-width: none;
-    flex: 1 1 100%;
-    min-width: 0;
-  }
   .request-list-item {
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
@@ -2181,19 +1983,6 @@
   min-width: 130px;
   margin: 0 !important;
 }
-.organization-roles {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: 10px;
-}
-.organization-roles h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--primary-dark);
-}
 .organization-role-list {
   display: flex;
   flex-wrap: wrap;
@@ -2289,22 +2078,6 @@
 }
 .profile-roles-block > p {
   margin: 0;
-}
-
-.extra-roles-fieldset {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid #d9e6eb;
-  border-radius: 10px;
-  background: #f8fbfc;
-  display: grid;
-  gap: 8px;
-}
-.extra-roles-fieldset legend {
-  padding: 0 4px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--primary-dark);
 }
 .extra-roles-list {
   display: flex;
@@ -2644,8 +2417,7 @@
     gap: 8px;
   }
 
-  .compact-record,
-  .admission-card {
+  .compact-record {
     padding: 12px;
     gap: 8px;
   }

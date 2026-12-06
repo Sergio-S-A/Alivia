@@ -30,7 +30,7 @@ export default function AliviaLogo({ markOnly = false }: { markOnly?: boolean })
           height="1254"
         >
           <image
-            href={`/brand/${markOnly ? 'alivia-mark' : 'alivia-horizontal'}.jpg`}
+            href={`/brand/${markOnly ? 'alivia-mark' : 'alivia-horizontal'}.webp`}
             width={markOnly ? 1254 : 1448}
             height={markOnly ? 1254 : 1086}
             filter={`url(#logo-filter-${id})`}

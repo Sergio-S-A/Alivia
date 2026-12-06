@@ -25,21 +25,6 @@
   gap: 10px;
   max-width: none;
 }
-.ngo-emergency-filter {
-  display: grid;
-  gap: 4px;
-  min-width: 180px;
-  max-width: 300px;
-  font-size: 12px;
-  color: var(--muted);
-  margin: 0;
-}
-.ngo-emergency-filter select {
-  min-width: 0;
-  width: 100%;
-  min-height: 44px;
-  color: var(--text);
-}
 .ngo-status {
   display: inline-flex;
   align-items: center;
@@ -172,12 +157,6 @@
 .ngo-task-actions .ngo-locate-btn {
   min-height: 34px;
   padding: 4px 6px;
-}
-.ngo-recoverable-fold {
-  display: grid;
-  gap: 10px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border);
 }
 .ngo-home-layout.without-map {
   grid-template-columns: minmax(0, 1fr);
@@ -354,13 +333,6 @@
 .ngo-preparation > label {
   max-width: 560px;
 }
-.ngo-decision-reason {
-  font-size: 14px;
-  margin: 14px 0;
-}
-.ngo-recovery {
-  margin-bottom: 12px;
-}
 .ngo-history-button {
   margin-top: 10px;
 }
@@ -473,19 +445,6 @@
 @media (max-width: 1050px) {
   .ngo-workspace .page-heading {
     display: block;
-  }
-  .ngo-emergency-filter {
-    margin-top: 10px;
-    max-width: none;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 13px;
-  }
-  .ngo-emergency-filter select {
-    width: auto;
-    flex: 1;
-    max-width: 360px;
   }
 }
 @media (max-width: 760px) {
@@ -682,14 +641,6 @@
   font-size: 13px;
   margin: 0 0 14px;
 }
-.ngo-ready-note {
-  font-size: 14px;
-  line-height: 1.5;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
 
 .ngo-needs-list {
   list-style: none;
@@ -788,41 +739,6 @@
 }
 .ngo-empty-work > p {
   margin: 0;
-}
-.ngo-section-nav {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.ngo-more-views {
-  font-size: 13px;
-  color: var(--muted);
-}
-.ngo-more-views > summary {
-  min-height: 40px;
-  padding: 8px 0;
-  cursor: pointer;
-  color: var(--primary-dark);
-  font-weight: 600;
-}
-.ngo-more-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding-bottom: 6px;
-}
-.ngo-more-links > a {
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  color: var(--muted);
-  font-weight: 500;
-}
-.ngo-more-links > a.active {
-  color: var(--primary-dark);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 .ngo-row-end {
   display: flex;

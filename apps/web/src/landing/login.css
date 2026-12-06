@@ -33,27 +33,6 @@
   border-top: 4px solid #084d5b;
 }
 
-.unified-login-brand {
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 0.35rem;
-  margin-bottom: 1.25rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid #edf3f5;
-  color: #0a5c6b;
-}
-
-.unified-login-brand .public-wordmark {
-  --wordmark-width: 8.2rem;
-}
-
-.unified-login-tagline {
-  margin: 0;
-  font-size: 0.84rem;
-  color: #5b707d;
-}
-
 .guided-login-header {
   display: flex;
   align-items: center;
@@ -117,12 +96,6 @@
   line-height: 1.42;
 }
 
-.login-loading-status {
-  margin: 0.5rem 0 0.75rem;
-  font-size: 0.9rem;
-  color: #5b707d;
-}
-
 .unified-login .login-box form {
   display: grid;
   gap: 0.82rem;
@@ -172,59 +145,6 @@
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 0.16em;
-}
-
-.unified-demo-picker {
-  margin-top: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid #edf3f5;
-}
-
-.unified-demo-picker > summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #5b707d;
-  min-height: 28px;
-}
-
-.unified-demo-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
-  margin-top: 0.5rem;
-}
-
-.unified-demo-chip {
-  display: grid;
-  gap: 0.08rem;
-  padding: 0.45rem 0.5rem;
-  border-radius: 9px;
-  border: 1px solid #d5e4e9;
-  background: #f6fbfc;
-  color: #0f172a;
-  text-align: left;
-  transition:
-    background 120ms ease,
-    border-color 120ms ease;
-}
-
-.unified-demo-chip:hover {
-  background: #e7f4f6;
-  border-color: #8cbcc8;
-}
-
-.unified-demo-chip strong {
-  font-size: 0.78rem;
-  color: #0a5c6b;
-}
-
-.unified-demo-chip small {
-  font-size: 0.7rem;
-  color: #5b707d;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .unified-login .access-links {
