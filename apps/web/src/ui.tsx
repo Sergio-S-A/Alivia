@@ -8,7 +8,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Info, Loader2, X } from 'lucide-react';
-import type { Data, Line, Dispatch, Receipt, Audit, User } from './types';
+import type { Data, Line, Dispatch, Receipt, Audit } from './types';
 import { ApiError } from './api';
 import { emergencyLink } from './emergency-context';
 import { lockScroll } from './scroll-lock';
@@ -50,22 +50,6 @@ export function formatPlace(raw?: string | null) {
     .join(' · ');
 }
 
-export const roleNames = {
-  COM: 'Representante de comunidad',
-  ONG: 'Responsable de ONG',
-  BRI: 'Responsable de brigada',
-  DC: 'Defensa Civil',
-  ADMIN: 'Superadmin',
-  PENDING: 'Cuenta personal',
-};
-export const roleLabel = (user: User) =>
-  user.role === 'COM' && user.communityRole === 'COLLABORATOR'
-    ? 'Integrante del equipo'
-    : user.role === 'ONG' && user.ngoRole === 'MEMBER'
-      ? 'Integrante de ONG'
-      : user.role === 'BRI' && user.brigadeRole === 'MEMBER'
-        ? 'Integrante de brigada'
-        : roleNames[user.role];
 export const WorkspaceRefreshContext = createContext<{
   refresh: () => void;
   refreshing: boolean;
@@ -146,11 +130,6 @@ export const unit = (d: Data, id: string) => d.products.find((p) => p.id === id)
 export const communeName = (d: Data, id: string) =>
   d.communes.find((c) => c.id === id)?.name ?? 'Comunidad';
 export const ngoName = (d: Data, id: string) => d.ngos.find((n) => n.id === id)?.name ?? 'ONG';
-export function lineSummary(d: Data, lines: Line[]) {
-  return lines
-    .map((l) => `${num(l.quantity)} ${unit(d, l.productId)} · ${productName(d, l.productId)}`)
-    .join(' / ');
-}
 const labels: Record<string, string> = {
   PREPARACION_PENDIENTE: 'Preparación pendiente',
   RECEPCION_PARCIAL: 'Conteo en curso',
@@ -382,24 +361,6 @@ export function FieldError({ error, field }: { error: unknown; field: string }) 
       {message}
     </span>
   ) : null;
-}
-export function Kpis({
-  items,
-}: {
-  items: { label: string; value: number | string; hint?: string; icon: ReactNode; tone?: string }[];
-}) {
-  return (
-    <div className="kpis">
-      {items.map((i) => (
-        <div className="kpi" key={i.label}>
-          <div className={`kpi-icon ${i.tone ?? ''}`}>{i.icon}</div>
-          <div className="kpi-label">{i.label}</div>
-          <strong>{typeof i.value === 'number' ? num(i.value) : i.value}</strong>
-          {i.hint && <span>{i.hint}</span>}
-        </div>
-      ))}
-    </div>
-  );
 }
 export function Table({
   columns,

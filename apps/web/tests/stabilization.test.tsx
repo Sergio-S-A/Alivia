@@ -135,7 +135,6 @@ describe('estabilización web y resiliencia offline', () => {
       stock: [],
       warehouseStock: [],
       movements: [],
-      reports: [],
       emergencies: [],
       activeEmergencyId: null,
       geographicScenarios: [],

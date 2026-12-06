@@ -276,18 +276,6 @@
   line-height: 1.6;
   margin: 14px 0 0;
 }
-.brigade-pickup-confirm {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-  margin-top: 14px;
-}
-.brigade-pickup-confirm .checkbox-line {
-  margin: 0 0 12px;
-}
-.brigade-pickup-confirm .btn {
-  width: 100%;
-  min-height: 46px;
-}
 .brigade-other-actions {
   margin-top: 18px;
 }
@@ -301,16 +289,12 @@
   justify-content: flex-start;
   min-height: 44px;
 }
-.brigade-history,
-.brigade-archive-map {
+.brigade-history {
   margin-top: 20px;
 }
 .brigade-history > p {
   font-size: 14px;
   line-height: 1.6;
-}
-.brigade-archive-map > .brigade-journey {
-  margin-top: 12px;
 }
 .brigade-history .panel {
   margin-top: 12px;
@@ -386,12 +370,6 @@
   padding-block: 11px;
   cursor: pointer;
 }
-.brigade-trip-map {
-  min-width: 0;
-}
-.brigade-trip-map > .brigade-journey {
-  margin-top: 8px;
-}
 .brigade-trip-endpoints {
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -464,13 +442,6 @@
   color: var(--text);
   font-size: 14.5px;
   margin: 2px 0 0;
-}
-.brigade-dispatch-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
 }
 .brigade-dispatch-info small {
   color: var(--muted);

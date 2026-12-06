@@ -68,7 +68,7 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
   expect(screen.queryByText('Actividad pública registrada')).toBeNull();
 });
 
-it('shows only non-zero live public metrics and a sample tracking link when available', async () => {
+it('shows only non-zero live public metrics without exposing a sample case code link', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
@@ -93,9 +93,7 @@ it('shows only non-zero live public metrics and a sample tracking link when avai
   expect(await screen.findByText('Actividad pública registrada')).toBeTruthy();
   expect(screen.getByText('22')).toBeTruthy();
   expect(screen.queryByText('Entregas confirmadas')).toBeNull();
-  expect(
-    screen.getByRole('link', { name: /Ver ejemplo \(ALV-CQADRM\)/i }).getAttribute('href'),
-  ).toBe('/rastrear/ALV-CQADRM');
+  expect(screen.queryByRole('link', { name: /Ver ejemplo/i })).toBeNull();
 });
 
 it('navigates to the normalized public tracking path when submitting a code', async () => {

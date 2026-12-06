@@ -106,14 +106,3 @@ export function requestReviewChanged(data: Data, review: RequestReview) {
     )
   );
 }
-
-// Advisory only: the server repeats this check against the current transaction.
-export function relatedPendingRequests(data: Data, draft: RequestDraft, now = Date.now()) {
-  const products = new Set(draft.lines.map((line) => line.productId));
-  return (data.workspace.requestWarnings ?? data.requests).filter(
-    (request) =>
-      request.communeId === data.user.entityId &&
-      now - Date.parse(request.createdAt) < 86_400_000 &&
-      request.balance.some((line) => products.has(line.productId) && line.unsatisfied > 0),
-  );
-}
