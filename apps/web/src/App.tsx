@@ -174,10 +174,10 @@ const PageLoading = () => (
   </div>
 );
 
-function Brand({ light = false }: { light?: boolean }) {
+function Brand({ light = false, vertical = false }: { light?: boolean; vertical?: boolean }) {
   return (
-    <div className={`brand ${light ? 'brand-light' : ''}`}>
-      <AliviaLogo />
+    <div className={`brand ${light ? 'brand-light' : ''} ${vertical ? 'brand-vertical' : ''}`}>
+      <AliviaLogo variant={vertical ? 'vertical' : 'horizontal'} />
       <span>Coordinación humanitaria</span>
     </div>
   );
@@ -1084,7 +1084,7 @@ export default function App() {
   if (loading || (!data && !error && onProtectedRoute))
     return (
       <div className="loading-screen">
-        <Brand />
+        <Brand vertical />
         <Loader2 className="spin" />
         <p>Preparando tu espacio…</p>
       </div>

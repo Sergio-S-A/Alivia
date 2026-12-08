@@ -1,23 +1,13 @@
 .public-wordmark {
-  position: relative;
   display: block;
   width: var(--wordmark-width, 9.2rem);
   max-width: 100%;
-  aspect-ratio: 1308 / 552;
-  overflow: hidden;
+  aspect-ratio: 880 / 359;
 }
 
-/* Crop the margins of the original file without recoloring the logo. */
 .public-wordmark img {
-  position: absolute;
-  top: calc(-100% * 266 / 552);
-  left: calc(-100% * 76 / 1308);
-  width: calc(100% * 1448 / 1308);
-  max-width: none;
-  height: auto;
-}
-
-/* The source JPG has an off-white matte; multiply lets it sit on any light surface. */
-.public-wordmark img {
-  mix-blend-mode: multiply;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }

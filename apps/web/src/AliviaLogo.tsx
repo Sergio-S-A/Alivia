@@ -1,43 +1,27 @@
-import { useId } from 'react';
+type AliviaLogoVariant = 'horizontal' | 'vertical' | 'mark';
 
-export default function AliviaLogo({ markOnly = false }: { markOnly?: boolean }) {
-  const id = useId().replaceAll(':', '');
-  const viewBox = markOnly ? '170 150 915 970' : '76 266 1308 552';
+const ASSETS: Record<AliviaLogoVariant, { src: string; width: number; height: number }> = {
+  horizontal: { src: '/brand/alivia-horizontal.webp?v=2', width: 880, height: 359 },
+  vertical: { src: '/brand/alivia-vertical.webp?v=2', width: 600, height: 684 },
+  mark: { src: '/brand/alivia-mark.webp?v=2', width: 512, height: 512 },
+};
+
+export default function AliviaLogo({
+  markOnly = false,
+  variant,
+}: {
+  markOnly?: boolean;
+  variant?: AliviaLogoVariant;
+}) {
+  const resolved: AliviaLogoVariant = variant ?? (markOnly ? 'mark' : 'horizontal');
+  const asset = ASSETS[resolved];
   return (
-    <svg
-      className={`alivia-logo ${markOnly ? 'alivia-mark' : ''}`}
-      viewBox={viewBox}
-      role="img"
-      aria-label="Alivía"
-    >
-      <defs>
-        <filter
-          id={`logo-filter-${id}`}
-          colorInterpolationFilters="sRGB"
-          x="0"
-          y="0"
-          width="100%"
-          height="100%"
-        >
-          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -2 -2 -2 0 5" />
-        </filter>
-        <mask
-          id={`logo-mask-${id}`}
-          maskUnits="userSpaceOnUse"
-          x="0"
-          y="0"
-          width="1448"
-          height="1254"
-        >
-          <image
-            href={`/brand/${markOnly ? 'alivia-mark' : 'alivia-horizontal'}.webp`}
-            width={markOnly ? 1254 : 1448}
-            height={markOnly ? 1254 : 1086}
-            filter={`url(#logo-filter-${id})`}
-          />
-        </mask>
-      </defs>
-      <rect width="1448" height="1254" fill="currentColor" mask={`url(#logo-mask-${id})`} />
-    </svg>
+    <img
+      className={`alivia-logo${resolved === 'mark' ? ' alivia-mark' : resolved === 'vertical' ? ' alivia-vertical' : ''}`}
+      src={asset.src}
+      width={asset.width}
+      height={asset.height}
+      alt="Alivía"
+    />
   );
 }
