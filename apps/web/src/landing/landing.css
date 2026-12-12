@@ -74,14 +74,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 0.5rem;
   overflow-x: auto;
   scrollbar-width: none;
   border-top: 1px solid var(--border-subtle);
   margin-inline: calc(max(1rem, env(safe-area-inset-left)) * -1)
     calc(max(1rem, env(safe-area-inset-right)) * -1);
-  padding: 0.45rem max(0.85rem, env(safe-area-inset-left)) 0.5rem
-    max(0.85rem, env(safe-area-inset-right));
+  padding: 0.45rem max(0.75rem, env(safe-area-inset-left)) 0.5rem
+    max(0.75rem, env(safe-area-inset-right));
 }
 
 .lp-nav::-webkit-scrollbar {
@@ -89,8 +89,9 @@
 }
 
 .lp-nav a {
-  font-size: var(--lp-text-sm);
+  font-size: 0.84rem;
   font-weight: 500;
+  letter-spacing: -0.015em;
   color: var(--muted);
   white-space: nowrap;
   padding-block: 0.2rem;
@@ -954,6 +955,11 @@
     margin-inline: 0;
     padding: 0;
     gap: 1.65rem;
+  }
+
+  .lp-nav a {
+    font-size: var(--lp-text-sm);
+    letter-spacing: normal;
   }
 
   .lp-hero-top {

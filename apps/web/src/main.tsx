@@ -1,33 +1,73 @@
-import React from 'react';
+import React, { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react';
 import './measurement';
 import ReactDOM from 'react-dom/client';
-import { createBrowserRouter, RouterProvider } from 'react-router';
-import '@fontsource/inter/latin-400.css';
-import '@fontsource/inter/latin-500.css';
-import '@fontsource/inter/latin-600.css';
-import '@fontsource/inter/latin-700.css';
 import './alivia-theme.css';
-import './styles.css';
-import './workspace.css';
-import './community.css';
-import './admin.css';
-import App from './App';
-import { configureNavigation } from './ui';
-import { configureCommandStorage } from './command-recovery';
-import { initializeOperationalStorage, operationalStorage } from './operational-storage';
+import './base.css';
+import LandingPage from './landing/LandingPage';
+import { getLocationPath, subscribeLocation } from './navigation';
 
-const router = createBrowserRouter([{ path: '*', element: <App /> }]);
-configureNavigation((path, replace) => {
-  void router.navigate(path, { replace });
-});
-void initializeOperationalStorage().then(() => {
-  configureCommandStorage(operationalStorage);
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-      <RouterProvider router={router} />
-    </React.StrictMode>,
+const AppShell = lazy(() => import('./AppShell'));
+
+let storageReady: Promise<void> | undefined;
+
+function ensureOperationalStorage() {
+  if (!storageReady) {
+    storageReady = Promise.all([
+      import('./operational-storage'),
+      import('./command-recovery'),
+    ]).then(
+      async ([
+        { initializeOperationalStorage, operationalStorage },
+        { configureCommandStorage },
+      ]) => {
+        await initializeOperationalStorage();
+        configureCommandStorage(operationalStorage);
+      },
+    );
+  }
+  return storageReady;
+}
+
+function AppLoadingFallback() {
+  return (
+    <div className="loading-screen" role="status" aria-live="polite">
+      <p>Cargando Alivía…</p>
+    </div>
   );
-});
+}
+
+function DeferredAppRoute() {
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void ensureOperationalStorage().then(() => {
+      if (active) setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!ready) return <AppLoadingFallback />;
+  return (
+    <Suspense fallback={<AppLoadingFallback />}>
+      <AppShell />
+    </Suspense>
+  );
+}
+
+function RootRouter() {
+  const pathname = useSyncExternalStore(subscribeLocation, getLocationPath, () => '/');
+  if (pathname === '/') return <LandingPage />;
+  return <DeferredAppRoute />;
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <RootRouter />
+  </React.StrictMode>,
+);
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener(

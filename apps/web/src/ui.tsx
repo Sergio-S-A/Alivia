@@ -4,15 +4,16 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
   type MouseEvent,
+  type ReactNode,
 } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Info, Loader2, X } from 'lucide-react';
 import type { Data, Line, Dispatch, Receipt, Audit } from './types';
 import { ApiError } from './api';
-import { emergencyLink } from './emergency-context';
 import { lockScroll } from './scroll-lock';
 import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
+import { configureNavigation, navigate, Link } from './navigation';
+export { configureNavigation, navigate, Link };
 
 export function shortCode(
   code: string | undefined,
@@ -67,46 +68,6 @@ export const prefixes = {
   ADMIN: '/admin',
   PENDING: '/cuenta',
 };
-let routerNavigate: ((path: string, replace: boolean) => void) | undefined;
-export function configureNavigation(go: (path: string, replace: boolean) => void) {
-  routerNavigate = go;
-}
-export function navigate(path: string, replace = false) {
-  if (routerNavigate) routerNavigate(path, replace);
-  else {
-    window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  }
-}
-export function Link({
-  to,
-  children,
-  className = '',
-  onClick,
-  ...props
-}: {
-  to: string;
-  children: ReactNode;
-  className?: string;
-  onClick?: () => void;
-  title?: string;
-  'aria-label'?: string;
-  'aria-current'?: 'page' | 'location';
-}) {
-  to = emergencyLink(to);
-  function click(e: MouseEvent<HTMLAnchorElement>) {
-    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      navigate(to);
-      onClick?.();
-    }
-  }
-  return (
-    <a href={to} className={className} onClick={click} {...props}>
-      {children}
-    </a>
-  );
-}
 export function date(value?: string, short = false) {
   return value
     ? new Intl.DateTimeFormat('es-PE', {

@@ -1,29 +1,58 @@
 import { readFileSync, statSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
+
+const HOME_HERO_PRELOAD =
+  '    <link rel="preload" as="image" type="image/webp" fetchpriority="high" imagesrcset="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w" imagesizes="(max-width: 72rem) calc(100vw - 2rem), 1120px" />\n';
 
 const files = new Map();
 let bytes = 0;
-export function staticAsset(path, origin = '') {
+
+function acceptsEncoding(header = '', encoding) {
+  const pattern = new RegExp(
+    `^${encoding}\\s*(?:;\\s*q\\s*=\\s*(?:1(?:\\.0*)?|0\\.\\d*[1-9]\\d*))?\\s*$`,
+    'i',
+  );
+  return header.split(',').some((part) => pattern.test(part.trim()));
+}
+
+export function staticAsset(path, origin = '', isHome = false) {
   const stat = statSync(path),
     isHtml = /\.html$/.test(path);
-  const key = `${path}:${stat.mtimeMs}:${stat.size}:${isHtml ? origin : ''}`;
+  const key = `${path}:${stat.mtimeMs}:${stat.size}:${isHtml ? `${origin}:${isHome ? 'home' : 'app'}` : ''}`;
   if (files.has(key)) return files.get(key);
   let body = readFileSync(path);
-  if (isHtml && origin) {
-    const html = body
-      .toString('utf8')
-      .replace(/content="(\/og-preview\.jpg(?:\?[^"]*)?)"/g, `content="${origin}$1"`)
-      .replaceAll('property="og:url" content="/"', `property="og:url" content="${origin}/"`);
+  if (isHtml) {
+    let html = body.toString('utf8');
+    if (origin) {
+      html = html
+        .replace(/content="(\/og-preview\.jpg(?:\?[^"]*)?)"/g, `content="${origin}$1"`)
+        .replaceAll('property="og:url" content="/"', `property="og:url" content="${origin}/"`);
+    }
+    if (isHome) {
+      html = html.replace('  </head>', `${HOME_HERO_PRELOAD}  </head>`);
+    }
     body = Buffer.from(html, 'utf8');
   }
   const compressed = /\.(?:js|css|html|json|geojson|svg|webmanifest)$/.test(path);
+  const brotli = compressed
+    ? brotliCompressSync(body, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_QUALITY]: 6,
+          [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
+        },
+      })
+    : null;
   const gzip = compressed ? gzipSync(body) : null;
+  const hash = createHash('sha256').update(body).digest('hex');
   const value = {
     body,
+    brotli,
     gzip,
-    etag: `"${createHash('sha256').update(body).digest('hex')}"`,
-    bytes: body.length + (gzip?.length ?? 0),
+    etag: `"${hash}"`,
+    brotliEtag: `"${hash}-br"`,
+    gzipEtag: `"${hash}-gz"`,
+    bytes: body.length + (brotli?.length ?? 0) + (gzip?.length ?? 0),
   };
   if (value.bytes <= 16 * 1024 * 1024) {
     while (files.size && bytes + value.bytes > 16 * 1024 * 1024) {
@@ -36,10 +65,11 @@ export function staticAsset(path, origin = '') {
   }
   return value;
 }
+
+export function acceptsBrotli(header = '') {
+  return acceptsEncoding(header, 'br');
+}
+
 export function acceptsGzip(header = '') {
-  return header
-    .split(',')
-    .some((part) =>
-      /^gzip\s*(?:;\s*q\s*=\s*(?:1(?:\.0*)?|0\.\d*[1-9]\d*))?\s*$/i.test(part.trim()),
-    );
+  return acceptsEncoding(header, 'gzip');
 }

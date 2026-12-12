@@ -2,7 +2,7 @@
   display: block;
   width: var(--wordmark-width, 9.2rem);
   max-width: 100%;
-  aspect-ratio: 880 / 359;
+  aspect-ratio: 440 / 180;
 }
 
 .public-wordmark img {

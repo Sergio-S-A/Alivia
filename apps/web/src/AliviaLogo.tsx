@@ -1,9 +1,9 @@
 type AliviaLogoVariant = 'horizontal' | 'vertical' | 'mark';
 
 const ASSETS: Record<AliviaLogoVariant, { src: string; width: number; height: number }> = {
-  horizontal: { src: '/brand/alivia-horizontal.webp?v=2', width: 880, height: 359 },
-  vertical: { src: '/brand/alivia-vertical.webp?v=2', width: 600, height: 684 },
-  mark: { src: '/brand/alivia-mark.webp?v=2', width: 512, height: 512 },
+  horizontal: { src: '/brand/alivia-horizontal.webp?v=3', width: 440, height: 180 },
+  vertical: { src: '/brand/alivia-vertical.webp?v=3', width: 360, height: 410 },
+  mark: { src: '/brand/alivia-mark.webp?v=3', width: 256, height: 256 },
 };
 
 export default function AliviaLogo({

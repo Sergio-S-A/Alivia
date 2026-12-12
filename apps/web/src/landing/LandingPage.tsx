@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import Wordmark from './Wordmark';
 import PrivacyNotice from '../PrivacyNotice';
-import { Link, navigate } from '../ui';
+import { Link, navigate } from '../navigation';
 import './landing.css';
 
 interface PublicSummaryTotals {
@@ -194,6 +194,7 @@ export default function LandingPage() {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    document.title = 'Alivía · La ayuda encuentra su camino';
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -202,7 +203,10 @@ export default function LandingPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/public/summary', { signal: controller.signal })
+    fetch('/api/public/summary', {
+      signal: controller.signal,
+      priority: 'low',
+    } as RequestInit)
       .then((res) => (res.ok ? (res.json() as Promise<PublicSummaryResponse>) : null))
       .then((payload) => {
         if (controller.signal.aborted || !payload?.totals) return;
@@ -293,8 +297,12 @@ export default function LandingPage() {
             <figure className="lp-hero-figure">
               <img
                 src="/brand/alivia-landing-hero.webp"
+                srcSet="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w"
+                sizes="(max-width: 72rem) calc(100vw - 2rem), 1120px"
                 width={1440}
                 height={720}
+                fetchPriority="high"
+                decoding="async"
                 alt="Almacén de ONG preparando insumos, brigada en traslado por carretera y entrega comunitaria en Piura"
               />
               <figcaption>

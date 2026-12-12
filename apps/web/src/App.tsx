@@ -1,3 +1,7 @@
+import './styles.css';
+import './workspace.css';
+import './community.css';
+import './admin.css';
 import { PageBoundary, PageLoadError, PageRecovery } from './PageRecovery';
 import { deferredPage } from './deferred-page';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -38,12 +42,20 @@ import { Alert, Empty, ErrorBox, Link, navigate, prefixes, WorkspaceRefreshConte
 import { readWorkspace, clearReadCache, invalidateWorkspace } from './workspace-query';
 import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
-import Missing from './Missing';
-import LandingPage from './landing/LandingPage';
-import Login from './landing/Login';
-import PublicAccess from './PublicAccess';
-import PublicTracking from './PublicTracking';
-import PublicTransactions from './PublicTransactions';
+const Missing = deferredPage('Missing', () => import('./Missing').then((m) => m.default));
+const LandingPage = deferredPage('LandingPage', () =>
+  import('./landing/LandingPage').then((m) => m.default),
+);
+const Login = deferredPage('Login', () => import('./landing/Login').then((m) => m.default));
+const PublicAccess = deferredPage('PublicAccess', () =>
+  import('./PublicAccess').then((m) => m.default),
+);
+const PublicTracking = deferredPage('PublicTracking', () =>
+  import('./PublicTracking').then((m) => m.default),
+);
+const PublicTransactions = deferredPage('PublicTransactions', () =>
+  import('./PublicTransactions').then((m) => m.default),
+);
 import {
   ADMIN_LOGIN_PATH,
   isLoginRoute,
@@ -1050,34 +1062,42 @@ export default function App() {
   if (isHomePath(path))
     return (
       <PageBoundary path={path}>
-        <LandingPage />
+        <Suspense fallback={<PageLoading />}>
+          <LandingPage />
+        </Suspense>
       </PageBoundary>
     );
   if (path === '/transacciones')
     return (
       <PageBoundary path={path}>
-        <PublicTransactions search={search} />
+        <Suspense fallback={<PageLoading />}>
+          <PublicTransactions search={search} />
+        </Suspense>
       </PageBoundary>
     );
   const trackedCode = trackingCodeFor(path);
   if (trackedCode !== null)
     return (
       <PageBoundary path={path}>
-        <PublicTracking code={trackedCode || undefined} search={search} />
+        <Suspense fallback={<PageLoading />}>
+          <PublicTracking code={trackedCode || undefined} search={search} />
+        </Suspense>
       </PageBoundary>
     );
   if (publicAccessPaths.includes(path))
     return (
       <PageBoundary path={path}>
-        <PublicAccess
-          path={path}
-          complete={async () => {
-            clearReadCache();
-            setData(null);
-            setLoading(true);
-            await refresh();
-          }}
-        />
+        <Suspense fallback={<PageLoading />}>
+          <PublicAccess
+            path={path}
+            complete={async () => {
+              clearReadCache();
+              setData(null);
+              setLoading(true);
+              await refresh();
+            }}
+          />
+        </Suspense>
       </PageBoundary>
     );
   const onProtectedRoute = Boolean(routeRole(path) || path === '/acceso-denegado');
@@ -1113,22 +1133,24 @@ export default function App() {
           </div>
         )}
         {isLoginRoute(path) ? (
-          <Login
-            search={search}
-            pathname={path}
-            onLogin={async (user) => {
-              clearReadCache();
-              setSessionNotice(false);
-              setError(null);
-              setLoading(true);
-              if (user) {
-                refreshVersion.current++;
-                navigate(homePathFor(user), true);
-                return;
-              }
-              await refresh();
-            }}
-          />
+          <Suspense fallback={<PageLoading />}>
+            <Login
+              search={search}
+              pathname={path}
+              onLogin={async (user) => {
+                clearReadCache();
+                setSessionNotice(false);
+                setError(null);
+                setLoading(true);
+                if (user) {
+                  refreshVersion.current++;
+                  navigate(homePathFor(user), true);
+                  return;
+                }
+                await refresh();
+              }}
+            />
+          </Suspense>
         ) : onProtectedRoute ? null : (
           <main className="public-missing">
             <Brand />

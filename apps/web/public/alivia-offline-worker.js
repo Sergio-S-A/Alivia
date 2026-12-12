@@ -1,9 +1,10 @@
 const cacheName = 'alivia-continuidad-v1';
-const assetCacheName = 'alivia-assets-v3';
+const assetCacheName = 'alivia-assets-v4';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
 const applicationPath =
   /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
-const immutableAssetPath = /^\/assets\/.+$/;
+const publicAssetPath =
+  /^\/(?:assets\/.+|brand\/alivia-(?:horizontal|vertical|mark|landing-hero(?:-(?:640|960))?)\.webp)$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -49,8 +50,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache only public immutable app-shell assets (never /api/* or private data).
-  if (immutableAssetPath.test(url.pathname)) {
+  // Cache only public app-shell assets and brand media (never /api/* or private data).
+  if (publicAssetPath.test(url.pathname)) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(assetCacheName);

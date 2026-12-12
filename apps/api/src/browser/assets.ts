@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 // @ts-expect-error Both deployments share static asset compression and ETags.
-import { acceptsGzip, staticAsset } from '../static-assets.mjs';
+import { acceptsBrotli, acceptsGzip, staticAsset } from '../static-assets.mjs';
 
 const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -19,7 +19,7 @@ const mime: Record<string, string> = {
 const route =
   /^\/(?:$|(?:login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
 const asset =
-  /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|vertical|mark|landing-hero)\.webp|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
+  /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|vertical|mark|landing-hero(?:-(?:640|960))?)\.webp|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
 
 export function browserAssets(directory: string, origin: string) {
   if (!existsSync(join(directory, 'index.html')))
@@ -39,10 +39,20 @@ export function browserAssets(directory: string, origin: string) {
         type &&
         statSync(file, { throwIfNoEntry: false })?.isFile()
       ) {
-        const { body, etag, gzip } = staticAsset(file, origin);
+        const isHome = page && path === '/';
+        const { body, brotli, gzip, etag, brotliEtag, gzipEtag } = staticAsset(
+          file,
+          origin,
+          isHome,
+        );
+        const encodingHeader =
+          typeof req.headers['accept-encoding'] === 'string' ? req.headers['accept-encoding'] : '';
+        const useBrotli = Boolean(brotli && acceptsBrotli(encodingHeader));
+        const useGzip = !useBrotli && Boolean(gzip && acceptsGzip(encodingHeader));
+        const activeEtag = useBrotli ? brotliEtag : useGzip ? gzipEtag : etag;
         reply
           .type(type)
-          .header('ETag', etag)
+          .header('ETag', activeEtag)
           .header('Vary', 'Accept-Encoding')
           .header('X-Frame-Options', 'DENY')
           .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
@@ -50,9 +60,11 @@ export function browserAssets(directory: string, origin: string) {
             'Cache-Control',
             relative.startsWith('assets/')
               ? 'public, max-age=31536000, immutable'
-              : relative === 'og-preview.jpg' || relative.startsWith('brand/')
-                ? 'public, max-age=86400'
-                : 'no-cache',
+              : relative.startsWith('brand/')
+                ? 'public, max-age=604800, stale-while-revalidate=86400'
+                : relative === 'og-preview.jpg'
+                  ? 'public, max-age=86400'
+                  : 'no-cache',
           );
         if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https')
           reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -61,10 +73,10 @@ export function browserAssets(directory: string, origin: string) {
             'Content-Security-Policy',
             `default-src 'self'; img-src 'self' data: blob: ${tileOrigin}; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
           );
-        if (req.headers['if-none-match'] === etag) return reply.code(304).send();
-        return gzip && acceptsGzip(req.headers['accept-encoding'])
-          ? reply.header('Content-Encoding', 'gzip').send(gzip)
-          : reply.send(body);
+        if (req.headers['if-none-match'] === activeEtag) return reply.code(304).send();
+        if (useBrotli) return reply.header('Content-Encoding', 'br').send(brotli);
+        if (useGzip) return reply.header('Content-Encoding', 'gzip').send(gzip);
+        return reply.send(body);
       }
     }
     return reply.code(404).send({ error: 'Recurso no disponible.', code: 'HTTP_404' });

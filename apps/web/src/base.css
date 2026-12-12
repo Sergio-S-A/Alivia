@@ -1,0 +1,250 @@
+/* Minimal shared foundation for the public landing and app shell.
+   Full workspace/operational styles live in styles.css, workspace.css, community.css, and admin.css. */
+html {
+  scrollbar-gutter: stable;
+  overflow-x: clip;
+  max-width: 100%;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow-x: clip;
+  max-width: 100%;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+a {
+  color: var(--primary-dark);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: none;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+strong {
+  font-weight: 600;
+}
+small {
+  font-size: 12px;
+  color: var(--muted);
+}
+:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary);
+  outline: 2px solid #bfeaf0;
+  outline-offset: 1px;
+}
+svg {
+  flex-shrink: 0;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+  text-align: center;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.btn.primary {
+  background: var(--primary);
+  color: white;
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--primary-dark);
+}
+.btn.secondary {
+  background: #fff;
+  border-color: var(--control-border);
+  color: var(--primary-dark);
+}
+.btn.secondary:hover:not(:disabled) {
+  background: #f0f9fa;
+}
+.btn.text {
+  background: none;
+  color: var(--primary-dark);
+  padding: 8px 4px;
+  min-height: 38px;
+}
+.btn.danger {
+  background: var(--red);
+  color: #fff;
+}
+.btn.danger-outline {
+  background: #fff;
+  border-color: #b24c5c;
+  color: var(--red);
+  margin-top: 16px;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 40px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.skip-link {
+  position: fixed;
+  z-index: 1600;
+  top: -60px;
+  left: 16px;
+  padding: 12px;
+  background: var(--primary-dark);
+  color: #fff;
+}
+.skip-link:focus {
+  top: 16px;
+}
+.loading-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  color: var(--muted);
+}
+.loading-screen > .spin {
+  color: var(--primary);
+}
+.confirm-dialog {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 27px 28px;
+  box-shadow: 0 16px 70px #0a28302e;
+  max-width: 640px;
+  width: calc(100% - 32px);
+  color: var(--text);
+  background: #fff;
+  max-height: calc(100vh - 50px);
+  overflow-y: auto;
+}
+.confirm-dialog::backdrop {
+  background: #12384265;
+  backdrop-filter: blur(2px);
+}
+.confirm-dialog h2 {
+  font-size: 20px;
+}
+.confirm-dialog .form-actions {
+  margin-bottom: 0;
+}
+.privacy-link {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 6px 0 0;
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 32px;
+}
+.privacy-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  padding: 26px;
+}
+.privacy-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.privacy-heading h2 {
+  margin: 0;
+}
+.privacy-heading .icon-btn {
+  flex-shrink: 0;
+}
+.privacy-content {
+  margin-top: 20px;
+  line-height: 1.75;
+  font-size: 13px;
+  color: #526b76;
+}
+.privacy-content section + section {
+  margin-top: 20px;
+}
+.privacy-content h3 {
+  color: var(--text);
+  font-size: 14px;
+  margin-bottom: 7px;
+}
+.privacy-content p + p {
+  margin-top: 8px;
+}
+.privacy-dialog .form-actions {
+  margin-bottom: 0;
+}
+@media (max-width: 600px) {
+  .privacy-dialog {
+    padding: 20px 18px;
+  }
+  .privacy-content {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:before,
+  *:after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
