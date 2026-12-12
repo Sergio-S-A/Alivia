@@ -2,9 +2,9 @@ name: Validar Alivía
 
 on:
   push:
-    branches: [main, desarrollo, 'v2/**', 'feat/**', 'fix/**', 'docs/**']
+    branches: [main, develop, 'feat/**', 'fix/**', 'docs/**', 'refactor/**']
   pull_request:
-    branches: [main, desarrollo, 'v2/**']
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:

@@ -29,6 +29,6 @@ npm run web:postgres
 
 [Abrir Alivía local](http://127.0.0.1:4191/)
 
-Para contribuir, crea una rama desde `desarrollo` y abre tu propuesta hacia esa rama. Describe cada cambio con un mensaje del tipo `tipo(alcance): cambio verificable`.
+Para contribuir, crea una rama desde `develop` y abre tu propuesta hacia esa rama. Describe cada cambio con un mensaje del tipo `tipo(alcance): cambio verificable`.
 
 [Guía de operación](docs/OPERACION.md) · [Guía de la API y PostgreSQL](docs/API-POSTGRESQL.md)
