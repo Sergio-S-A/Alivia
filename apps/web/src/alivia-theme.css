@@ -1,6 +1,8 @@
 /* Shared Alivía design tokens. Component styles live in styles.css and maps.css. */
 :root {
   --surface: #fff;
+  --surface-tinted: #f4f9fa;
+  --surface-subtle: #eaf4f6;
   --green: #237458;
   --amber: #91621a;
   --red: #a33b46;
@@ -25,9 +27,14 @@
   --tint: #bfeaf0;
   --canvas: #f0f7f8;
   --text: #183540;
+  --text-secondary: #395460;
   --muted: #526c77;
   --border: #d2e3e7;
+  --border-subtle: #dfecef;
   --control-border: #719aa8;
+  --on-dark-text: #ffffff;
+  --on-dark-muted: #d2e8ee;
+  --on-dark-border: rgba(191, 234, 240, 0.24);
   --disabled-text: #556b75;
   --disabled-surface: #edf2f4;
   --disabled-border: #b4c5cc;

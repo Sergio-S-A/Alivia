@@ -66,6 +66,17 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
 
   expect(screen.getByText('Código único')).toBeTruthy();
   expect(screen.queryByText('Actividad pública registrada')).toBeNull();
+  expect(screen.getByRole('link', { name: /Ingresar como comunidad/i }).getAttribute('href')).toBe(
+    '/login?acceso=comunidad',
+  );
+  expect(screen.getByRole('link', { name: /Ingresar como ONG/i }).getAttribute('href')).toBe(
+    '/login?acceso=aporte',
+  );
+  expect(screen.getByRole('link', { name: /Ingresar como brigada/i }).getAttribute('href')).toBe(
+    '/login?acceso=traslado',
+  );
+  expect(screen.getByText(/¿Qué pasa si llega menos cantidad de la comprometida\?/i)).toBeTruthy();
+  expect(screen.getByText(/¿Funciona si se va la señal en terreno\?/i)).toBeTruthy();
 });
 
 it('shows only non-zero live public metrics without exposing a sample case code link', async () => {
