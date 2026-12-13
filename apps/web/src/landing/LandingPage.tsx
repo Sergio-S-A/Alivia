@@ -1,541 +1,363 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import {
-  ArrowRight,
-  Building2,
-  ChevronDown,
-  Eye,
-  FileCheck2,
-  HandHeart,
-  MapPin,
-  Search,
-  ShieldCheck,
-  Truck,
-  Wifi,
-} from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowRight, ChevronDown, Search } from 'lucide-react';
 import Wordmark from './Wordmark';
 import PrivacyNotice from '../PrivacyNotice';
 import { Link, navigate } from '../navigation';
 import './landing.css';
 
-interface PublicSummaryTotals {
-  requestsTotal: number;
-  deliveriesConfirmed: number;
-  unitsCommitted: number;
-  unitsDelivered: number;
-  communitiesReached: number;
-  organizationsActive: number;
-  brigadesActive: number;
-  transactionsTotal: number;
-}
+const STEPS = [
+  { title: 'Solicitud', detail: 'Una comunidad pide agua e indica dónde entregarla.' },
+  { title: 'Envío', detail: 'Una organización envía 50 botellas.' },
+  { title: 'Traslado', detail: 'La brigada recoge el agua y la lleva a la comunidad.' },
+  { title: 'Recepción', detail: 'La comunidad cuenta las botellas y confirma que recibió 40.' },
+];
 
-interface PublicSummaryResponse {
-  totals?: Partial<PublicSummaryTotals>;
-}
-
-interface LiveMetric {
-  label: string;
-  value: number;
-}
-
-const numberFormatter = new Intl.NumberFormat('es-PE');
-
-const WORKFLOW_STEPS = [
-  {
-    number: '01',
-    actor: 'Comunidad',
-    title: 'Pide lo necesario',
-    detail: 'Registra insumos, cantidades y punto de entrega en Piura.',
-  },
-  {
-    number: '02',
-    actor: 'ONG',
-    title: 'Compromete y prepara',
-    detail: 'Reserva stock real en almacén y deja la carga lista.',
-  },
-  {
-    number: '03',
-    actor: 'Brigada',
-    title: 'Traslada a destino',
-    detail: 'Asume el envío y registra retiro, incidencias y llegada.',
-  },
-  {
-    number: '04',
-    actor: 'Comunidad',
-    title: 'Confirma lo recibido',
-    detail: 'Verifica cantidades, declara diferencias y obtiene su acta.',
-  },
-] as const;
-
-const AUDIENCES = [
-  {
-    id: 'comunidades',
-    title: 'Comunidades',
-    summary: 'Pide insumos para tu localidad y confirma cada entrega recibida.',
-    highlights: ['Punto de entrega verificado en Piura', 'Acta PDF y manifiesto Excel'],
-    icon: Building2,
-    primaryLabel: 'Registrar comunidad',
-    primaryTo: '/registro?tipo=COM',
-    secondaryLabel: 'Ingresar como comunidad',
-    secondaryTo: '/login?acceso=comunidad',
-  },
-  {
-    id: 'ong',
-    title: 'ONG',
-    summary: 'Gestiona tu inventario y compromete aportes sobre necesidades reales.',
-    highlights: ['Control de stock físico y reservado', 'Autorización de salida por lote'],
-    icon: HandHeart,
-    primaryLabel: 'Participar como ONG',
-    primaryTo: '/registro?tipo=ONG',
-    secondaryLabel: 'Ingresar como ONG',
-    secondaryTo: '/login?acceso=aporte',
-  },
-  {
-    id: 'brigadas',
-    title: 'Brigadas',
-    summary: 'Asume traslados disponibles y custodia la carga hasta destino.',
-    highlights: ['Registro de retiro y llegada en terreno', 'Reporte directo de incidencias'],
-    icon: Truck,
-    primaryLabel: 'Unirme como brigada',
-    primaryTo: '/registro?tipo=BRI',
-    secondaryLabel: 'Ingresar como brigada',
-    secondaryTo: '/login?acceso=traslado',
-  },
-  {
-    id: 'ciudadania',
-    title: 'Ciudadanía',
-    summary: 'Verifica entregas por código o revisa el libro público sin cuenta.',
-    highlights: ['Seguimiento paso a paso por código', 'Movimientos filtrables en CSV'],
-    icon: Eye,
-    primaryLabel: 'Rastrear ayuda',
-    primaryTo: '/rastrear',
-    secondaryLabel: 'Ver transacciones',
-    secondaryTo: '/transacciones',
-  },
-] as const;
-
-const AUDIT_POINTS = [
-  { title: 'Código único', detail: 'Seguimiento por solicitud (ALV) o despacho (ENV).' },
-  { title: 'Sin supuestos', detail: 'Solo cuenta lo confirmado en destino.' },
-  { title: 'Diferencias visibles', detail: 'Faltantes e incidencias quedan registrados.' },
-  { title: 'Datos abiertos', detail: 'Libro público filtrable y descargable en CSV.' },
-] as const;
-
-const PILLARS = [
-  {
-    icon: ShieldCheck,
-    title: 'Sin dinero de por medio',
-    detail: 'Solo insumos físicos y trazabilidad verificable.',
-  },
-  {
-    icon: MapPin,
-    title: 'Región Piura',
-    detail: 'Provincias y distritos verificados según catálogo INEI.',
-  },
-  {
-    icon: FileCheck2,
-    title: 'Privacidad por diseño',
-    detail: 'Cantidades agregadas, sin exponer padrones personales.',
-  },
-  {
-    icon: Wifi,
-    title: 'Señal variable',
-    detail: 'Borradores locales desde el celular cuando falla el internet.',
-  },
-] as const;
+const ROLES = [
+  { label: 'Registrar comunidad', register: 'COM', login: 'comunidad', name: 'comunidad' },
+  { label: 'Participar como ONG', register: 'ONG', login: 'aporte', name: 'ONG' },
+  { label: 'Unirme como brigada', register: 'BRI', login: 'traslado', name: 'brigada' },
+];
 
 const FAQS = [
   {
-    question: '¿Necesito cuenta para rastrear una entrega?',
+    question: '¿Qué puedo ver con mi código?',
     answer:
-      'No. Rastrear ayuda y el libro de transacciones son públicos y funcionan sin usuario ni contraseña.',
+      'El código ALV identifica una solicitud y el ENV, un envío. Puedes consultar las etapas registradas y las diferencias que se informaron al recibir la ayuda. No se muestra una ubicación GPS en vivo.',
   },
   {
-    question: '¿Cómo se habilita mi comunidad, ONG o brigada?',
+    question: '¿Qué pasa si llega menos de lo acordado?',
     answer:
-      'Creas tu cuenta personal, registras tu organización en Piura y el espacio se activa por aprobación administrativa o invitación vigente.',
+      'La comunidad indica cuánto recibió y registra el motivo de la diferencia. El seguimiento y el acta conservan esa información.',
   },
   {
-    question: '¿Qué pasa si llega menos cantidad de la comprometida?',
+    question: '¿Qué pasa si se va la señal?',
     answer:
-      'Al confirmar la recepción, la comunidad registra cantidades conformes, faltantes, daños o equivocaciones con motivo obligatorio. Las diferencias quedan visibles en el seguimiento público y en el acta.',
+      'Los formularios de trabajo guardan borradores en tu dispositivo. Para enviarlos o consultar el estado actualizado necesitas recuperar la conexión.',
   },
-  {
-    question: '¿Funciona si se va la señal en terreno?',
-    answer:
-      'Sí. Los formularios operativos guardan borradores locales en tu dispositivo para que no pierdas información y puedas enviarlos al recuperar conexión.',
-  },
-  {
-    question: '¿Alivía recauda dinero o usa GPS en vivo?',
-    answer:
-      'No. Coordina insumos y confirmaciones paso a paso; no procesa pagos ni hace rastreo GPS continuo.',
-  },
-] as const;
+];
 
-function pickLiveMetrics(totals: PublicSummaryTotals | null): LiveMetric[] {
-  if (!totals) return [];
-  const candidates: LiveMetric[] = [
-    { label: 'Entregas confirmadas', value: totals.deliveriesConfirmed },
-    { label: 'Unidades entregadas', value: totals.unitsDelivered },
-    { label: 'Solicitudes registradas', value: totals.requestsTotal },
-    { label: 'Unidades comprometidas', value: totals.unitsCommitted },
-    { label: 'Comunidades registradas', value: totals.communitiesReached },
-    { label: 'Movimientos públicos', value: totals.transactionsTotal },
-    {
-      label: 'ONG y brigadas',
-      value: totals.organizationsActive + totals.brigadesActive,
-    },
-  ];
-  return candidates.filter((item) => item.value > 0).slice(0, 4);
+function DeliveryJourney() {
+  const list = useRef<HTMLOListElement>(null);
+  const [current, setCurrent] = useState<number | null>(null);
+
+  useEffect(() => {
+    const steps = list.current;
+    if (!steps || !window.matchMedia) return;
+    const mobile = window.matchMedia('(width < 45rem)');
+    const desktop = window.matchMedia(
+      '(min-width: 64rem) and (min-height: 28rem) and (prefers-reduced-motion: no-preference)',
+    );
+    const stages = steps.querySelectorAll('li');
+    const markers = Array.from(steps.querySelectorAll('.lp-stop'));
+    const paintLine = (target: HTMLElement, fraction: number) => {
+      const fill = Math.min(1, Math.max(0, fraction)) * 100 + '%';
+      if (target.style.getPropertyValue('--lp-fill') !== fill) {
+        target.style.setProperty('--lp-fill', fill);
+      }
+    };
+    const viewport = window.visualViewport;
+    const panel = steps.closest<HTMLElement>('.lp-journey')!;
+    const stage = panel.closest('main')!;
+    const track = stage.parentElement!;
+    const alignStage = () => {
+      if (!desktop.matches) {
+        stage.style.removeProperty('--lp-pin');
+        stage.style.removeProperty('--lp-rest');
+        return;
+      }
+      const box = panel.getBoundingClientRect();
+      const rest = Math.max(0, (window.innerHeight - box.height) / 2);
+      const panelOffset = box.top - stage.getBoundingClientRect().top;
+      const origin = track.getBoundingClientRect().top + window.scrollY;
+      // Snap once to an integer scroll position, including at fractional display scales.
+      const pin = origin - Math.ceil(origin + panelOffset - rest);
+      stage.style.setProperty('--lp-pin', `${pin}px`);
+      stage.style.setProperty('--lp-rest', `${pin + panelOffset}px`);
+    };
+    const updateDesktop = () => {
+      const bounds = track.getBoundingClientRect();
+      const distance = bounds.height - stage.getBoundingClientRect().height;
+      const pinTop = parseFloat(getComputedStyle(stage).top);
+      if (distance <= 0 || !Number.isFinite(pinTop)) return setCurrent(null);
+
+      // Start only once the whole example is pinned. Keep half a step for reading the result.
+      const offset = Math.round(pinTop - bounds.top);
+      const progress = (offset / distance) * (markers.length - 1 + 0.5);
+      stages.forEach((item, i) => {
+        if (i < stages.length - 1) paintLine(item, progress - i);
+      });
+      setCurrent(Math.min(stages.length - 1, Math.max(-1, Math.floor(progress))));
+    };
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      if (!mobile.matches) {
+        if (desktop.matches) updateDesktop();
+        else setCurrent(null);
+        return;
+      }
+      // The marker itself crosses the reading line; its caption can wrap independently.
+      const height = viewport?.height ?? window.innerHeight;
+      const readingLine = (viewport?.offsetTop ?? 0) + height * 0.55;
+      const centers = markers.map((marker) => {
+        const rect = marker.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      });
+      let active = -1;
+      paintLine(steps, 1 + (readingLine - centers[0]) / (height * 0.36));
+      centers.forEach((center, i) => {
+        if (center <= readingLine) active = i;
+        if (i + 1 < centers.length) {
+          paintLine(stages[i], (readingLine - center) / Math.max(1, centers[i + 1] - center));
+        }
+      });
+      setCurrent(active);
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    const syncViewport = () => {
+      alignStage();
+      if (mobile.matches || desktop.matches)
+        window.addEventListener('scroll', schedule, { passive: true });
+      else window.removeEventListener('scroll', schedule);
+      schedule();
+    };
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(syncViewport);
+    resize?.observe(panel);
+    resize?.observe(stage);
+    syncViewport();
+    // A direct anchor can arrive before React mounts and the heading font settles.
+    if (desktop.matches && window.location.hash === '#como-funciona') {
+      void document.fonts.ready.then(() => {
+        if (!panel.isConnected || window.scrollY !== 0 || !desktop.matches) return;
+        alignStage();
+        panel.scrollIntoView({ block: 'start', behavior: 'instant' });
+      });
+    }
+    desktop.addEventListener?.('change', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    viewport?.addEventListener('resize', schedule);
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener('scroll', schedule);
+      desktop.removeEventListener?.('change', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+      viewport?.removeEventListener('resize', schedule);
+      window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  return (
+    <section
+      id="como-funciona"
+      className="lp-container lp-journey lp-section"
+      aria-labelledby="lp-journey-title"
+    >
+      <p className="lp-caption">Ejemplo ilustrativo</p>
+      <h2 id="lp-journey-title">¿Llegó toda el agua?</h2>
+      <ol ref={list} className={current === null ? 'lp-steps' : 'lp-steps lp-follow'}>
+        {STEPS.map(({ title, detail }, index) => (
+          <li
+            key={title}
+            className={current !== null && index < current ? 'lp-past' : undefined}
+            aria-current={index === current ? 'step' : undefined}
+          >
+            <span className="lp-stop" aria-hidden="true">
+              0{index + 1}
+            </span>
+            <h3>{title}</h3>
+            <p>{detail}</p>
+          </li>
+        ))}
+      </ol>
+      <div className="lp-outcome">
+        <strong>Faltaron 10 botellas.</strong>
+        <p>
+          La comunidad deja constancia de la diferencia. La organización ve en el mismo registro que
+          la entrega fue parcial.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function TrackingForm() {
+  function handleTrackSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = String(new FormData(event.currentTarget).get('code') ?? '')
+      .trim()
+      .toUpperCase();
+    navigate(code ? `/rastrear/${encodeURIComponent(code)}` : '/rastrear');
+  }
+
+  return (
+    <form
+      id="transparencia"
+      className="lp-track"
+      onSubmit={handleTrackSubmit}
+      aria-label="Rastrear ayuda"
+    >
+      <div className="lp-track-label">
+        <label htmlFor="lp-track-code">Código de seguimiento</label>
+        <span id="lp-track-hint">Sin cuenta</span>
+      </div>
+      <div className="lp-track-controls">
+        <input
+          id="lp-track-code"
+          name="code"
+          type="text"
+          placeholder="ALV-… o ENV-…"
+          aria-describedby="lp-track-hint"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={40}
+        />
+        <button type="submit">
+          <Search size={18} aria-hidden="true" />
+          Rastrear ayuda
+        </button>
+      </div>
+      <Link to="/rastrear" className="lp-link lp-lookup">
+        Ver solicitudes sin código <ArrowRight size={16} aria-hidden="true" />
+      </Link>
+    </form>
+  );
 }
 
 export default function LandingPage() {
-  const [trackingCode, setTrackingCode] = useState('');
-  const [summary, setSummary] = useState<PublicSummaryTotals | null>(null);
-  const [scrolled, setScrolled] = useState(false);
-
   useEffect(() => {
     document.title = 'Alivía · La ayuda encuentra su camino';
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/public/summary', {
-      signal: controller.signal,
-      priority: 'low',
-    } as RequestInit)
-      .then((res) => (res.ok ? (res.json() as Promise<PublicSummaryResponse>) : null))
-      .then((payload) => {
-        if (controller.signal.aborted || !payload?.totals) return;
-        const t = payload.totals;
-        setSummary({
-          requestsTotal: Number(t.requestsTotal ?? 0),
-          deliveriesConfirmed: Number(t.deliveriesConfirmed ?? 0),
-          unitsCommitted: Number(t.unitsCommitted ?? 0),
-          unitsDelivered: Number(t.unitsDelivered ?? 0),
-          communitiesReached: Number(t.communitiesReached ?? 0),
-          organizationsActive: Number(t.organizationsActive ?? 0),
-          brigadesActive: Number(t.brigadesActive ?? 0),
-          transactionsTotal: Number(t.transactionsTotal ?? 0),
-        });
-      })
-      .catch(() => {
-        // Optional progressive data; the page stays complete without it.
-      });
-    return () => controller.abort();
-  }, []);
-
-  const liveMetrics = pickLiveMetrics(summary);
-
-  function handleTrackSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleaned = trackingCode.trim().toUpperCase();
-    navigate(cleaned ? `/rastrear/${encodeURIComponent(cleaned)}` : '/rastrear');
-  }
 
   return (
     <div className="lp-page">
       <a href="#main" className="skip-link">
         Ir al contenido
       </a>
-
-      <header className={`lp-header${scrolled ? ' lp-header-scrolled' : ''}`}>
+      <header className="lp-header">
         <div className="lp-container lp-topbar">
           <Link to="/" className="lp-brand" aria-label="Alivía · Inicio">
             <Wordmark />
           </Link>
-
-          <nav className="lp-nav" aria-label="Secciones">
-            <a href="#como-funciona">Cómo funciona</a>
-            <a href="#para-quien">Para quién es</a>
-            <a href="#transparencia">Transparencia</a>
+          <nav aria-label="Secciones">
+            <a href="#como-funciona">Conoce Alivía</a>
+            <a href="#para-quien">Participar</a>
             <a href="#nosotros">Quiénes somos</a>
           </nav>
-
-          <div className="lp-topbar-actions">
-            <Link to="/login" className="lp-nav-link-action">
-              Iniciar sesión
-            </Link>
-            <Link to="/registro" className="btn primary lp-nav-btn">
-              Solicitar acceso
-            </Link>
-          </div>
+          <Link to="/login" className="lp-login lp-link">
+            Iniciar sesión <ArrowRight size={17} aria-hidden="true" />
+          </Link>
         </div>
       </header>
 
-      <main id="main" tabIndex={-1}>
-        <section id="que-es" className="lp-hero">
-          <div className="lp-container lp-hero-inner">
-            <div className="lp-hero-top">
-              <div className="lp-hero-headline">
-                <h1 id="lp-hero-title">
-                  La ayuda encuentra <span>su camino</span>
-                </h1>
-              </div>
-
-              <div className="lp-hero-side">
-                <p className="lp-lead">
-                  Coordina ayuda humanitaria en Piura: registra necesidades comunitarias, compromete
-                  insumos reales y confirma cada entrega en destino.
-                </p>
-                <div className="lp-hero-actions">
-                  <Link to="/registro" className="btn primary lp-cta">
-                    Solicitar acceso
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </Link>
-                  <Link to="/rastrear" className="lp-hero-secondary">
-                    <Search size={16} aria-hidden="true" />
-                    Rastrear entrega
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            <figure className="lp-hero-figure">
-              <img
-                src="/brand/alivia-landing-hero.webp"
-                srcSet="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w"
-                sizes="(max-width: 72rem) calc(100vw - 2rem), 1120px"
-                width={1440}
-                height={720}
-                fetchPriority="high"
-                decoding="async"
-                alt="Almacén de ONG preparando insumos, brigada en traslado por carretera y entrega comunitaria en Piura"
-              />
-              <figcaption>
-                Ilustración conceptual del ciclo de Alivía: almacén de ONG, traslado en brigada y
-                recepción comunitaria.
-              </figcaption>
-            </figure>
-          </div>
-        </section>
-
-        <section id="como-funciona" className="lp-section lp-section-tinted">
-          <div className="lp-container">
-            <header className="lp-section-row">
-              <h2 id="lp-how-title">Cuatro pasos, sin entregas supuestas</h2>
-              <p>Cada etapa exige confirmación real antes de avanzar al siguiente estado.</p>
-            </header>
-
-            <ol className="lp-steps" role="list">
-              {WORKFLOW_STEPS.map((step) => (
-                <li key={step.number} className="lp-step-item">
-                  <div className="lp-step-meta">
-                    <span className="lp-step-number" aria-hidden="true">
-                      {step.number}
-                    </span>
-                    <span className="lp-step-actor">{step.actor}</span>
-                  </div>
-                  <h3>{step.title}</h3>
-                  <p>{step.detail}</p>
-                </li>
-              ))}
-            </ol>
-
-            <p className="lp-governance-line">
-              <ShieldCheck size={16} aria-hidden="true" />
-              Altas de comunidades, ONG y brigadas habilitadas por aprobación o invitación en Piura.
-            </p>
-          </div>
-        </section>
-
-        <section id="para-quien" className="lp-section">
-          <div className="lp-container">
-            <header className="lp-section-row">
-              <h2 id="lp-audience-title">Elige tu rol y empieza</h2>
-              <p>
-                Cada organización opera en su propio espacio; la ciudadanía consulta sin cuenta.
-              </p>
-            </header>
-
-            <div className="lp-audience-grid">
-              {AUDIENCES.map((audience) => {
-                const Icon = audience.icon;
-                return (
-                  <article key={audience.id} className="lp-audience-col">
-                    <div className="lp-audience-head">
-                      <span className="lp-audience-icon" aria-hidden="true">
-                        <Icon size={18} />
-                      </span>
-                      <h3>{audience.title}</h3>
-                    </div>
-
-                    <p className="lp-audience-desc">{audience.summary}</p>
-
-                    <ul className="lp-capabilities" role="list">
-                      {audience.highlights.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-
-                    <div className="lp-audience-footer">
-                      <Link to={audience.primaryTo} className="lp-role-action">
-                        <span>{audience.primaryLabel}</span>
-                        <ArrowRight size={15} aria-hidden="true" />
-                      </Link>
-                      <Link to={audience.secondaryTo} className="lp-subtle-link">
-                        {audience.secondaryLabel}
-                      </Link>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section id="transparencia" className="lp-section lp-section-dark">
-          <div className="lp-container lp-transparency-grid">
-            <div className="lp-transparency-copy">
-              <h2 id="lp-transparency-title">Verifica cualquier entrega por código</h2>
-              <p>
-                Consulta sin cuenta qué se pidió, qué salió de almacén y qué confirmó la comunidad,
-                o revisa el registro público completo.
-              </p>
-
-              <form className="lp-track-form" onSubmit={handleTrackSubmit}>
-                <label htmlFor="lp-track-code" className="lp-sr-only">
-                  Código de seguimiento
-                </label>
-                <span id="lp-track-hint" className="lp-track-hint">
-                  Acepta códigos de solicitud (ALV-) o de despacho (ENV-).
+      <div className="lp-read-window">
+        <main id="main" tabIndex={-1}>
+          <section id="que-es" className="lp-hero" aria-labelledby="lp-hero-title">
+            <div className="lp-container lp-intro">
+              <h1 id="lp-hero-title">
+                La ayuda <br className="lp-wide-break" />
+                encuentra{' '}
+                <span>
+                  su camino
+                  <svg aria-hidden="true" viewBox="0 0 350 24" preserveAspectRatio="none">
+                    <path d="M 4 18 Q 140 -5 346 10" pathLength="1" />
+                  </svg>
                 </span>
-                <div className="lp-track-controls">
-                  <input
-                    id="lp-track-code"
-                    type="text"
-                    value={trackingCode}
-                    onChange={(event) => setTrackingCode(event.target.value)}
-                    placeholder="Ej. ALV-7K9M2P o ENV-4B8Q1N"
-                    aria-describedby="lp-track-hint"
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={40}
-                  />
-                  <button type="submit" className="btn lp-track-submit">
-                    <Search size={16} aria-hidden="true" />
-                    Rastrear
-                  </button>
-                </div>
-              </form>
-
-              <div className="lp-transparency-links">
-                <Link to="/transacciones" className="lp-light-link">
-                  Libro de transacciones
-                  <ArrowRight size={15} aria-hidden="true" />
-                </Link>
-                <span className="lp-transparency-note">Filtros públicos y exportación CSV</span>
+              </h1>
+              <div className="lp-hero-side">
+                <p>
+                  Alivía conecta a comunidades, organizaciones y brigadas en Piura para que se sepa
+                  qué ayuda salió y qué recibió la comunidad.
+                </p>
+                <TrackingForm />
               </div>
             </div>
+            <img
+              className="lp-panorama"
+              src="/brand/alivia-landing-hero.webp"
+              srcSet="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w"
+              sizes="(max-width: 1440px) 100vw, 1440px"
+              width={1440}
+              height={720}
+              fetchPriority="high"
+              decoding="async"
+              alt="Ilustración: una brigada lleva agua del almacén hasta una comunidad en Piura."
+            />
+            <a className="lp-mobile-more lp-link" href="#como-funciona">
+              Conoce Alivía <ArrowDown size={16} aria-hidden="true" />
+            </a>
+          </section>
 
-            <div className="lp-transparency-side">
-              {liveMetrics.length > 0 ? (
-                <div className="lp-live-block">
-                  <p className="lp-live-label">Actividad pública registrada</p>
-                  <dl className="lp-live-grid">
-                    {liveMetrics.map((metric) => (
-                      <div key={metric.label} className="lp-live-cell">
-                        <dt>{metric.label}</dt>
-                        <dd>{numberFormatter.format(metric.value)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              ) : (
-                <div className="lp-audit-grid">
-                  {AUDIT_POINTS.map((item) => (
-                    <article key={item.title} className="lp-audit-cell">
-                      <h3>{item.title}</h3>
-                      <p>{item.detail}</p>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+          <DeliveryJourney />
 
-        <section id="nosotros" className="lp-section">
-          <div className="lp-container lp-closing-stack">
-            <div className="lp-about-grid">
-              <div className="lp-about-story">
-                <h2 id="lp-about-title">Tecnología cívica hecha en Piura</h2>
+          <section
+            id="para-quien"
+            className="lp-participate lp-section"
+            aria-labelledby="lp-roles-title"
+          >
+            <div className="lp-container lp-split">
+              <div>
+                <h2 id="lp-roles-title">¿Quieres participar?</h2>
                 <p>
-                  Alivía nació en el Reto 21 de Piura Innova con un principio simple: la tecnología
-                  debe facilitar que la ayuda llegue, no estorbar en terreno. Diseñamos herramientas
-                  claras y verificables para comunidades, ONG y brigadas de la región Piura.
+                  Elige tu rol para solicitar acceso. Una invitación o la aprobación del equipo de
+                  Alivía activa el espacio de tu organización.
                 </p>
               </div>
-
-              <div className="lp-pillars-grid">
-                {PILLARS.map((pillar) => {
-                  const Icon = pillar.icon;
-                  return (
-                    <article key={pillar.title} className="lp-pillar-item">
-                      <span className="lp-pillar-icon" aria-hidden="true">
-                        <Icon size={18} />
-                      </span>
-                      <div>
-                        <h3>{pillar.title}</h3>
-                        <p>{pillar.detail}</p>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              <ul className="lp-roles">
+                {ROLES.map(({ label, register, login, name }) => (
+                  <li key={register}>
+                    <Link to={`/registro?tipo=${register}`} className="lp-link">
+                      {label} <ArrowRight size={17} aria-hidden="true" />
+                    </Link>
+                    <Link to={`/login?acceso=${login}`} aria-label={`Ingresar como ${name}`}>
+                      Ingresar
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
+          </section>
 
-            <div className="lp-cta-strip">
-              <div className="lp-cta-strip-copy">
-                <h2 id="lp-start-title">¿Listo para participar o consultar?</h2>
+          <section
+            id="nosotros"
+            className="lp-container lp-section"
+            aria-labelledby="lp-about-title"
+          >
+            <div className="lp-split">
+              <div className="lp-about">
+                <h2 id="lp-about-title">Hecha en Piura</h2>
                 <p>
-                  Crea tu cuenta personal en menos de un minuto o entra directo si ya tienes acceso.
+                  Alivía nació en el hackatón Piura Innova para que quienes envían y reciben ayuda
+                  puedan seguir una misma entrega.
+                </p>
+                <p>
+                  No somos una ONG ni una campaña de donaciones. No recibimos ni repartimos ayuda.
+                  Registrar una solicitud no garantiza una entrega.
                 </p>
               </div>
-              <div className="lp-cta-strip-actions">
-                <Link to="/registro" className="btn primary lp-cta">
-                  Solicitar acceso
-                  <ArrowRight size={16} aria-hidden="true" />
-                </Link>
-                <Link to="/login" className="lp-cta-secondary-link">
-                  Iniciar sesión
-                </Link>
-              </div>
-            </div>
-
-            <div className="lp-faq-block">
-              <h2 id="lp-faq-title">Preguntas frecuentes</h2>
               <div className="lp-faq">
-                {FAQS.map((faq) => (
-                  <details key={faq.question} className="lp-faq-item">
+                {FAQS.map(({ question, answer }) => (
+                  <details key={question} name="lp-questions">
                     <summary>
-                      <ChevronDown size={18} className="lp-faq-chevron" aria-hidden="true" />
-                      <span>{faq.question}</span>
+                      {question}
+                      <ChevronDown size={19} aria-hidden="true" />
                     </summary>
-                    <p>{faq.answer}</p>
+                    <p>{answer}</p>
                   </details>
                 ))}
               </div>
             </div>
-          </div>
-        </section>
-      </main>
-
+          </section>
+        </main>
+      </div>
       <footer className="lp-footer">
-        <div className="lp-container lp-footer-inner">
-          <div className="lp-footer-brand">
-            <Wordmark />
-            <span>Región Piura, Perú</span>
-          </div>
-
-          <nav className="lp-footer-nav" aria-label="Pie de página">
-            <Link to="/login">Iniciar sesión</Link>
+        <div className="lp-container">
+          <Wordmark />
+          <nav aria-label="Pie de página">
             <Link to="/registro">Solicitar acceso</Link>
-            <Link to="/rastrear">Rastrear</Link>
-            <Link to="/transacciones">Transacciones</Link>
+            <Link to="/transacciones">Libro de transacciones</Link>
             <PrivacyNotice compact closeLabel="Cerrar" />
           </nav>
         </div>
