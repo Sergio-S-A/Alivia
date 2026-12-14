@@ -28,6 +28,7 @@ import { receiptDocument } from '../modules/transparency/read.ts';
 import {
   publicTransactionsToCsv,
   queryPublicCasesSql,
+  queryPublicMovementsSql,
   queryPublicSummarySql,
   queryPublicTrackingSql,
   queryPublicTransactionsSql,
@@ -87,6 +88,17 @@ const queryShape = z.object({
   stage: z.string().max(30).optional(),
   format: z.literal('csv').optional(),
 });
+
+const movementQuery = queryShape
+  .pick({ page: true, pageSize: true })
+  .extend({
+    dispatch: z
+      .string()
+      .toUpperCase()
+      .regex(/^ENV-[A-HJ-NP-Z2-9]{6}$/)
+      .optional(),
+  })
+  .strict();
 
 export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   const { pool, origin, invitationSecret: secret, storage, setupToken } = options;
@@ -220,6 +232,19 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       const { csvRows: _csvRows, ...payload } = await queryPublicTransactionsSql(db, query);
       return payload;
     });
+  });
+  app.get('/api/public/track/:code/movements', rate(60), (request, reply) => {
+    const { code } = browserInput(c.publicCode, request.params);
+    const query = browserInput(movementQuery, request.query);
+    const requestCode = code.toUpperCase();
+    if (!requestCode.startsWith('ALV-')) fail(422, 'Indica el código de la solicitud.');
+    return sendPublicJson(
+      request,
+      reply,
+      `movements:${requestCode}:${JSON.stringify(query)}`,
+      (db) => queryPublicMovementsSql(db, requestCode, query),
+      'No encontramos la solicitud o el envío indicado.',
+    );
   });
   app.get('/api/public/track/:code', rate(30), async (request, reply) => {
     const { code } = browserInput(c.publicCode, request.params);

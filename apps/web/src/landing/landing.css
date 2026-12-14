@@ -434,12 +434,10 @@
     display: none;
   }
 }
-@media (min-width: 25rem) {
+@media (min-width: 45rem) {
   .lp-track-controls {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-}
-@media (min-width: 45rem) {
   .lp-topbar nav {
     display: flex;
   }

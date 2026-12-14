@@ -370,7 +370,7 @@ async function flow(viewport) {
     assert.equal(image.status(), 200);
     assert.deepEqual(await image.body(), evidenceBytes);
     await visit(cp, '/rastrear/' + request.code);
-    await cp.getByText('Entregada y confirmada', { exact: true }).first().waitFor();
+    await cp.getByText('Se recibió todo lo solicitado', { exact: true }).first().waitFor();
     assert.equal(await cp.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await visit(cp, '/transacciones?category=entregas&q=' + encodeURIComponent(request.code));
     const event = cp.locator('.tx-row').filter({ hasText: request.code }).first();

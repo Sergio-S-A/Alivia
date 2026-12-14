@@ -120,7 +120,10 @@ const iso = (stamp: Date | string | null | undefined) =>
 interface CaseRow {
   id: string;
   code: string;
+  community_name: string;
   commune_name: string;
+  province_name: string;
+  department_name: string;
   created_at: Date;
   updated_at: Date;
   units_requested: number;
@@ -229,7 +232,10 @@ case_rows AS (
   SELECT
     r.id,
     r.public_code AS code,
+    o.name AS community_name,
     t.name AS commune_name,
+    p.name AS province_name,
+    dep.name AS department_name,
     r.created_at,
     greatest(
       r.created_at,
@@ -255,6 +261,8 @@ case_rows AS (
   FROM logistics.requests r
   JOIN org.organizations o ON o.id = r.community_id
   JOIN territory.districts t ON t.code = o.district_code
+  JOIN territory.provinces p ON p.code = t.province_code
+  JOIN territory.departments dep ON dep.code = p.department_code
   LEFT JOIN req_lines rl ON rl.request_id = r.id
   LEFT JOIN assign_agg aa ON aa.request_id = r.id
   LEFT JOIN committed_agg ca ON ca.request_id = r.id
@@ -473,7 +481,9 @@ export async function queryPublicCasesSql(
   }
 
   const pattern = q ? `%${q.replace(/[%_\\]/g, '\\$&')}%` : null;
-  const { rows } = await db.query<CaseRow & { total_count: number }>(
+  const { rows } = await db.query<
+    CaseRow & { total_count: number; receipt_confirmed_at: Date | null }
+  >(
     `${CASES_BASE_CTE},
     filtered AS (
       SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket
@@ -482,8 +492,10 @@ export async function queryPublicCasesSql(
         AND (
           $2::text IS NULL
           OR lower(code) LIKE $2 ESCAPE '\\'
+          OR lower(community_name) LIKE $2 ESCAPE '\\'
           OR lower(commune_name) LIKE $2 ESCAPE '\\'
-          OR 'piura' LIKE $2 ESCAPE '\\'
+          OR lower(province_name) LIKE $2 ESCAPE '\\'
+          OR lower(department_name) LIKE $2 ESCAPE '\\'
           OR lower(items_summary) LIKE $2 ESCAPE '\\'
           OR id = ANY($3::uuid[])
         )
@@ -493,12 +505,39 @@ export async function queryPublicCasesSql(
       SELECT total_count,
         least(greatest(1, ceil(total_count::numeric / $4)::int), $5) AS effective_page
       FROM counted
+    ),
+    selected AS (
+      SELECT f.*, b.total_count
+      FROM filtered f
+      CROSS JOIN bounds b
+      ORDER BY f.updated_at DESC, f.id ASC
+      LIMIT $4 OFFSET (SELECT (effective_page - 1) * $4 FROM bounds)
+    ),
+    -- A final receipt covers one shipment, not necessarily the whole request.
+    fully_received AS (
+      SELECT s.id, max(x.confirmed_at) AS confirmed_at
+      FROM selected s
+      JOIN logistics.assignments a ON a.request_id = s.id AND a.state <> 'LIBERADA'
+      LEFT JOIN logistics.dispatches d ON d.assignment_id = a.id
+      LEFT JOIN logistics.receipts x ON x.dispatch_id = d.id
+      WHERE s.has_confirmed AND NOT s.has_observations
+        AND s.units_requested > 0 AND s.units_requested = s.units_delivered
+        AND NOT EXISTS (
+          SELECT 1 FROM logistics.request_balances b
+          WHERE b.request_id = s.id AND b.quantity <> b.received
+        )
+      GROUP BY s.id, s.active_dispatches_count
+      HAVING count(*) = s.active_dispatches_count
+        AND bool_and(a.state = 'RECIBIDA' AND d.state = 'LLEGADA_REGISTRADA'
+          AND d.arrived_at IS NOT NULL AND x.final IS TRUE AND x.confirmed_at >= d.arrived_at)
     )
-    SELECT f.*, b.total_count
-    FROM filtered f
-    CROSS JOIN bounds b
-    ORDER BY f.updated_at DESC, f.id ASC
-    LIMIT $4 OFFSET (SELECT (effective_page - 1) * $4 FROM bounds)`,
+    SELECT s.*, r.confirmed_at AS receipt_confirmed_at
+    FROM selected s
+    LEFT JOIN fully_received r ON r.id = s.id AND NOT EXISTS (
+      SELECT 1 FROM logistics.request_revisions rev
+      WHERE rev.request_id = s.id AND rev.changed_at > r.confirmed_at
+    )
+    ORDER BY s.updated_at DESC, s.id ASC`,
     [stage, pattern, dispatchMatchIds, pageSize, requestedPage],
   );
 
@@ -508,7 +547,14 @@ export async function queryPublicCasesSql(
   const start = (page - 1) * pageSize;
 
   return {
-    items: rows.map(classifyCase),
+    items: rows.map((row) => ({
+      ...classifyCase(row),
+      communityName: row.community_name,
+      provinceName: row.province_name,
+      departmentName: row.department_name,
+      zone: row.department_name || 'Piura',
+      receiptConfirmedAt: iso(row.receipt_confirmed_at),
+    })),
     pagination: {
       page,
       pageSize,
@@ -772,6 +818,71 @@ const EVENT_JOIN_SELECT = `
   LEFT JOIN logistics.dispatches d_receipt ON d_receipt.id = x_direct.dispatch_id
 `;
 
+// Scope before counting or paging: the general free-text search only scans its newest 2,000 rows.
+export async function queryPublicMovementsSql(
+  db: Queryable,
+  requestCode: string,
+  params: { dispatch?: string; page?: number; pageSize?: number },
+) {
+  const {
+    rows: [request],
+  } = await db.query<{ id: string }>('SELECT id FROM logistics.requests WHERE public_code = $1', [
+    requestCode,
+  ]);
+  if (!request) return null;
+
+  let dispatchId: string | null = null;
+  if (params.dispatch !== undefined) {
+    const { rows } = await db.query<{ id: string }>(
+      `SELECT d.id FROM logistics.dispatches d
+       JOIN logistics.assignments a ON a.id = d.assignment_id
+       WHERE a.request_id = $1`,
+      [request.id],
+    );
+    const matches = rows.filter((d) => publicTrackingCode('dispatch', d.id) === params.dispatch);
+    if (matches.length !== 1) return null;
+    dispatchId = matches[0].id;
+  }
+
+  const scope = `${EVENT_JOIN_SELECT}
+    WHERE e.request_id = $1
+      AND e.public_category IS NOT NULL
+      AND e.event_type = ANY($2::text[])
+      AND ($3::uuid IS NULL OR coalesce(d_direct.id, d_receipt.id) = $3)`;
+  const values = [request.id, PUBLIC_DB_EVENT_TYPES, dispatchId];
+  const {
+    rows: [{ total }],
+  } = await db.query<{ total: number }>(
+    `SELECT count(*)::int AS total FROM (${scope}) scoped`,
+    values,
+  );
+  const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 10));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(totalPages, Math.max(1, params.page ?? 1));
+  const offset = (page - 1) * pageSize;
+  const { rows } = await db.query<EventRawRow>(
+    `${scope} ORDER BY e.occurred_at DESC, e.seq DESC LIMIT $4 OFFSET $5`,
+    [...values, pageSize, offset],
+  );
+  const products = await loadProductsMap(db);
+  const items = rows
+    .map((row) => projectTransactionRow(row, products))
+    .filter((row) => row !== null);
+  return {
+    requestCode,
+    dispatchCode: params.dispatch ?? null,
+    items,
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages,
+      from: total ? offset + 1 : 0,
+      to: offset + items.length,
+    },
+  };
+}
+
 export async function queryPublicTransactionsSql(
   db: Queryable,
   params: { page?: number; pageSize?: number; category?: string; q?: string; csv?: boolean } = {},
@@ -972,12 +1083,24 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     id: string;
     public_code: string;
     created_at: Date;
+    community_name: string;
     district_name: string;
+    province_name: string;
+    department_name: string;
   }>(
-    `SELECT r.id, r.public_code, r.created_at, t.name AS district_name
+    `SELECT
+       r.id,
+       r.public_code,
+       r.created_at,
+       o.name AS community_name,
+       t.name AS district_name,
+       p.name AS province_name,
+       dep.name AS department_name
      FROM logistics.requests r
      JOIN org.organizations o ON o.id = r.community_id
      JOIN territory.districts t ON t.code = o.district_code
+     JOIN territory.provinces p ON p.code = t.province_code
+     JOIN territory.departments dep ON dep.code = p.department_code
      WHERE r.id = $1`,
     [requestId],
   );
@@ -1359,8 +1482,11 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     queriedCode: normalized,
     focusedDispatchCode,
     code: reqRow.public_code,
+    communityName: reqRow.community_name,
     communeName: reqRow.district_name || 'Comunidad',
-    zone: 'Piura',
+    provinceName: reqRow.province_name,
+    departmentName: reqRow.department_name,
+    zone: reqRow.department_name || 'Piura',
     emergencyId: null,
     emergencyName: null,
     emergencyState: null,

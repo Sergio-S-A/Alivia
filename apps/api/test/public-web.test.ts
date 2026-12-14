@@ -317,7 +317,13 @@ test(
       });
       assert.equal(deliveredCases.items.length, 1);
       assert.equal(deliveredCases.items[0].code, req1.code);
+      assert.equal(deliveredCases.items[0].communityName, 'Comunidad Castilla Norte Privada');
+      assert.equal(deliveredCases.items[0].provinceName, 'PIURA');
+      assert.equal(deliveredCases.items[0].departmentName, 'PIURA');
       assert.equal(deliveredCases.items[0].state, 'CON_OBSERVACIONES');
+      assert.ok(!JSON.stringify(deliveredCases).includes('ONG Solidaria'));
+      assert.ok(!JSON.stringify(deliveredCases).includes('Brigada Norte'));
+      assert.ok(!JSON.stringify(deliveredCases).includes('secreto'));
       assert.deepEqual(deliveredCases.facets.countsByStage, {
         all: 2,
         open: 1,
@@ -390,6 +396,38 @@ test(
       assert.equal(trackRes.statusCode, 200);
       assert.match(String(trackRes.headers['cache-control']), /public, max-age=15/);
       assert.equal(trackRes.json().code, req1.code);
+
+      const scope = '/api/public/track/' + req1.code + '/movements';
+      const expected = allTx.items.filter((row) => row.trackCode === req1.code);
+      const getScope = (url: string) => app.inject({ method: 'GET', url });
+      const firstPage = (await getScope(scope + '?pageSize=2')).json();
+      assert.equal(firstPage.pagination.total, expected.length);
+      assert.deepEqual(firstPage.items, expected.slice(0, 2));
+      assert.deepEqual(
+        (await getScope(scope + '?pageSize=2&page=2')).json().items,
+        expected.slice(2, 4),
+      );
+      const byDispatch = (await getScope(scope + '?dispatch=' + dispatch1Code)).json();
+      assert.deepEqual(
+        byDispatch.items,
+        expected.filter((row) => row.code === dispatch1Code),
+      );
+      assert.ok(
+        !/Privada|secreto|999111222|Envase roto|Local comunal/.test(JSON.stringify(byDispatch)),
+      );
+      assert.equal(
+        (await getScope('/api/public/track/' + req2.code + '/movements?dispatch=' + dispatch1Code))
+          .statusCode,
+        404,
+      );
+      for (const invalid of [
+        scope + '?dispatch=',
+        scope + '?dispatch=ENV-0',
+        scope + '?q=Castilla',
+        '/api/public/track/nada/movements',
+      ]) {
+        assert.equal((await getScope(invalid)).statusCode, 422);
+      }
 
       const csvRes = await app.inject({
         method: 'GET',
