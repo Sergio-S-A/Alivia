@@ -213,10 +213,20 @@ function Shell({ children, back }: { children: ReactNode; back?: ReactNode }) {
             <Wordmark />
           </Link>
           {back === undefined && (
-            <Link to="/transacciones" className="rt-nav-link">
-              <BookOpen size={17} aria-hidden="true" />
-              <span>Movimientos</span>
-            </Link>
+            <nav aria-label="Navegación principal" className="rt-top-nav">
+              <Link to="/" className="rt-nav-link">
+                <Home size={16} aria-hidden="true" />
+                <span>Inicio</span>
+              </Link>
+              <Link to="/rastrear" className="rt-nav-link" aria-current="page">
+                <ClipboardList size={16} aria-hidden="true" />
+                <span>Solicitudes</span>
+              </Link>
+              <Link to="/movimientos" className="rt-nav-link">
+                <BookOpen size={16} aria-hidden="true" />
+                <span>Movimientos</span>
+              </Link>
+            </nav>
           )}
         </div>
       </header>
@@ -637,7 +647,7 @@ function MobileThumbNav({ onActiveTap }: { onActiveTap: () => void }) {
         <ClipboardList size={20} aria-hidden="true" />
         <span>Solicitudes</span>
       </button>
-      <Link to="/transacciones" className="rt-thumb-item">
+      <Link to="/movimientos" className="rt-thumb-item">
         <BookOpen size={20} aria-hidden="true" />
         <span>Movimientos</span>
       </Link>

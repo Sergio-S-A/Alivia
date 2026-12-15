@@ -19,15 +19,15 @@ export default function PublicBottomNav({ active }: { active: 'home' | 'track' |
         aria-current={active === 'track' ? 'page' : undefined}
       >
         <Search size={20} aria-hidden="true" />
-        <span>Rastrear</span>
+        <span>Solicitudes</span>
       </Link>
       <Link
-        to="/transacciones"
+        to="/movimientos"
         className={`pub-bottom-item ${styles.item}${active === 'transactions' ? ' is-active' : ''}`}
         aria-current={active === 'transactions' ? 'page' : undefined}
       >
         <ClipboardList size={20} aria-hidden="true" />
-        <span>Transacciones</span>
+        <span>Movimientos</span>
       </Link>
     </nav>
   );

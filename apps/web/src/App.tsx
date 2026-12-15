@@ -175,7 +175,7 @@ const trackingCodeFor = (p: string) => {
   }
 };
 const isPublicTransparencyPath = (p: string) =>
-  p === '/transacciones' || trackingCodeFor(p) !== null;
+  p === '/movimientos' || p === '/transacciones' || trackingCodeFor(p) !== null;
 const ProfilePage = deferredPage('ProfilePage', () =>
   import('./ProfilePage').then((m) => m.default),
 );
@@ -651,6 +651,12 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
+    if (path === '/transacciones') {
+      navigate('/movimientos' + search, true);
+    }
+  }, [path, search]);
+
+  useEffect(() => {
     setMenu(false);
     if (previousPath.current !== path) {
       previousPath.current = path;
@@ -1067,7 +1073,7 @@ export default function App() {
         </Suspense>
       </PageBoundary>
     );
-  if (path === '/transacciones')
+  if (path === '/movimientos' || path === '/transacciones')
     return (
       <PageBoundary path={path}>
         <Suspense fallback={<PageLoading />}>

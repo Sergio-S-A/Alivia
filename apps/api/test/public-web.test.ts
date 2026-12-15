@@ -380,13 +380,37 @@ test(
       assert.equal(onlyDeliveries.items.length, 1);
       assert.equal(onlyDeliveries.items[0].units, 18);
       assert.equal(onlyDeliveries.items[0].hasDifference, true);
+      assert.equal(onlyDeliveries.items[0].communityName, 'Comunidad Castilla Norte Privada');
+      assert.equal(onlyDeliveries.items[0].provinceName, 'PIURA');
+      assert.equal(onlyDeliveries.items[0].departmentName, 'PIURA');
+      assert.match(onlyDeliveries.items[0].summary, /18 Agua potable recibidos/);
+      assert.match(onlyDeliveries.items[0].summary, /2 con observaciones/);
+
+      const txOldest = await queryPublicTransactionsSql(pool, {
+        page: 1,
+        pageSize: 20,
+        sort: 'oldest',
+      });
+      assert.equal(txOldest.items.length, 10);
+      assert.equal(txOldest.items[0].id, allTx.items[allTx.items.length - 1].id);
+      const txFuture = await queryPublicTransactionsSql(pool, {
+        from: '2099-01-01',
+        to: '2099-12-31',
+      });
+      assert.equal(txFuture.items.length, 0);
+      assert.equal(txFuture.filteredTotal, 0);
 
       const csv = publicTransactionsToCsv(
         (await queryPublicTransactionsSql(pool, { csv: true })).csvRows,
       );
-      assert.match(csv, /^\uFEFFFecha y hora,Categoría,Movimiento,/);
+      assert.match(csv, /^\uFEFFFecha y hora,Categoría,Movimiento,Comunidad,/);
       assert.ok(csv.includes(req1.code));
-      assert.ok(!csv.includes('Privada'));
+      assert.ok(csv.includes('Comunidad Castilla Norte Privada'));
+      assert.ok(
+        !/ONG Solidaria|Brigada Norte|Local comunal|secreto|Envase roto|Desvío menor|999111222/.test(
+          csv,
+        ),
+      );
 
       // Tracking by both ALV-* and ENV-*
       const trackByReq = await queryPublicTrackingSql(pool, req1.code);
@@ -448,7 +472,9 @@ test(
         expected.filter((row) => row.code === dispatch1Code),
       );
       assert.ok(
-        !/Privada|secreto|999111222|Envase roto|Local comunal/.test(JSON.stringify(byDispatch)),
+        !/ONG Solidaria|Brigada Norte|secreto|999111222|Envase roto|Desvío menor|Local comunal/.test(
+          JSON.stringify(byDispatch),
+        ),
       );
       assert.equal(
         (await getScope('/api/public/track/' + req2.code + '/movements?dispatch=' + dispatch1Code))
@@ -471,6 +497,13 @@ test(
       assert.equal(csvRes.statusCode, 200);
       assert.match(String(csvRes.headers['content-type']), /text\/csv/);
       assert.equal(csvRes.body, csv);
+
+      const csvFutureRes = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=csv&from=2099-01-01&to=2099-12-31',
+      });
+      assert.equal(csvFutureRes.statusCode, 200);
+      assert.equal(csvFutureRes.body.trim().split('\n').length, 1);
     } finally {
       await app.close();
       await pool.end();

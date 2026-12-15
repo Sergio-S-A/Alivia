@@ -1,13 +1,22 @@
 # Operación de Alivía
 
-Cualquier persona puede rastrear una entrega por su código o consultar las transacciones públicas. El inicio de sesión usa usuario y contraseña. La solicitud de acceso crea una cuenta personal. La cuenta entra a su espacio principal y puede cambiar a otra organización donde tenga una membresía activa.
+Cualquier persona puede rastrear solicitudes (`/rastrear`) o consultar el registro público de movimientos (`/movimientos`, con compatibilidad desde `/transacciones`) sin iniciar sesión. El inicio de sesión usa usuario y contraseña. La solicitud de acceso crea una cuenta personal. La cuenta entra a su espacio principal y puede cambiar a otra organización donde tenga una membresía activa.
 
 Las nuevas altas de Comunidades, ONG y Brigadas requieren seleccionar una provincia y un distrito de la región Piura. Cada alta se aprueba desde Administración o se habilita mediante una invitación administrativa vigente. Una cuenta pendiente puede completar su alta y consultar su estado.
 
 1. Comunidad registra los productos que necesita y confirma el punto de entrega.
 2. ONG consulta las necesidades por prioridad y antigüedad. El compromiso confirma cantidades y reserva stock en el almacén seleccionado. La ONG confirma después la preparación física.
-3. Brigada asume voluntariamente el traslado, comprueba la transitabilidad y registra retiro y llegada. Una incidencia puede pausar el traslado. El stock y la custodia siguen ligados al registro.
+3. Brigada asume voluntariamente el traslado, comprueba la transitabilidad y registra retiro (completo o parcial) y llegada. Si la brigada solo puede retirar una parte o el retiro resulta imposible, las unidades no retiradas se liberan automáticamente de la reserva y vuelven a figurar como faltantes para la comunidad; el envío (`ENV-...`) conserva únicamente las cantidades efectivamente retiradas. Una incidencia puede pausar el traslado. El stock y la custodia siguen ligados al registro.
 4. Comunidad confirma la recepción parcial o final. La conciliación registra cantidades conformes, diferencias y evidencia autorizada. Los comprobantes pertenecen a la comunidad destinataria.
+
+## Transparencia pública y privacidad
+
+- **Datos públicos:** nombre de la comunidad, distrito, provincia y departamento, productos solicitados, cantidades recibidas/en curso/faltantes, etapas, códigos públicos (`ALV-...` / `ENV-...`) y marcas de tiempo en hora de Perú (`America/Lima`).
+- **Datos privados (anónimos):** nombres de organizaciones (ONG) y brigadas, direcciones o coordenadas de puntos de acopio y recepción, evidencias y motivos o desgloses detallados de observaciones.
+- **Separación de vistas públicas:**
+  - `/rastrear` y la pestaña **Necesidades** de cada solicitud muestran únicamente cobertura real en 3 estados (`Recibido`, `En curso` y `Falta`). Las unidades con observaciones o devueltas al almacén no se cuentan como recibidas y permanecen en `Falta`.
+  - La pestaña **Ayudas** y el seguimiento por envío (`ENV-...`) detallan el estado operativo de cada reserva o traslado (en camino, acceso bloqueado, verificando entrega, recibido con observaciones o devuelto al almacén).
+  - `/movimientos` muestra la bitácora pública cronológica de eventos (1 fila por movimiento) con filtros por tipo, búsqueda, orden y rango de fechas exportable en CSV bajo las mismas reglas de anonimato.
 
 Las solicitudes nuevas se registran sin asignarlas a un evento. Las relaciones históricas y los comprobantes conservan sus referencias en las bases existentes. Administración consulta el diagnóstico de integridad y mantenimiento. Los cambios reiterados usan un identificador de envío y conservan la respuesta de la operación confirmada.
 

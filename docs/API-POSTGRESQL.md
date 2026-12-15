@@ -22,7 +22,7 @@ Las migraciones SQL se ejecutan en orden, dentro de una transacción, con exclus
 
 Ejecuta `npm run build` y arranca con `npm run web:postgres` usando la configuración anterior. Abre [Alivía](http://127.0.0.1:4191/). El servidor atiende la web y la API en el mismo origen. Las cuentas de revisión y las operaciones de prueba deben usar una base local independiente.
 
-Las bandejas de usuarios, solicitudes, lotes y recepciones muestran 10 filas por página y se actualizan por HTTP cada 15 segundos mientras hay conexión y la pestaña está visible. Rastreo y Transacciones permiten consultar las etapas y cantidades públicas sin iniciar sesión.
+Las bandejas de usuarios, solicitudes, lotes y recepciones muestran 10 filas por página y se actualizan por HTTP cada 15 segundos mientras hay conexión y la pestaña está visible. Rastreo (`/rastrear`) y Movimientos (`/movimientos`, con compatibilidad desde `/transacciones`) permiten consultar etapas, cantidades y bitácora pública en hora de Perú sin iniciar sesión y preservando el anonimato de ONG, brigadas, almacenes y motivos detallados de observaciones.
 
 ## Operación vía `/api/*`
 

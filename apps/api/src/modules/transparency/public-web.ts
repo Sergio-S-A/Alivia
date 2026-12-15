@@ -13,44 +13,52 @@ const ALLOWED_CATEGORIES = new Set([
 ]);
 
 const CATEGORY_LABELS: Record<string, string> = {
-  ingresos: 'Ingreso de stock',
+  ingresos: 'Ingreso',
   solicitudes: 'Solicitud',
-  aportes: 'Aporte ONG',
+  aportes: 'Aporte',
   traslados: 'Traslado',
-  entregas: 'Entrega confirmada',
-  incidencias: 'Incidencia / conciliación',
+  entregas: 'Entrega',
+  incidencias: 'Incidencia',
+};
+
+const INCIDENT_ACTION_LABELS: Record<string, string> = {
+  RUTA_BLOQUEADA: 'Acceso bloqueado',
+  INTERRUPCION: 'Interrupción temporal',
+  ENTREGA_FALLIDA: 'Entrega no realizada',
+  RETIRO_IMPOSIBLE: 'Retiro no realizado',
 };
 
 const AUDIT_PUBLIC_MAP: Record<string, { category: string; label: string }> = {
-  INGRESO_INVENTARIO: { category: 'ingresos', label: 'Ingreso de stock verificado' },
-  AJUSTE_INVENTARIO: { category: 'ingresos', label: 'Ajuste verificado de inventario' },
+  INGRESO_INVENTARIO: { category: 'ingresos', label: 'Ingreso de stock' },
+  AJUSTE_INVENTARIO: { category: 'ingresos', label: 'Ajuste de stock' },
   DEVOLUCION_FISICA_INVENTARIO: {
     category: 'incidencias',
-    label: 'Devolución reingresada a cuarentena',
+    label: 'Reingreso al almacén',
   },
-  SOLICITUD_PRESENTADA: { category: 'solicitudes', label: 'Solicitud comunitaria registrada' },
-  SOLICITUD_CORREGIDA: { category: 'solicitudes', label: 'Solicitud actualizada por comunidad' },
-  PROPUESTA_APROBADA_Y_RESERVADA: { category: 'aportes', label: 'Aporte aprobado y reservado' },
-  APORTE_ELEGIDO_Y_RESERVADO: { category: 'aportes', label: 'Aporte comprometido y reservado' },
-  APORTE_PREPARADO: { category: 'aportes', label: 'Carga preparada para recojo' },
+  SOLICITUD_PRESENTADA: { category: 'solicitudes', label: 'Solicitud registrada' },
+  SOLICITUD_CORREGIDA: { category: 'solicitudes', label: 'Solicitud actualizada' },
+  PROPUESTA_APROBADA_Y_RESERVADA: { category: 'aportes', label: 'Ayuda reservada' },
+  APORTE_ELEGIDO_Y_RESERVADO: { category: 'aportes', label: 'Ayuda reservada' },
+  APORTE_PREPARADO: { category: 'aportes', label: 'Carga preparada' },
   RESERVA_LIBERADA: { category: 'incidencias', label: 'Reserva liberada' },
-  ENTREGA_ASUMIDA: { category: 'traslados', label: 'Brigada asumió el traslado' },
-  ASIGNACION_ANTERIOR_ACEPTADA: { category: 'traslados', label: 'Brigada aceptó el traslado' },
-  RETIRO_COMPLETO_CONFIRMADO: { category: 'traslados', label: 'Carga retirada para traslado' },
-  RETIRO_PARCIAL_CONFIRMADO: { category: 'traslados', label: 'Retiro parcial confirmado' },
-  LLEGADA_REGISTRADA: { category: 'traslados', label: 'Llegada registrada en destino' },
-  ACCEPT_HANDOFF: { category: 'traslados', label: 'Custodia transferida entre brigadas' },
+  ENTREGA_ASUMIDA: { category: 'traslados', label: 'Traslado asignado' },
+  ASIGNACION_ANTERIOR_ACEPTADA: { category: 'traslados', label: 'Traslado asignado' },
+  RETIRO_COMPLETO_CONFIRMADO: { category: 'traslados', label: 'Salida en traslado' },
+  RETIRO_PARCIAL_CONFIRMADO: { category: 'traslados', label: 'Retiro parcial' },
+  RETIRO_IMPOSIBLE: { category: 'incidencias', label: 'Retiro no realizado' },
+  LLEGADA_REGISTRADA: { category: 'traslados', label: 'Llegada a destino' },
+  ACCEPT_HANDOFF: { category: 'traslados', label: 'Relevo en traslado' },
   RESUME_DISPATCH: { category: 'traslados', label: 'Traslado reanudado' },
-  RECEPCION_CONFORME: { category: 'entregas', label: 'Entrega confirmada conforme' },
+  RECEPCION_CONFORME: { category: 'entregas', label: 'Entrega confirmada' },
   RECEPCION_CON_OBSERVACIONES: {
     category: 'entregas',
-    label: 'Entrega confirmada con observaciones',
+    label: 'Entrega con observaciones',
   },
-  RECEPCION_PARCIAL: { category: 'entregas', label: 'Conteo parcial de entrega registrado' },
-  DISPATCH_INCIDENT: { category: 'incidencias', label: 'Incidencia reportada en ruta' },
-  REQUEST_RETURN: { category: 'incidencias', label: 'Devolución solicitada por brigada' },
-  ACCEPT_RETURN: { category: 'incidencias', label: 'Devolución verificada por ONG' },
-  RESOLVE_LOSS: { category: 'incidencias', label: 'Diferencia o pérdida conciliada' },
+  RECEPCION_PARCIAL: { category: 'entregas', label: 'Verificando entrega' },
+  DISPATCH_INCIDENT: { category: 'incidencias', label: 'Traslado detenido' },
+  REQUEST_RETURN: { category: 'incidencias', label: 'Devolución iniciada' },
+  ACCEPT_RETURN: { category: 'incidencias', label: 'Devuelto al almacén' },
+  RESOLVE_LOSS: { category: 'incidencias', label: 'Diferencia conciliada' },
 };
 
 const DB_TO_PUBLIC_EVENT: Record<string, string> = {
@@ -85,6 +93,7 @@ const PUBLIC_DB_EVENT_TYPES = [
   'RETIRO_REGISTRADO',
   'RETIRO_COMPLETO_CONFIRMADO',
   'RETIRO_PARCIAL_CONFIRMADO',
+  'RETIRO_IMPOSIBLE',
   'LLEGADA_REGISTRADA',
   'ACCEPT_HANDOFF',
   'CUSTODIA_TRANSFERIDA',
@@ -766,7 +775,10 @@ interface EventRawRow {
   public_category: string;
   data: Record<string, unknown>;
   request_code: string;
+  community_name: string | null;
   district_name: string;
+  province_name: string | null;
+  department_name: string | null;
   dispatch_id: string | null;
   fallback_lines: Array<{
     productId: string;
@@ -829,8 +841,16 @@ function projectTransactionRow(
         : undefined;
 
   const lines = eventLines ?? row.fallback_lines ?? [];
+  const communityName = row.community_name?.trim() || null;
   const communeName = row.district_name || 'Comunidad';
+  const provinceName = row.province_name || null;
+  const departmentName = row.department_name || null;
   const dispatchCode = row.dispatch_id ? publicTrackingCode('dispatch', row.dispatch_id) : null;
+  const incidentKind = typeof rawData.kind === 'string' ? rawData.kind : null;
+  const actionLabel =
+    type === 'DISPATCH_INCIDENT' && incidentKind && INCIDENT_ACTION_LABELS[incidentKind]
+      ? INCIDENT_ACTION_LABELS[incidentKind]
+      : meta.label;
 
   let code: string | null;
   let trackCode: string | null = row.request_code;
@@ -838,7 +858,7 @@ function projectTransactionRow(
   let destination: string | null;
   let units: number;
   let summary: string;
-  const status = meta.label;
+  const status = actionLabel;
   let hasDifference = false;
 
   if (meta.category === 'ingresos' || type === 'DEVOLUCION_FISICA_INVENTARIO') {
@@ -846,7 +866,7 @@ function projectTransactionRow(
     const qty = Math.abs(Number(rawData.quantity ?? rawData.delta ?? 0));
     units = qty;
     origin = 'Organización aliada';
-    destination = 'Centro de acopio verificado';
+    destination = communeName;
     code = dispatchCode;
     const actionWord =
       type === 'AJUSTE_INVENTARIO'
@@ -863,7 +883,7 @@ function projectTransactionRow(
   } else if (type === 'SOLICITUD_PRESENTADA' || type === 'SOLICITUD_CORREGIDA') {
     code = row.request_code;
     trackCode = row.request_code;
-    origin = `${communeName} · Piura`;
+    origin = communeName;
     destination = null;
     units = lines.reduce((acc, l) => acc + Number(l.quantity ?? 0), 0);
     summary = formatLines(products, lines);
@@ -894,13 +914,19 @@ function projectTransactionRow(
       0,
     );
     hasDifference = diff > 0 || type === 'RECEPCION_CON_OBSERVACIONES';
+    const okWord = type === 'RECEPCION_PARCIAL' ? 'verificados' : 'recibidos';
     summary = lines
       .map((l) => {
         const name = products.get(l.productId)?.name ?? l.productId;
+        const okQty = Number(l.conforming ?? 0);
         const issues = Number(l.damaged ?? 0) + Number(l.wrong ?? 0) + Number(l.missing ?? 0);
-        return issues > 0
-          ? `${Number(l.conforming ?? 0)} ${name} conformes (${issues} con diferencia)`
-          : `${Number(l.conforming ?? 0)} ${name} conformes`;
+        if (issues > 0 && okQty > 0) {
+          return `${okQty} ${name} ${okWord} · ${issues} con observaciones`;
+        }
+        if (issues > 0) {
+          return `${issues} ${name} con observaciones`;
+        }
+        return `${okQty} ${name} ${okWord}`;
       })
       .join(', ');
   } else {
@@ -908,9 +934,7 @@ function projectTransactionRow(
     origin = ['ACCEPT_RETURN', 'RESOLVE_LOSS'].includes(type)
       ? 'Organización aliada'
       : 'Brigada voluntaria';
-    destination = ['REQUEST_RETURN', 'ACCEPT_RETURN'].includes(type)
-      ? 'Organización aliada'
-      : communeName;
+    destination = communeName;
     units = lines.reduce((acc, l) => acc + Number(l.quantity ?? 0), 0);
     summary = formatLines(products, lines);
     if (
@@ -920,6 +944,7 @@ function projectTransactionRow(
         'ACCEPT_RETURN',
         'RESOLVE_LOSS',
         'RETIRO_PARCIAL_CONFIRMADO',
+        'RETIRO_IMPOSIBLE',
       ].includes(type)
     ) {
       hasDifference = true;
@@ -932,14 +957,18 @@ function projectTransactionRow(
     category: meta.category,
     categoryLabel: CATEGORY_LABELS[meta.category],
     type,
-    actionLabel: meta.label,
+    actionLabel,
     code,
     trackCode,
+    communityName,
+    communeName,
+    provinceName,
+    departmentName,
     emergencyId: null,
     emergencyName: null,
     origin,
     destination,
-    summary: summary || meta.label,
+    summary: summary || actionLabel,
     units,
     status,
     hasDifference,
@@ -963,7 +992,10 @@ const EVENT_JOIN_SELECT = `
     e.public_category,
     e.data,
     r.public_code AS request_code,
+    o.name AS community_name,
     t.name AS district_name,
+    p.name AS province_name,
+    dep.name AS department_name,
     coalesce(d_direct.id, d_receipt.id) AS dispatch_id,
     CASE
       WHEN e.event_type IN ('SOLICITUD_PRESENTADA', 'SOLICITUD_CORREGIDA') THEN (
@@ -984,6 +1016,9 @@ const EVENT_JOIN_SELECT = `
         CASE WHEN d_direct.withdrawn_at IS NOT NULL THEN (
           SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.sent) ORDER BY l.product_id), '[]'::jsonb)
           FROM logistics.dispatch_lines l WHERE l.dispatch_id = d_direct.id AND l.sent > 0
+        ) WHEN d_direct.state = 'RETIRO_IMPOSIBLE' THEN (
+          SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+          FROM logistics.assignment_lines l WHERE l.assignment_id = d_direct.assignment_id AND l.quantity > 0
         ) ELSE (
           SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity - l.released) ORDER BY l.product_id), '[]'::jsonb)
           FROM logistics.assignment_lines l WHERE l.assignment_id = d_direct.assignment_id AND l.quantity > l.released
@@ -995,6 +1030,8 @@ const EVENT_JOIN_SELECT = `
   JOIN logistics.requests r ON r.id = e.request_id
   JOIN org.organizations o ON o.id = r.community_id
   JOIN territory.districts t ON t.code = o.district_code
+  JOIN territory.provinces p ON p.code = t.province_code
+  JOIN territory.departments dep ON dep.code = p.department_code
   LEFT JOIN logistics.dispatches d_direct ON d_direct.id = e.entity_id
   LEFT JOIN logistics.receipts x_direct ON x_direct.id = e.entity_id
   LEFT JOIN logistics.dispatches d_receipt ON d_receipt.id = x_direct.dispatch_id
@@ -1067,7 +1104,16 @@ export async function queryPublicMovementsSql(
 
 export async function queryPublicTransactionsSql(
   db: Queryable,
-  params: { page?: number; pageSize?: number; category?: string; q?: string; csv?: boolean } = {},
+  params: {
+    page?: number;
+    pageSize?: number;
+    category?: string;
+    q?: string;
+    sort?: string;
+    from?: string;
+    to?: string;
+    csv?: boolean;
+  } = {},
 ) {
   const category =
     typeof params.category === 'string' &&
@@ -1076,6 +1122,11 @@ export async function queryPublicTransactionsSql(
       ? params.category
       : null;
   const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
+  const orderSql =
+    params.sort === 'oldest' ? 'e.occurred_at ASC, e.seq ASC' : 'e.occurred_at DESC, e.seq DESC';
+  let fromDate = cleanIsoDate(params.from);
+  let toDate = cleanIsoDate(params.to);
+  if (fromDate && toDate && fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
   const pageSize = Math.min(
     100,
     Math.max(1, Number.parseInt(String(params.pageSize ?? 20), 10) || 20),
@@ -1089,8 +1140,10 @@ export async function queryPublicTransactionsSql(
      WHERE public_category IS NOT NULL
        AND request_id IS NOT NULL
        AND event_type = ANY($1::text[])
+       AND ($2::date IS NULL OR occurred_at >= ($2::date::timestamp AT TIME ZONE 'America/Lima'))
+       AND ($3::date IS NULL OR occurred_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
      GROUP BY public_category`,
-    [PUBLIC_DB_EVENT_TYPES],
+    [PUBLIC_DB_EVENT_TYPES, fromDate, toDate],
   );
 
   const countsByCategory: Record<string, number> = {
@@ -1121,9 +1174,11 @@ export async function queryPublicTransactionsSql(
          AND e.request_id IS NOT NULL
          AND e.event_type = ANY($1::text[])
          AND ($2::text IS NULL OR e.public_category = $2)
-       ORDER BY e.occurred_at DESC, e.seq DESC
-       LIMIT $3 OFFSET $4`,
-      [PUBLIC_DB_EVENT_TYPES, category, limit, offset],
+         AND ($3::date IS NULL OR e.occurred_at >= ($3::date::timestamp AT TIME ZONE 'America/Lima'))
+         AND ($4::date IS NULL OR e.occurred_at < (($4::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
+       ORDER BY ${orderSql}
+       LIMIT $5 OFFSET $6`,
+      [PUBLIC_DB_EVENT_TYPES, category, fromDate, toDate, limit, offset],
     );
 
     const items = rawRows
@@ -1149,16 +1204,18 @@ export async function queryPublicTransactionsSql(
     };
   }
 
-  // When q is provided, pre-filter by category (and code/district when possible) and filter projected text
+  // When q is provided, filter by category/date first and match projected public fields
   const { rows: rawRows } = await db.query<EventRawRow>(
     `${EVENT_JOIN_SELECT}
      WHERE e.public_category IS NOT NULL
        AND e.request_id IS NOT NULL
        AND e.event_type = ANY($1::text[])
        AND ($2::text IS NULL OR e.public_category = $2)
-     ORDER BY e.occurred_at DESC, e.seq DESC
+       AND ($3::date IS NULL OR e.occurred_at >= ($3::date::timestamp AT TIME ZONE 'America/Lima'))
+       AND ($4::date IS NULL OR e.occurred_at < (($4::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
+     ORDER BY ${orderSql}
      LIMIT 2000`,
-    [PUBLIC_DB_EVENT_TYPES, category],
+    [PUBLIC_DB_EVENT_TYPES, category, fromDate, toDate],
   );
 
   const filtered = rawRows
@@ -1168,8 +1225,10 @@ export async function queryPublicTransactionsSql(
       const hay = [
         row.code,
         row.trackCode,
-        row.origin,
-        row.destination,
+        row.communityName,
+        row.communeName,
+        row.provinceName,
+        row.departmentName,
         row.summary,
         row.actionLabel,
       ]
@@ -1756,26 +1815,26 @@ export function publicTransactionsToCsv(
     actionLabel: string;
     code: string | null;
     trackCode: string | null;
-    emergencyName: string | null;
-    origin: string | null;
-    destination: string | null;
+    communityName?: string | null;
+    communeName?: string | null;
+    provinceName?: string | null;
+    departmentName?: string | null;
     summary: string;
     units: number;
-    status: string;
   }>,
 ) {
   const header = [
     'Fecha y hora',
     'Categoría',
     'Movimiento',
+    'Comunidad',
+    'Distrito',
+    'Provincia',
+    'Departamento',
     'Código público',
-    'Seguimiento',
-    'Emergencia',
-    'Origen',
-    'Destino',
+    'Solicitud',
     'Detalle',
     'Unidades',
-    'Estado',
   ];
   const lines = [header.map(csvCell).join(',')];
   for (const row of rows) {
@@ -1784,14 +1843,14 @@ export function publicTransactionsToCsv(
         row.at ?? '',
         row.categoryLabel,
         row.actionLabel,
+        row.communityName ?? '',
+        formatPlaceText(row.communeName),
+        formatPlaceText(row.provinceName),
+        formatPlaceText(row.departmentName),
         row.code ?? '',
         row.trackCode ?? '',
-        row.emergencyName ?? '',
-        row.origin ?? '',
-        row.destination ?? '',
         row.summary ?? '',
         row.units ?? 0,
-        row.status ?? '',
       ]
         .map(csvCell)
         .join(','),

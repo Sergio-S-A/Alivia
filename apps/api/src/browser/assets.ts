@@ -17,7 +17,7 @@ const mime: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 const route =
-  /^\/(?:$|(?:login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
+  /^\/(?:$|(?:login|acceso-admin|acceso-denegado|registro|invitacion|configuracion|rastrear|movimientos|transacciones|cuenta|comuna|ong|brigada|admin)(?:\/|$))/;
 const asset =
   /^(?:assets\/[a-zA-Z0-9_+.-]+|brand\/alivia-(?:horizontal|vertical|mark|landing-hero(?:-(?:640|960))?)\.webp|favicon\.(?:svg|png)|icon-(?:192|512)\.png|og-preview\.jpg|manifest\.webmanifest|alivia-offline-worker\.js|alivia-sin-conexion\.html)$/;
 

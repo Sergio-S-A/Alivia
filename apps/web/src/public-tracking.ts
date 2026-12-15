@@ -35,6 +35,36 @@ export interface Directory {
   pagination: PaginationInfo;
 }
 
+export interface MovementRow {
+  id: string;
+  at: string | null;
+  category: string;
+  categoryLabel: string;
+  type: string;
+  actionLabel: string;
+  code: string | null;
+  trackCode: string | null;
+  communityName?: string | null;
+  communeName?: string | null;
+  provinceName?: string | null;
+  departmentName?: string | null;
+  origin?: string | null;
+  destination?: string | null;
+  summary: string;
+  units: number;
+  status: string;
+  hasDifference: boolean;
+}
+
+export interface MovementsDirectory {
+  items: MovementRow[];
+  filteredTotal?: number;
+  pagination: PaginationInfo;
+  facets?: {
+    countsByCategory?: Record<string, number>;
+  };
+}
+
 export interface Product {
   productId: string;
   name: string;
@@ -924,6 +954,24 @@ export const stages = {
   delivered: 'Completadas',
 };
 
+export const movementCategories = {
+  all: 'Todos',
+  solicitudes: 'Solicitudes',
+  aportes: 'Aportes',
+  traslados: 'Traslados',
+  entregas: 'Entregas',
+  incidencias: 'Incidencias',
+} as const;
+
+export type MovementCategory = keyof typeof movementCategories;
+
+export const movementSorts = {
+  recent: 'Más recientes',
+  oldest: 'Más antiguas',
+} as const;
+
+export type MovementSort = keyof typeof movementSorts;
+
 export const caseSorts = {
   recent: 'Más recientes',
   oldest: 'Más antiguas',
@@ -1033,6 +1081,60 @@ export function suffix({
   if (page > 1) params.set('page', String(page));
   if (pageSize !== 12) params.set('pageSize', String(pageSize));
   return params.size ? '?' + params : '';
+}
+
+export function movementFilters(search: string) {
+  const params = new URLSearchParams(search);
+  const category = params.get('category') ?? '';
+  const sort = params.get('sort') ?? '';
+  const size = Number(params.get('pageSize'));
+  return {
+    category: (Object.hasOwn(movementCategories, category) ? category : 'all') as MovementCategory,
+    q: (params.get('q') ?? '').trim().slice(0, 60),
+    sort: (Object.hasOwn(movementSorts, sort) ? sort : 'recent') as MovementSort,
+    from: cleanDateParam(params.get('from')),
+    to: cleanDateParam(params.get('to')),
+    page: Math.max(1, parseInt(params.get('page') || '1', 10) || 1),
+    pageSize: [12, 24, 48].includes(size) ? size : 12,
+  };
+}
+
+export function movementSuffix({
+  category,
+  q,
+  sort,
+  from,
+  to,
+  page,
+  pageSize,
+}: ReturnType<typeof movementFilters>) {
+  const params = new URLSearchParams();
+  if (category !== 'all') params.set('category', category);
+  if (q) params.set('q', q);
+  if (sort !== 'recent') params.set('sort', sort);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  if (page > 1) params.set('page', String(page));
+  if (pageSize !== 12) params.set('pageSize', String(pageSize));
+  return params.size ? '?' + params : '';
+}
+
+export function validMovements(value: MovementsDirectory) {
+  return (
+    validPaging(value?.pagination) &&
+    Array.isArray(value.items) &&
+    value.items.every(
+      (item) =>
+        item &&
+        text(item.id) &&
+        stamp(item.at) &&
+        text(item.category) &&
+        text(item.categoryLabel) &&
+        text(item.actionLabel) &&
+        typeof item.summary === 'string' &&
+        count(item.units),
+    )
+  );
 }
 
 const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0;

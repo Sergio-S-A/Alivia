@@ -40,8 +40,8 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
   expect(
     screen.getByRole('link', { name: /Ver solicitudes sin código/i }).getAttribute('href'),
   ).toBe('/rastrear');
-  expect(screen.getByRole('link', { name: /Libro de transacciones/i }).getAttribute('href')).toBe(
-    '/transacciones',
+  expect(screen.getByRole('link', { name: /Registro de movimientos/i }).getAttribute('href')).toBe(
+    '/movimientos',
   );
 
   expect(screen.getByRole('textbox', { name: 'Código de seguimiento' })).toBeTruthy();

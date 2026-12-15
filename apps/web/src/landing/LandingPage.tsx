@@ -357,7 +357,7 @@ export default function LandingPage() {
           <Wordmark />
           <nav aria-label="Pie de página">
             <Link to="/registro">Solicitar acceso</Link>
-            <Link to="/transacciones">Libro de transacciones</Link>
+            <Link to="/movimientos">Registro de movimientos</Link>
             <PrivacyNotice compact closeLabel="Cerrar" />
           </nav>
         </div>

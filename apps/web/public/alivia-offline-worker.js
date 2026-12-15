@@ -2,7 +2,7 @@ const cacheName = 'alivia-continuidad-v1';
 const assetCacheName = 'alivia-assets-v4';
 const offlinePage = new URL('/alivia-sin-conexion.html', self.location.origin).href;
 const applicationPath =
-  /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|transacciones)(?:\/|$)/;
+  /^\/(?:login|acceso-admin|registro|invitacion|configuracion|acceso-denegado|cuenta|comuna|ong|brigada|admin|rastrear|movimientos|transacciones)(?:\/|$)/;
 const publicAssetPath =
   /^\/(?:assets\/.+|brand\/alivia-(?:horizontal|vertical|mark|landing-hero(?:-(?:640|960))?)\.webp)$/;
 

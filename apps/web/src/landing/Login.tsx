@@ -186,13 +186,13 @@ export default function Login({
                   <small>Ver avance de una entrega</small>
                 </span>
               </Link>
-              <Link className="unified-public-card" to="/transacciones">
+              <Link className="unified-public-card" to="/movimientos">
                 <span className="unified-public-icon" aria-hidden="true">
                   <ClipboardList size={18} />
                 </span>
                 <span>
-                  <strong>Transacciones</strong>
-                  <small>Movimientos recientes</small>
+                  <strong>Movimientos</strong>
+                  <small>Registro público de eventos</small>
                 </span>
               </Link>
             </nav>

@@ -344,7 +344,7 @@ it('limits a shipment to the quantities carried, not the entire request', async 
   expect(cargoRows()).toEqual([{ qty: '50', sub: null }]);
   expect(screen.queryByText('25')).toBeNull();
   expect(screen.queryByText('ENV-X7M2PA')).toBeNull();
-  expect(document.querySelector('a[href^="/transacciones"]')).toBeNull();
+  expect(document.querySelector('a[href^="/movimientos"]')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -428,7 +428,7 @@ it('keeps partial compliant quantities distinct from requested, sent and documen
   render(<PublicTracking code={env.toLowerCase()} search="" />);
   await screen.findByRole('heading', { level: 2, name: 'Verificando entrega' });
   expect(cargoRows()).toEqual([{ qty: '6', sub: '3 verificados · 1 con observaciones' }]);
-  expect(document.querySelector('a[href^="/transacciones"]')).toBeNull();
+  expect(document.querySelector('a[href^="/movimientos"]')).toBeNull();
   expect(screen.queryByRole('searchbox')).toBeNull();
 });
 
@@ -591,22 +591,33 @@ it('has no self-link or registration detour in public search and avoids duplicat
   await screen.findByText('Llegó · por confirmar');
   expect(screen.queryByRole('link', { name: 'Rastrear' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Solicitar acceso' })).toBeNull();
-  expect(document.querySelectorAll('header a[href="/"]')).toHaveLength(1);
+  expect(document.querySelectorAll('header a.rt-brand[href="/"]')).toHaveLength(1);
+  expect(document.querySelectorAll('header nav a[href="/"]')).toHaveLength(1);
   expect(screen.getByRole('navigation', { name: 'Secciones públicas' })).toBeTruthy();
   fireEvent.submit(screen.getByRole('search'));
   expect(go).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Resultados (1)' }));
 });
 
-it('marks Solicitudes active in the mobile thumb bar and returns to search on tap', async () => {
+it('marks Solicitudes active in desktop top nav and mobile thumb bar, returning to search on tap', async () => {
   get(directory);
   window.scrollTo = vi.fn();
   render(<PublicTracking search="" />);
   await screen.findByText('Llegó · por confirmar');
+
+  const topNav = screen.getByRole('navigation', { name: 'Navegación principal' });
+  expect(within(topNav).getByRole('link', { name: 'Inicio' }).getAttribute('href')).toBe('/');
+  const activeTop = within(topNav).getByRole('link', { name: 'Solicitudes' });
+  expect(activeTop.getAttribute('href')).toBe('/rastrear');
+  expect(activeTop.getAttribute('aria-current')).toBe('page');
+  expect(within(topNav).getByRole('link', { name: 'Movimientos' }).getAttribute('href')).toBe(
+    '/movimientos',
+  );
+
   const thumbNav = screen.getByRole('navigation', { name: 'Secciones públicas' });
   expect(within(thumbNav).getByRole('link', { name: 'Inicio' }).getAttribute('href')).toBe('/');
   expect(within(thumbNav).getByRole('link', { name: 'Movimientos' }).getAttribute('href')).toBe(
-    '/transacciones',
+    '/movimientos',
   );
   const currentTab = within(thumbNav).getByRole('button', { name: 'Solicitudes' });
   expect(currentTab.getAttribute('aria-current')).toBe('page');

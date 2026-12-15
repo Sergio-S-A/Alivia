@@ -231,7 +231,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       );
       return reply
         .type('text/csv; charset=utf-8')
-        .header('Content-Disposition', 'attachment; filename="alivia-transacciones.csv"')
+        .header('Content-Disposition', 'attachment; filename="alivia-movimientos.csv"')
         .send(publicTransactionsToCsv(csvRows));
     }
     const key = `tx:${JSON.stringify({
@@ -239,6 +239,9 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       pageSize: query.pageSize ?? null,
       q: query.q ?? '',
       category: query.category ?? '',
+      sort: query.sort ?? '',
+      from: query.from ?? '',
+      to: query.to ?? '',
     })}`;
     return sendPublicJson(request, reply, key, async (db) => {
       const { csvRows: _csvRows, ...payload } = await queryPublicTransactionsSql(db, query);
