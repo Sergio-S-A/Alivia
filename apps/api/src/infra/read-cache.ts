@@ -69,8 +69,8 @@ export function createPublicCache(options?: {
 
   const formatStamp = (stamp: PublicStamp) => `${stamp.revision}:${stamp.installation}`;
   const cacheVersion = process.env.ALIVIA_RELEASE_ID
-    ? `pub:v3:${process.env.ALIVIA_RELEASE_ID}`
-    : 'pub:v3';
+    ? `pub:v5:${process.env.ALIVIA_RELEASE_ID}`
+    : 'pub:v5';
   const tagFor = (stampKey: string, key: string) => weakEtag(`${cacheVersion}|${stampKey}|${key}`);
 
   function store(key: string, stampKey: string, entry: CachedJsonEntry) {

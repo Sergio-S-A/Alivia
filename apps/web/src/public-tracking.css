@@ -2494,9 +2494,9 @@ html:has(.rt-directory-shell) {
 
 .mv-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 0.45rem;
+  gap: 0.44rem 0.65rem;
   padding: 0.84rem 0.94rem;
   background: var(--surface);
   color: var(--deep);
@@ -2559,8 +2559,7 @@ html:has(.rt-directory-shell) {
   color: #166534;
 }
 
-.mv-cat[data-cat='incidencias'],
-.mv-cat[data-alert] {
+.mv-cat[data-cat='incidencias'] {
   background: #fdf2e6;
   color: #9a4a09;
 }
@@ -2582,8 +2581,50 @@ html:has(.rt-directory-shell) {
 .mv-detail {
   grid-column: 1 / -1;
   display: grid;
-  gap: 0.28rem;
+  gap: 0.16rem;
   min-inline-size: 0;
+}
+
+.mv-product-block {
+  display: grid;
+  gap: 0.14rem;
+}
+
+.mv-product-line {
+  font-size: 0.92rem;
+  color: var(--deep);
+  line-height: 1.38;
+}
+
+.mv-qty {
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-product-name {
+  font-weight: 560;
+}
+
+.mv-unit {
+  font-size: 0.83rem;
+  color: var(--rt-muted);
+}
+
+.mv-note {
+  font-size: 0.84rem;
+  color: var(--rt-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.mv-ok {
+  color: #166534;
+  font-weight: 600;
+}
+
+.mv-warn {
+  color: #9a4a09;
+  font-weight: 600;
 }
 
 .mv-summary {
@@ -2596,22 +2637,61 @@ html:has(.rt-directory-shell) {
   color: #7c3a07;
 }
 
+.mv-code-row {
+  grid-column: 1;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.36rem;
+  align-self: center;
+  min-inline-size: 0;
+}
+
 .mv-code {
   inline-size: fit-content;
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--rt-muted);
   background: #f1f6f8;
-  padding: 0.1rem 0.45rem;
+  padding: 0.14rem 0.48rem;
   border-radius: 0.35rem;
   font-variant-numeric: tabular-nums;
 }
 
+.mv-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-block-size: 28px;
+  padding: 0.14rem 0.5rem;
+  border: 1px solid var(--rt-line);
+  border-radius: 0.38rem;
+  background: var(--surface);
+  color: var(--primary-dark);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 580;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.mv-copy-btn:hover {
+  background: #eff7fa;
+  border-color: var(--control-border);
+  color: var(--deep);
+}
+
+.mv-copy-btn[data-copied] {
+  border-color: #9bd1b2;
+  background: #e9f6ee;
+  color: #166534;
+}
+
 .mv-when {
-  grid-column: 1;
+  grid-column: 2;
+  justify-self: end;
   align-self: center;
-  margin-block-start: 0.08rem;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--rt-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2634,28 +2714,44 @@ html:has(.rt-directory-shell) {
 @container (min-width: 52rem) {
   .mv-head {
     display: grid;
-    grid-template-columns: minmax(16rem, 1.2fr) minmax(18rem, 1.4fr) minmax(9.5rem, auto);
+    grid-template-columns: minmax(15rem, 1.15fr) minmax(14rem, 1.15fr) minmax(13.5rem, auto) minmax(
+        9rem,
+        auto
+      );
   }
 
   .mv-entry {
-    grid-template-columns: minmax(16rem, 1.2fr) minmax(18rem, 1.4fr) minmax(9.5rem, auto);
+    grid-template-columns: minmax(15rem, 1.15fr) minmax(14rem, 1.15fr) minmax(13.5rem, auto) minmax(
+        9rem,
+        auto
+      );
     align-items: center;
-    gap: 1.25rem;
-    padding: 1.05rem 1.35rem;
+    gap: 1.15rem;
+    padding: 0.96rem 1.35rem;
   }
 
   .mv-what {
     grid-column: 1;
+    grid-row: 1;
+    align-self: center;
   }
 
   .mv-detail {
     grid-column: 2;
+    grid-row: 1;
+  }
+
+  .mv-code-row {
+    grid-column: 3;
+    grid-row: 1;
+    flex-wrap: nowrap;
   }
 
   .mv-when {
-    grid-column: 3;
+    grid-column: 4;
+    grid-row: 1;
     justify-self: end;
-    margin-block-start: 0;
+    align-self: center;
     font-size: 0.86rem;
   }
 }
@@ -2675,6 +2771,11 @@ html:has(.rt-directory-shell) {
 
   .rt-reset-btn {
     min-inline-size: 44px;
+  }
+
+  .mv-copy-btn {
+    min-block-size: 36px;
+    padding-inline: 0.6rem;
   }
 }
 
@@ -2703,6 +2804,7 @@ html:has(.rt-directory-shell) {
 
   .rt-record,
   .rt-nav-link,
+  .mv-copy-btn,
   .rt-need-row,
   .rt-aid-card,
   .rt-search button,

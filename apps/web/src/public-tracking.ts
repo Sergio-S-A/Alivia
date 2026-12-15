@@ -48,6 +48,12 @@ export interface MovementRow {
   communeName?: string | null;
   provinceName?: string | null;
   departmentName?: string | null;
+  productName?: string | null;
+  productUnit?: string | null;
+  quantity?: number;
+  expectedQuantity?: number | null;
+  observations?: number;
+  releasedQuantity?: number;
   origin?: string | null;
   destination?: string | null;
   summary: string;
@@ -957,7 +963,7 @@ export const stages = {
 export const movementCategories = {
   all: 'Todos',
   solicitudes: 'Solicitudes',
-  aportes: 'Aportes',
+  aportes: 'Reservas',
   traslados: 'Traslados',
   entregas: 'Entregas',
   incidencias: 'Incidencias',
@@ -967,7 +973,7 @@ export type MovementCategory = keyof typeof movementCategories;
 
 export const movementSorts = {
   recent: 'Más recientes',
-  oldest: 'Más antiguas',
+  oldest: 'Más antiguos',
 } as const;
 
 export type MovementSort = keyof typeof movementSorts;
@@ -1045,7 +1051,9 @@ export function formatDateRangeChip(from: string, to: string): string | null {
 
 // Accept both public short codes and the longer ALV codes still in circulation.
 export const validCode = (value: string) =>
-  /^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/.test(value);
+  /^(?:(?:ALV|ENV)-[0-9A-HJKMNP-TV-Z]{8,10}|ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/.test(
+    value,
+  );
 
 export function directoryFilters(search: string) {
   const params = new URLSearchParams(search);
@@ -1085,7 +1093,8 @@ export function suffix({
 
 export function movementFilters(search: string) {
   const params = new URLSearchParams(search);
-  const category = params.get('category') ?? '';
+  const rawCategory = params.get('category') ?? '';
+  const category = rawCategory === 'reservas' ? 'aportes' : rawCategory;
   const sort = params.get('sort') ?? '';
   const size = Number(params.get('pageSize'));
   return {

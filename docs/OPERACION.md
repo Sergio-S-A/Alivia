@@ -11,12 +11,12 @@ Las nuevas altas de Comunidades, ONG y Brigadas requieren seleccionar una provin
 
 ## Transparencia pública y privacidad
 
-- **Datos públicos:** nombre de la comunidad, distrito, provincia y departamento, productos solicitados, cantidades recibidas/en curso/faltantes, etapas, códigos públicos (`ALV-...` / `ENV-...`) y marcas de tiempo en hora de Perú (`America/Lima`).
+- **Datos públicos:** nombre de la comunidad, distrito, provincia y departamento, productos solicitados, cantidades recibidas/en curso/faltantes, etapas, códigos públicos secuenciales en Base32 legible (`ALV-00000001` / `ENV-00000001`, 8 caracteres extensibles a 10, indexados en PostgreSQL) y marcas de tiempo en hora de Perú (`America/Lima`).
 - **Datos privados (anónimos):** nombres de organizaciones (ONG) y brigadas, direcciones o coordenadas de puntos de acopio y recepción, evidencias y motivos o desgloses detallados de observaciones.
 - **Separación de vistas públicas:**
   - `/rastrear` y la pestaña **Necesidades** de cada solicitud muestran únicamente cobertura real en 3 estados (`Recibido`, `En curso` y `Falta`). Las unidades con observaciones o devueltas al almacén no se cuentan como recibidas y permanecen en `Falta`.
   - La pestaña **Ayudas** y el seguimiento por envío (`ENV-...`) detallan el estado operativo de cada reserva o traslado (en camino, acceso bloqueado, verificando entrega, recibido con observaciones o devuelto al almacén).
-  - `/movimientos` muestra la bitácora pública cronológica de eventos (1 fila por movimiento) con filtros por tipo, búsqueda, orden y rango de fechas exportable en CSV bajo las mismas reglas de anonimato.
+  - `/movimientos` muestra la bitácora pública cronológica de todos los pasos operativos (1 fila por producto y movimiento) con filtros por tipo (`Solicitudes`, `Reservas`, `Traslados`, `Entregas`, `Incidencias`), búsqueda, orden, rango de fechas y exportación CSV en hora de Perú bajo las mismas reglas de anonimato.
 
 Las solicitudes nuevas se registran sin asignarlas a un evento. Las relaciones históricas y los comprobantes conservan sus referencias en las bases existentes. Administración consulta el diagnóstico de integridad y mantenimiento. Los cambios reiterados usan un identificador de envío y conservan la respuesta de la operación confirmada.
 

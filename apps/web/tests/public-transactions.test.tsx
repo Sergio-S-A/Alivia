@@ -8,45 +8,81 @@ import { presetFromDate } from '../src/public-tracking';
 const sampleMovements = {
   items: [
     {
-      id: '901',
+      id: '902:agua',
       at: '2026-12-15T02:07:12.351Z',
       category: 'entregas',
       categoryLabel: 'Entrega',
       type: 'RECEPCION_CON_OBSERVACIONES',
       actionLabel: 'Entrega con observaciones',
-      code: 'ENV-FT7SFA',
-      trackCode: 'ALV-64443D6F278B447C8DDD2A82DAA0F23D',
+      code: 'ENV-00000001',
+      trackCode: 'ALV-00000001',
       communityName: 'Comunidad San Jacinto',
       communeName: 'LA UNION',
       provinceName: 'PIURA',
       departmentName: 'PIURA',
-      summary: '20 Agua potable recibidos · 4 con observaciones, 15 Kit alimentario recibidos',
-      units: 35,
+      productName: 'Agua potable',
+      productUnit: 'bidón de 20 L',
+      quantity: 17,
+      expectedQuantity: 20,
+      observations: 3,
+      releasedQuantity: 0,
+      summary: '17 Agua potable recibidos · 3 con observaciones',
+      units: 17,
       status: 'Entrega con observaciones',
       hasDifference: true,
     },
     {
-      id: '900',
+      id: '901:agua',
+      at: '2026-12-14T22:15:00.000Z',
+      category: 'entregas',
+      categoryLabel: 'Entrega',
+      type: 'RECEPCION_PARCIAL',
+      actionLabel: 'Entrega en verificación',
+      code: 'ENV-00000002',
+      trackCode: 'ALV-00000001',
+      communityName: 'Comunidad San Jacinto',
+      communeName: 'LA UNION',
+      provinceName: 'PIURA',
+      departmentName: 'PIURA',
+      productName: 'Agua potable',
+      productUnit: 'bidón de 20 L',
+      quantity: 12,
+      expectedQuantity: 20,
+      observations: 0,
+      releasedQuantity: 0,
+      summary: '12 de 20 Agua potable verificados',
+      units: 12,
+      status: 'Entrega en verificación',
+      hasDifference: false,
+    },
+    {
+      id: '900:kit-alimentario',
       at: '2026-12-14T18:10:00.000Z',
       category: 'solicitudes',
       categoryLabel: 'Solicitud',
       type: 'SOLICITUD_PRESENTADA',
-      actionLabel: 'Solicitud registrada',
-      code: 'ALV-64443D6F278B447C8DDD2A82DAA0F23D',
-      trackCode: 'ALV-64443D6F278B447C8DDD2A82DAA0F23D',
+      actionLabel: 'Nueva solicitud',
+      code: 'ALV-00000001',
+      trackCode: 'ALV-00000001',
       communityName: 'Comunidad San José',
       communeName: 'CHULUCANAS',
       provinceName: 'MORROPON',
       departmentName: 'PIURA',
-      summary: '100 Agua potable, 40 Kit alimentario, 30 Frazada, 20 Carpa familiar',
-      units: 190,
-      status: 'Solicitud registrada',
+      productName: 'Kit alimentario',
+      productUnit: 'kit',
+      quantity: 40,
+      expectedQuantity: null,
+      observations: 0,
+      releasedQuantity: 0,
+      summary: '40 Kit alimentario',
+      units: 40,
+      status: 'Nueva solicitud',
       hasDifference: false,
     },
   ],
-  filteredTotal: 2,
-  pagination: { page: 1, pageSize: 12, total: 2, totalPages: 1, from: 1, to: 2 },
-  facets: { countsByCategory: { all: 2, entregas: 1, solicitudes: 1 } },
+  filteredTotal: 3,
+  pagination: { page: 1, pageSize: 12, total: 3, totalPages: 1, from: 1, to: 3 },
+  facets: { countsByCategory: { all: 3, entregas: 2, solicitudes: 1 } },
 };
 
 const stubFetch = (data: unknown) =>
@@ -63,14 +99,20 @@ afterEach(() => {
   configureNavigation(undefined);
 });
 
-it('renders read-only public movement log rows with community territory, Peru timestamp, standardized top nav, and CSV export', async () => {
+it('renders 1-row-per-product read-only movement log with Peru timestamp, Reservas filter, top nav, copy code button, and CSV export', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  });
   stubFetch(sampleMovements);
   render(<PublicTransactions search="" />);
 
   expect(
     await screen.findByRole('heading', { level: 1, name: /Registro de movimientos/ }),
   ).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Movimientos (2)' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Movimientos (3)' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Reservas' })).toBeTruthy();
 
   const topNav = screen.getByRole('navigation', { name: 'Navegación principal' });
   expect(within(topNav).getByRole('link', { name: 'Inicio' }).getAttribute('href')).toBe('/');
@@ -84,17 +126,34 @@ it('renders read-only public movement log rows with community territory, Peru ti
   const list = screen.getByRole('list', { name: /Movimientos/ });
   expect(within(list).queryAllByRole('link')).toHaveLength(0);
 
-  const [deliveryRow, requestRow] = within(list).getAllByRole('article');
+  const [deliveryRow, partialRow, requestRow] = within(list).getAllByRole('article');
   expect(deliveryRow.textContent).toContain('Entrega con observaciones');
   expect(deliveryRow.textContent).toContain('Comunidad San Jacinto');
   expect(deliveryRow.textContent).toContain('La Union, Piura');
-  expect(deliveryRow.textContent).toContain('20 Agua potable recibidos · 4 con observaciones');
-  expect(deliveryRow.textContent).toContain('ENV-FT7SFA');
+  expect(deliveryRow.textContent).toContain('Agua potable');
+  expect(deliveryRow.textContent).toContain('bidón de 20 L');
+  expect(deliveryRow.textContent).toContain('17 recibidos');
+  expect(deliveryRow.textContent).toContain('3 con observaciones');
+  expect(deliveryRow.textContent).toContain('ENV-00000001');
   expect(deliveryRow.textContent).toMatch(/14 dic.*21:07/);
 
-  expect(requestRow.textContent).toContain('Solicitud registrada');
+  expect(partialRow.textContent).toContain('Entrega en verificación');
+  expect(partialRow.textContent).toContain('12 de 20 verificados');
+
+  expect(requestRow.textContent).toContain('Nueva solicitud');
   expect(requestRow.textContent).toContain('Chulucanas, Morropon · Piura');
-  expect(requestRow.textContent).toContain('+1 más');
+  expect(requestRow.textContent).toContain('40 Kit alimentario');
+  expect(requestRow.textContent).not.toContain('· kit');
+  expect(requestRow.textContent).toContain('ALV-00000001');
+
+  const copyBtn = within(requestRow).getByRole('button', {
+    name: 'Copiar código ALV-00000001',
+  });
+  await act(async () => {
+    fireEvent.click(copyBtn);
+  });
+  expect(writeText).toHaveBeenCalledWith('ALV-00000001');
+  expect(copyBtn.textContent).toContain('Copiado');
 
   const csvLink = screen.getByRole('link', { name: 'Exportar CSV' });
   expect(csvLink.getAttribute('href')).toBe('/api/public/transactions?format=csv');
@@ -169,14 +228,14 @@ it('keeps previous movements visible without white flash while switching filters
   rerender(<PublicTransactions search="?category=solicitudes" />);
 
   expect(screen.getByRole('searchbox')).toBe(initialSearch);
-  expect(screen.getByText('Comunidad San Jacinto')).toBeTruthy();
+  expect(screen.getAllByText('Comunidad San Jacinto').length).toBeGreaterThan(0);
   expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBe('true');
 
   await act(async () => {
     resolveSecond(
       Response.json({
         ...sampleMovements,
-        items: [sampleMovements.items[1]],
+        items: [sampleMovements.items[2]],
         pagination: { ...sampleMovements.pagination, total: 1, to: 1 },
       }),
     );

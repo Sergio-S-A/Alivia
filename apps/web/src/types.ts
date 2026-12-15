@@ -359,6 +359,7 @@ export interface Request {
   revisions?: { version: number; reason: string }[];
   id: string;
   code: string;
+  publicCode?: string | null;
   communeId: string;
   emergencyId: string | null;
   submittedBy?: { id: string; name: string };
@@ -477,6 +478,7 @@ export interface Dispatch {
   losses?: { lines: Line[] }[];
   id: string;
   code: string;
+  publicCode?: string | null;
   assignmentId: string;
   requestId: string;
   communeId: string;

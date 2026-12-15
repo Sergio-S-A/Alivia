@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import pg from 'pg';
-import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
+import { formatSequentialPublicCode } from '@alivia/contracts/public-code.mjs';
 import { buildApp } from '../src/app.ts';
 import { connect, transaction } from '../src/infra/database.ts';
 import { migrate } from '../src/infra/migrate.ts';
@@ -13,9 +13,11 @@ import {
   savePlace,
 } from '../src/modules/organizations/repository.ts';
 import { territoryRows } from '../src/modules/territory/repository.ts';
-import { submitRequest } from '../src/modules/requests/repository.ts';
+import { correctRequest, submitRequest } from '../src/modules/requests/repository.ts';
 import { addLot, commit, prepareAssignment } from '../src/modules/inventory/repository.ts';
 import {
+  acceptReturn,
+  askReturn,
   claimDispatch,
   registerArrival,
   reportIncident,
@@ -23,7 +25,7 @@ import {
   verifyDispatchRoute,
   withdrawDispatch,
 } from '../src/modules/dispatch/repository.ts';
-import { receiveDispatch } from '../src/modules/receipts/repository.ts';
+import { authorizeReplacement, receiveDispatch } from '../src/modules/receipts/repository.ts';
 import {
   publicTransactionsToCsv,
   queryPublicCasesSql,
@@ -252,7 +254,7 @@ test(
         }),
       );
       await tick();
-      await transaction(pool, (db) =>
+      const receipt1 = await transaction(pool, (db) =>
         receiveDispatch(db, com, disp1.id, {
           version: 0,
           final: true,
@@ -284,7 +286,12 @@ test(
         }),
       );
 
-      const dispatch1Code = publicTrackingCode('dispatch', disp1.id);
+      const dispatch1Code = disp1.code;
+      assert.equal(req1.code, 'ALV-00000001');
+      assert.equal(req2.code, 'ALV-00000002');
+      assert.equal(dispatch1Code, 'ENV-00000001');
+      assert.equal(formatSequentialPublicCode('request', 32), 'ALV-00000010');
+      assert.equal(formatSequentialPublicCode('dispatch', 32n ** 8n), 'ENV-100000000');
 
       // Summary totals & redaction
       const summary = await queryPublicSummarySql(pool);
@@ -379,12 +386,22 @@ test(
       });
       assert.equal(onlyDeliveries.items.length, 1);
       assert.equal(onlyDeliveries.items[0].units, 18);
+      assert.equal(onlyDeliveries.items[0].quantity, 18);
+      assert.equal(onlyDeliveries.items[0].observations, 2);
+      assert.equal(onlyDeliveries.items[0].productName, 'Agua potable');
+      assert.equal(onlyDeliveries.items[0].productUnit, 'bidón de 20 L');
       assert.equal(onlyDeliveries.items[0].hasDifference, true);
       assert.equal(onlyDeliveries.items[0].communityName, 'Comunidad Castilla Norte Privada');
       assert.equal(onlyDeliveries.items[0].provinceName, 'PIURA');
       assert.equal(onlyDeliveries.items[0].departmentName, 'PIURA');
       assert.match(onlyDeliveries.items[0].summary, /18 Agua potable recibidos/);
       assert.match(onlyDeliveries.items[0].summary, /2 con observaciones/);
+
+      const onlyReservas = await queryPublicTransactionsSql(pool, {
+        category: 'reservas',
+      });
+      assert.equal(onlyReservas.items.length, 2);
+      assert.equal(onlyReservas.items[0].categoryLabel, 'Reserva');
 
       const txOldest = await queryPublicTransactionsSql(pool, {
         page: 1,
@@ -403,7 +420,12 @@ test(
       const csv = publicTransactionsToCsv(
         (await queryPublicTransactionsSql(pool, { csv: true })).csvRows,
       );
-      assert.match(csv, /^\uFEFFFecha y hora,Categoría,Movimiento,Comunidad,/);
+      assert.match(
+        csv,
+        /^\uFEFFFecha y hora \(Perú\),Categoría,Movimiento,Comunidad,Distrito,Provincia,Departamento,Código público,Solicitud,Producto,Unidad,Detalle,Cantidad,Con observaciones/,
+      );
+      assert.match(csv, /\r\n\d{4}-\d{2}-\d{2} \d{2}:\d{2},/);
+      assert.ok(!/T\d{2}:\d{2}:\d{2}\.\d{3}Z/.test(csv));
       assert.ok(csv.includes(req1.code));
       assert.ok(csv.includes('Comunidad Castilla Norte Privada'));
       assert.ok(
@@ -504,6 +526,168 @@ test(
       });
       assert.equal(csvFutureRes.statusCode, 200);
       assert.equal(csvFutureRes.body.trim().split('\n').length, 1);
+
+      // Atomic per-product rows, replacement, request revision snapshot, partial return, and RETIRO_IMPOSIBLE category
+      await transaction(pool, async (db) => {
+        await addLot(db, ngo, {
+          warehouseId: wh.id,
+          productId: 'frazada',
+          batch: 'L-02',
+          expiry: null,
+          quantity: 50,
+        });
+      });
+      await tick();
+      await transaction(pool, (db) =>
+        authorizeReplacement(db, com, receipt1.id, {
+          version: receipt1.version,
+          reason: 'Motivo interno confidencial reposición',
+        }),
+      );
+      await tick();
+      const reqMulti = await transaction(pool, (db) =>
+        submitRequest(db, com, {
+          centerId: center.id,
+          destinationVersion: center.version,
+          destinationConfirmed: true,
+          situation: 'Segundo frente',
+          justification: 'Abrigo y agua',
+          duplicateReason: 'Nuevo sector',
+          population: 90,
+          lines: [
+            { productId: 'agua', quantity: 15 },
+            { productId: 'frazada', quantity: 12 },
+          ],
+        }),
+      );
+      await tick();
+      const amended = await transaction(pool, (db) =>
+        correctRequest(db, com, reqMulti.id, {
+          version: reqMulti.version,
+          population: 95,
+          situation: 'Segundo frente ampliado',
+          justification: 'Más familias',
+          reason: 'Motivo confidencial corrección',
+          lines: [
+            { productId: 'agua', quantity: 25 },
+            { productId: 'frazada', quantity: 12 },
+          ],
+        }),
+      );
+      await tick();
+      const assignRet = await transaction(pool, (db) =>
+        commit(db, ngo, reqMulti.id, {
+          warehouseId: wh.id,
+          version: amended.version,
+          lines: [{ productId: 'frazada', quantity: 10 }],
+        }),
+      );
+      const prepRet = await transaction(pool, (db) =>
+        prepareAssignment(db, ngo, assignRet.id, { version: assignRet.version, confirmed: true }),
+      );
+      const dispRet = await transaction(pool, (db) =>
+        claimDispatch(db, bri, assignRet.id, { version: prepRet.version, capacityConfirmed: true }),
+      );
+      const verRet = await transaction(pool, (db) =>
+        verifyDispatchRoute(db, bri, dispRet.id, {
+          version: dispRet.version,
+          available: true,
+          source: 'Campo',
+          location: 'Vía',
+        }),
+      );
+      const withRet = await transaction(pool, (db) =>
+        withdrawDispatch(db, bri, dispRet.id, { version: verRet.version, complete: true }),
+      );
+      const askedRet = await transaction(pool, (db) =>
+        askReturn(db, bri, dispRet.id, {
+          version: withRet.version,
+          location: 'Cruce secreto',
+          reason: 'Motivo secreto devolución',
+          lines: [{ productId: 'frazada', quantity: 4 }],
+        }),
+      );
+      await transaction(pool, (db) =>
+        acceptReturn(db, ngo, dispRet.id, {
+          version: askedRet.version,
+          returnId: askedRet.returnId,
+          reason: 'Recibido parcial secreto',
+        }),
+      );
+      const assignImp = await transaction(pool, (db) =>
+        commit(db, ngo, req2.id, {
+          warehouseId: wh.id,
+          version: req2.version,
+          lines: [{ productId: 'agua', quantity: 10 }],
+        }),
+      );
+      const prepImp = await transaction(pool, (db) =>
+        prepareAssignment(db, ngo, assignImp.id, { version: assignImp.version, confirmed: true }),
+      );
+      const dispImp = await transaction(pool, (db) =>
+        claimDispatch(db, bri, assignImp.id, { version: prepImp.version, capacityConfirmed: true }),
+      );
+      await transaction(pool, (db) =>
+        withdrawDispatch(db, bri, dispImp.id, {
+          version: dispImp.version,
+          complete: false,
+          reason: 'Motivo secreto retiro imposible',
+          lines: [{ productId: 'agua', quantity: 0 }],
+        }),
+      );
+
+      assert.equal(reqMulti.code, 'ALV-00000003');
+      assert.equal(dispRet.code, 'ENV-00000002');
+      assert.equal(dispImp.code, 'ENV-00000003');
+
+      // Multi-product request creates 2 separate rows for SOLICITUD_PRESENTADA and 2 for SOLICITUD_CORREGIDA
+      const multiRows = await queryPublicTransactionsSql(pool, {
+        q: reqMulti.code,
+        category: 'solicitudes',
+        pageSize: 20,
+      });
+      assert.equal(multiRows.items.length, 4);
+      const frazadaOnly = await queryPublicTransactionsSql(pool, {
+        q: 'frazada',
+        category: 'solicitudes',
+        pageSize: 20,
+      });
+      assert.equal(frazadaOnly.items.length, 2);
+      assert.ok(frazadaOnly.items.every((item) => item.productName === 'Frazada'));
+
+      // Incidencias includes REPOSICION_AUTORIZADA, RETIRO_IMPOSIBLE, and exact partial return (4, not 10)
+      const incidents = await queryPublicTransactionsSql(pool, {
+        category: 'incidencias',
+        pageSize: 50,
+      });
+      const replacementRow = incidents.items.find((row) => row.type === 'REPOSICION_AUTORIZADA');
+      assert.ok(replacementRow);
+      assert.equal(replacementRow.actionLabel, 'Reposición solicitada');
+      assert.equal(replacementRow.quantity, 2);
+      assert.equal(replacementRow.productName, 'Agua potable');
+
+      const acceptReturnRow = incidents.items.find((row) => row.type === 'ACCEPT_RETURN');
+      assert.ok(acceptReturnRow);
+      assert.equal(acceptReturnRow.actionLabel, 'Ayuda devuelta al almacén');
+      assert.equal(acceptReturnRow.quantity, 4);
+
+      const impossibleRow = incidents.items.find((row) => row.type === 'RETIRO_IMPOSIBLE');
+      assert.ok(impossibleRow);
+      assert.equal(impossibleRow.actionLabel, 'No se pudo recoger la ayuda');
+      assert.equal(impossibleRow.category, 'incidencias');
+      assert.equal(impossibleRow.quantity, 10);
+
+      const trasladosAfter = await queryPublicTransactionsSql(pool, {
+        category: 'traslados',
+        pageSize: 50,
+      });
+      assert.equal(
+        trasladosAfter.items.some((row) => row.type === 'RETIRO_IMPOSIBLE'),
+        false,
+      );
+
+      const incidentsText = JSON.stringify(incidents);
+      assert.ok(!/confidencial|secreto/.test(incidentsText));
     } finally {
       await app.close();
       await pool.end();

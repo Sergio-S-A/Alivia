@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleAlert,
   ClipboardList,
+  Copy,
   Download,
   Home,
   RotateCcw,
@@ -73,13 +74,36 @@ function territoryLine(
   return base;
 }
 
-function summarizeItems(raw: string, max = 3) {
-  const parts = raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (parts.length <= max) return parts.join(' · ');
-  return `${parts.slice(0, max).join(' · ')} · +${parts.length - max} más`;
+function displayUnit(name: string, unit?: string | null) {
+  const clean = unit?.trim() ?? '';
+  if (!clean || clean.toLowerCase() === 'unidad') return null;
+  if (name.toLowerCase().startsWith(clean.toLowerCase())) return null;
+  return clean;
+}
+
+function legacyCopy(text: string): boolean {
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const field = Object.assign(document.createElement('textarea'), { value: text });
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  const ok = document.execCommand?.('copy') ?? false;
+  field.remove();
+  previousFocus?.focus();
+  return ok;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback to legacy copy below.
+  }
+  return legacyCopy(text);
 }
 
 function useSentinelStuck(ref: RefObject<HTMLDivElement | null>) {
@@ -163,22 +187,114 @@ const notices = {
   missing: 'No encontramos movimientos registrados.',
 };
 
-function MovementItem({ item }: { item: MovementRow }) {
+function MovementDetail({ item }: { item: MovementRow }) {
+  if (!item.productName) {
+    return (
+      <p className="mv-summary" data-alert={item.hasDifference ? '' : undefined}>
+        {item.summary}
+      </p>
+    );
+  }
+
+  const unit = displayUnit(item.productName, item.productUnit);
+  const qty = item.quantity ?? item.units ?? 0;
+  const obs = item.observations ?? 0;
+  const expected = item.expectedQuantity ?? null;
+  const released = item.releasedQuantity ?? 0;
+
+  if (item.type === 'RECEPCION_CON_OBSERVACIONES' && obs > 0) {
+    return (
+      <div className="mv-product-block">
+        <p className="mv-product-line">
+          <span className="mv-product-name">{item.productName}</span>
+          {unit && <span className="mv-unit"> · {unit}</span>}
+        </p>
+        <p className="mv-note">
+          {qty > 0 && <span className="mv-ok">{num(qty)} recibidos</span>}
+          {qty > 0 && obs > 0 && <span className="rt-sep"> · </span>}
+          {obs > 0 && <span className="mv-warn">{num(obs)} con observaciones</span>}
+        </p>
+      </div>
+    );
+  }
+
+  if (item.type === 'RECEPCION_PARCIAL') {
+    return (
+      <div className="mv-product-block">
+        <p className="mv-product-line">
+          <span className="mv-product-name">{item.productName}</span>
+          {unit && <span className="mv-unit"> · {unit}</span>}
+        </p>
+        <p className="mv-note">
+          {expected && expected > 0
+            ? `${num(qty)} de ${num(expected)} verificados`
+            : `${num(qty)} verificados`}
+        </p>
+      </div>
+    );
+  }
+
+  if (item.type === 'RETIRO_PARCIAL_CONFIRMADO') {
+    return (
+      <div className="mv-product-block">
+        <p className="mv-product-line">
+          <span className="mv-product-name">{item.productName}</span>
+          {unit && <span className="mv-unit"> · {unit}</span>}
+        </p>
+        <p className="mv-note">
+          {expected && expected > 0 ? (
+            <>
+              <span>
+                {qty > 0
+                  ? `${num(qty)} de ${num(expected)} en camino`
+                  : `0 de ${num(expected)} retirados`}
+              </span>
+              {released > 0 && (
+                <>
+                  <span className="rt-sep"> · </span>
+                  <span className="mv-warn">{num(released)} vuelven a falta</span>
+                </>
+              )}
+            </>
+          ) : (
+            <span>{num(qty)} en camino</span>
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <p className="mv-product-line">
+      <strong className="mv-qty">{num(qty)}</strong>{' '}
+      <span className="mv-product-name">{item.productName}</span>
+      {unit && <span className="mv-unit"> · {unit}</span>}
+    </p>
+  );
+}
+
+function MovementItem({
+  item,
+  copied,
+  onCopy,
+}: {
+  item: MovementRow;
+  copied: boolean;
+  onCopy: (id: string, code: string) => void;
+}) {
   const community = item.communityName?.trim() || '';
   const district = formatPlace(item.communeName || item.destination || item.origin || '');
   const province = formatPlace(item.provinceName);
   const department = formatPlace(item.departmentName);
   const territory = territoryLine(district, province, department, Boolean(community));
   const placeTitle = community || (district ? 'Distrito de ' + district : 'Comunidad');
-  const isAlert = item.category === 'incidencias' || item.hasDifference;
-  const detailText = summarizeItems(item.summary, 3);
 
   return (
     <li className="tx-row">
       <article className="mv-entry">
         <div className="mv-what">
           <div className="mv-head-row">
-            <span className="mv-cat" data-cat={item.category} data-alert={isAlert ? '' : undefined}>
+            <span className="mv-cat" data-cat={item.category}>
               {item.categoryLabel}
             </span>
             <h3>{item.actionLabel}</h3>
@@ -190,15 +306,30 @@ function MovementItem({ item }: { item: MovementRow }) {
         </div>
 
         <div className="mv-detail">
-          <p className="mv-summary" data-alert={item.hasDifference ? '' : undefined}>
-            {detailText}
-          </p>
-          {item.code && (
+          <MovementDetail item={item} />
+        </div>
+
+        {item.code && (
+          <div className="mv-code-row">
             <code className="mv-code" title={item.code}>
               {shortCode(item.code)}
             </code>
-          )}
-        </div>
+            <button
+              type="button"
+              className="mv-copy-btn"
+              aria-label={copied ? `Código ${item.code} copiado` : `Copiar código ${item.code}`}
+              data-copied={copied ? '' : undefined}
+              onClick={() => onCopy(item.id, item.code!)}
+            >
+              {copied ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
+              <span>{copied ? 'Copiado' : 'Copiar'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="mv-when">
           {item.at ? (
@@ -235,6 +366,27 @@ export default function PublicTransactions({ search }: { search: string }) {
 
   const [dateOpen, setDateOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState('');
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  async function handleCopyCode(rowId: string, code: string) {
+    const ok = await copyText(code);
+    if (!ok) return;
+    setCopiedId(rowId);
+    setCopyNotice(`Código ${code} copiado`);
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId(null);
+      setCopyNotice('');
+    }, 2200);
+  }
 
   const searchInputId = useId();
   const datePopoverId = useId();
@@ -379,7 +531,8 @@ export default function PublicTransactions({ search }: { search: string }) {
                 </span>
               </h1>
               <p className="rt-intro-text">
-                Bitácora pública de solicitudes, reservas, traslados y entregas confirmadas.
+                Bitácora pública paso a paso: cada producto solicitado, reservado, trasladado y
+                entregado.
               </p>
             </div>
             <a
@@ -625,13 +778,22 @@ export default function PublicTransactions({ search }: { search: string }) {
                     <div className="mv-head" aria-hidden="true">
                       <span>Movimiento y comunidad</span>
                       <span>Detalle</span>
+                      <span>Código</span>
                       <span className="mv-head-when">Fecha (Perú)</span>
                     </div>
                     <ul className="rt-list" aria-labelledby="mv-list">
                       {data.items.map((item) => (
-                        <MovementItem key={item.id} item={item} />
+                        <MovementItem
+                          key={item.id}
+                          item={item}
+                          copied={copiedId === item.id}
+                          onCopy={handleCopyCode}
+                        />
                       ))}
                     </ul>
+                    <p className="rt-sr-only" aria-live="polite">
+                      {copyNotice}
+                    </p>
                   </div>
 
                   {data.pagination.total > 12 && (
@@ -647,8 +809,9 @@ export default function PublicTransactions({ search }: { search: string }) {
                     />
                   )}
                   <p className="rt-legend">
-                    Hora de Perú. Por privacidad, no se muestran motivos detallados de observaciones
-                    ni datos de organizaciones, brigadas o puntos de acopio.
+                    Hora de Perú. Cada fila muestra un producto por movimiento. Por privacidad, no
+                    se muestran motivos detallados de observaciones ni datos de organizaciones,
+                    brigadas o puntos de acopio.
                   </p>
                 </>
               ) : (

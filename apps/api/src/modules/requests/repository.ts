@@ -154,7 +154,7 @@ export async function correctRequest(
   await audit(db, actor, 'SOLICITUD_CORREGIDA', id, {
     requestId: id,
     publicCategory: 'solicitudes',
-    data: { version: row.version + 1 },
+    data: { version: row.version + 1, lines: input.lines },
   });
   return { id, version: row.version + 1 };
 }

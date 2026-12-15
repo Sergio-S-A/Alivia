@@ -373,7 +373,7 @@ async function flow(viewport) {
     await cp.getByText('Recibido completo', { exact: true }).first().waitFor();
     assert.equal(await cp.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await visit(cp, '/movimientos?category=entregas&q=' + encodeURIComponent(request.code));
-    const event = cp.locator('.tx-row').filter({ hasText: request.code }).first();
+    const event = cp.locator('.tx-row').filter({ hasText: viewport.product }).first();
     await event.waitFor();
     assert.match(await event.innerText(), new RegExp(viewport.product));
     assert.match(await event.innerText(), /Castilla/i);

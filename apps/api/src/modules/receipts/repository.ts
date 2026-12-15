@@ -310,13 +310,13 @@ export async function authorizeReplacement(
   );
   if (!receipt.final || receipt.version !== input.version)
     fail(409, 'Revisa la recepción final vigente.');
-  const result = await db.query(
+  const result = await db.query<{ product_id: string; quantity: number }>(
     `INSERT INTO logistics.replacements(receipt_id,product_id,quantity,reason,created_by)
     SELECT r.receipt_id,r.product_id,
       r.damaged+r.wrong+greatest(r.missing-greatest(d.returned+d.lost-r.excluded_before,0),0),$2,$3
     FROM logistics.receipt_lines r JOIN logistics.dispatch_lines d USING(dispatch_id,product_id)
     WHERE r.receipt_id=$1 AND r.damaged+r.wrong+greatest(r.missing-greatest(d.returned+d.lost-r.excluded_before,0),0)>0
-    ON CONFLICT DO NOTHING RETURNING product_id`,
+    ON CONFLICT DO NOTHING RETURNING product_id,quantity`,
     [id, input.reason, actor.id],
   );
   if (!result.rows.length)
@@ -325,7 +325,10 @@ export async function authorizeReplacement(
   await audit(db, actor, 'REPOSICION_AUTORIZADA', id, {
     requestId: assignment.request_id,
     publicCategory: 'incidencias',
-    data: { reason: input.reason },
+    data: {
+      reason: input.reason,
+      lines: result.rows.map((line) => ({ productId: line.product_id, quantity: line.quantity })),
+    },
   });
   return { id, version: receipt.version + 1 };
 }

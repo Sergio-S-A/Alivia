@@ -1,4 +1,20 @@
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SEQUENTIAL_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+export const PUBLIC_CODE_REGEX =
+  /^(?:(?:ALV|ENV)-[0-9A-HJKMNP-TV-Z]{8,10}|ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/i;
+
+export function formatSequentialPublicCode(kind, seqNum, minWidth = 8) {
+  const prefix = kind === 'dispatch' ? 'ENV' : 'ALV';
+  let n = BigInt(seqNum);
+  if (n < 1n) throw new RangeError('Sequence number must be >= 1');
+  let encoded = '';
+  while (n > 0n) {
+    encoded = SEQUENTIAL_ALPHABET[Number(n % 32n)] + encoded;
+    n /= 32n;
+  }
+  return `${prefix}-${encoded.padStart(minWidth, '0')}`;
+}
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,

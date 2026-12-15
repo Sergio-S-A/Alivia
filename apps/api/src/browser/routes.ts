@@ -104,7 +104,7 @@ const movementQuery = queryShape
     dispatch: z
       .string()
       .toUpperCase()
-      .regex(/^ENV-[A-HJ-NP-Z2-9]{6}$/)
+      .regex(/^ENV-(?:[0-9A-HJKMNP-TV-Z]{8,10}|[A-HJ-NP-Z2-9]{6})$/)
       .optional(),
   })
   .strict();

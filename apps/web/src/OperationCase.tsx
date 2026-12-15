@@ -115,7 +115,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         </Suspense>
         {shareOpen && (
           <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
-            <ShareTrackingBar requestId={requestId} communeName={destinationLabel} />
+            <ShareTrackingBar
+              requestId={requestId}
+              publicCode={request?.publicCode ?? request?.code}
+              communeName={destinationLabel}
+            />
           </NgoDialog>
         )}
       </div>
@@ -123,7 +127,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   }
 
   if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) {
-    const dispatchLabel = shortCode(dispatch.code, 'dispatch', dispatch.id);
+    const dispatchLabel = shortCode(dispatch.publicCode ?? dispatch.code, 'dispatch', dispatch.id);
     const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
     const senderLabel = ngoName(data, dispatch.ngoId);
     return (
@@ -161,7 +165,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         </div>
         {shareOpen && (
           <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
-            <ShareTrackingBar requestId={requestId} communeName={destinationLabel} />
+            <ShareTrackingBar
+              requestId={requestId}
+              publicCode={request?.publicCode ?? request?.code}
+              communeName={destinationLabel}
+            />
           </NgoDialog>
         )}
       </div>
@@ -235,7 +243,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           )}
         </section>
 
-        <ShareTrackingBar requestId={request.id} communeName={communeLabel} />
+        <ShareTrackingBar
+          requestId={request.id}
+          publicCode={request.publicCode ?? request.code}
+          communeName={communeLabel}
+        />
       </div>
     );
 
@@ -256,7 +268,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
                 <strong>{ngoName(data, item.ngoId)}</strong>
                 <small>
                   {item.destination?.name ?? communeLabel} · Ref.{' '}
-                  {shortCode(item.code, 'dispatch', item.id)}
+                  {shortCode(item.publicCode ?? item.code, 'dispatch', item.id)}
                 </small>
               </div>
               <Badge
@@ -314,7 +326,11 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         )}
         {shareOpen && (
           <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
-            <ShareTrackingBar requestId={request.id} communeName={communeLabel} />
+            <ShareTrackingBar
+              requestId={request.id}
+              publicCode={request.publicCode ?? request.code}
+              communeName={communeLabel}
+            />
           </NgoDialog>
         )}
       </div>
@@ -413,6 +429,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
             <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
               <ShareTrackingBar
                 requestId={request.id}
+                publicCode={request.publicCode ?? request.code}
                 communeName={communeName(data, request.communeId)}
               />
             </NgoDialog>

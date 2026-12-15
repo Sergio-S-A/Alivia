@@ -286,7 +286,11 @@ export const publicCase = z.object({
 });
 export const publicTrack = publicCase.extend({ events: z.array(publicEvent) });
 export const publicCode = z.object({
-  code: z.string().regex(/^(?:ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/i),
+  code: z
+    .string()
+    .regex(
+      /^(?:(?:ALV|ENV)-[0-9A-HJKMNP-TV-Z]{8,10}|ALV-[A-F0-9]{32}|(?:ALV|ENV)-[A-HJ-NP-Z2-9]{6})$/i,
+    ),
 });
 export const adminLevel = z.enum(['ROOT', 'OPERATOR']);
 export const session = z.object({

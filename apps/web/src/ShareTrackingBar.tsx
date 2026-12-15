@@ -4,13 +4,15 @@ import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
 
 export default function ShareTrackingBar({
   requestId,
+  publicCode,
   communeName,
 }: {
   requestId: string;
+  publicCode?: string | null;
   communeName?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const code = publicTrackingCode('request', requestId);
+  const code = publicCode?.trim() || publicTrackingCode('request', requestId);
   const path = `/rastrear/${encodeURIComponent(code)}`;
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${path}` : path;
   const whatsapp = `https://wa.me/?text=${encodeURIComponent(`Seguimiento de ayuda en Alivía (${code}${communeName ? ` · ${communeName}` : ''}). Revisa el avance en vivo: ${shareUrl}`)}`;

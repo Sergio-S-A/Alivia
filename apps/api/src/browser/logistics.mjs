@@ -264,7 +264,7 @@ export async function logisticsScope(db, actor) {
       return {
         id: row.id,
         code: request.public_code,
-        publicCode: null,
+        publicCode: row.public_code,
         assignmentId: row.assignment_id,
         requestId: row.request_id,
         communeId: request.community_id,

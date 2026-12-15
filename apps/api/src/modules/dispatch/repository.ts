@@ -118,13 +118,13 @@ export async function claimDispatch(
   if (assignment.state !== 'PREPARADA' || assignment.version !== input.version)
     fail(409, 'La carga ya no está disponible con esta versión.');
   await ensureReservation(db, assignment);
-  const result = await required<{ id: string; version: number }>(
+  const result = await required<{ id: string; version: number; code: string }>(
     db,
     `INSERT INTO logistics.dispatches AS d(assignment_id,brigade_id,accepted_by)
     VALUES ($1,$2,$3) ON CONFLICT (assignment_id) DO UPDATE SET
       brigade_id=excluded.brigade_id,accepted_by=excluded.accepted_by,verified_at=NULL,
       verified_available=NULL,verified_source=NULL,verified_location=NULL,version=d.version+1
-    WHERE d.accepted_by IS NULL AND d.withdrawn_at IS NULL RETURNING id,version`,
+    WHERE d.accepted_by IS NULL AND d.withdrawn_at IS NULL RETURNING id,version,public_code AS code`,
     [id, brigadeId, actor.id],
   );
   await db.query(
@@ -218,6 +218,7 @@ export async function withdrawDispatch(
     assignment,
     moving ? 'RETIRO_REGISTRADO' : 'RETIRO_IMPOSIBLE',
     { sent: Object.fromEntries(sent), reason: input.reason, partial },
+    moving ? 'traslados' : 'incidencias',
   );
 }
 
@@ -465,7 +466,18 @@ export async function acceptReturn(
     actor.id,
   ]);
   await closeCustody(db, row, assignment, 'DEVUELTO');
-  return dispatchEvent(db, actor, row, assignment, 'DEVOLUCION_CONFIRMADA', input, 'incidencias');
+  return dispatchEvent(
+    db,
+    actor,
+    row,
+    assignment,
+    'DEVOLUCION_CONFIRMADA',
+    {
+      ...input,
+      lines: lines.map((line) => ({ productId: line.product_id, quantity: line.quantity })),
+    },
+    'incidencias',
+  );
 }
 
 export async function recordLoss(
