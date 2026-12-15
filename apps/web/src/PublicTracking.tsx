@@ -12,35 +12,48 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  ChevronDown,
   CircleAlert,
   CircleCheck,
-  CircleDot,
   ClipboardList,
-  Clock3,
   Copy,
   Home,
   Link2,
-  PackageCheck,
+  RotateCcw,
   RotateCw,
   Search,
+  SlidersHorizontal,
   Truck,
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicPagination from './PublicPagination';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
+  buildAidSummaries,
+  buildCaseCoverage,
+  buildProductTracks,
+  caseSorts,
+  closedWithoutReceipt,
+  datePresets,
+  detectDatePreset,
   directoryFilters,
+  formatDateRangeChip,
+  latestIso,
+  presetFromDate,
   stages,
   suffix,
   usePublicQuery,
   validCode,
   validDirectory,
-  validMovements,
   validTracking,
-  type Product,
+  type AidSummary,
+  type CaseSort,
+  type CoverageSummary,
+  type DatePreset,
+  type FiveLevel,
+  type ProductTrack,
   type PublicCase,
   type Shipment,
+  type TrackTone,
   type Tracking,
 } from './public-tracking';
 import './public-tracking.css';
@@ -62,20 +75,6 @@ const compactClock = new Intl.DateTimeFormat('es-PE', {
   timeZone: 'America/Lima',
   day: 'numeric',
   month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-const dayFmt = new Intl.DateTimeFormat('es-PE', {
-  timeZone: 'America/Lima',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
-
-const hourFmt = new Intl.DateTimeFormat('es-PE', {
-  timeZone: 'America/Lima',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
@@ -235,9 +234,9 @@ function useReturnFocus(target: ReturnTarget, ready: boolean) {
       const origin = target.current;
       target.current = null;
       if (document.activeElement !== document.body && document.activeElement?.id !== 'main') return;
-      const links = document.querySelectorAll<HTMLAnchorElement>('.rt-record, .rt-shipment-card');
+      const links = document.querySelectorAll<HTMLAnchorElement>('.rt-record, .rt-aid-card');
       Array.from(links)
-        .find((link) => link.pathname === origin)
+        .find((link) => link.pathname === origin || link.pathname + link.search === origin)
         ?.focus();
     });
     return () => cancelAnimationFrame(frame);
@@ -366,39 +365,35 @@ function Notice({
   );
 }
 
-const milestones = ['Solicitud', 'Reserva', 'Preparación', 'Traslado', 'Llegada', 'Recepción'];
-
-function listStatus(
-  item: PublicCase,
-  confirmed: boolean,
-): { label: string; reached: number; tone: Tone } {
+function listStatus(item: PublicCase, confirmed: boolean): { label: string; tone: Tone } {
   switch (item.state) {
     case 'PRESENTADA':
-      return { label: 'Solicitud registrada', reached: 1, tone: 'start' };
+      return { label: 'Solicitud registrada', tone: 'start' };
     case 'EN_ATENCION':
-      return { label: 'Apoyo comprometido', reached: 2, tone: 'start' };
+      return { label: 'Ayuda reservada', tone: 'start' };
     case 'PREPARADA':
-      return { label: 'Lista para traslado', reached: 3, tone: 'moving' };
+      return { label: 'Listo para recoger', tone: 'moving' };
     case 'EN_TRANSITO':
-      return { label: 'Ayuda en camino', reached: 4, tone: 'moving' };
+      return { label: 'Ayuda en camino', tone: 'moving' };
     case 'INTERRUMPIDO':
-      return { label: 'Traslado con incidencia', reached: 3, tone: 'attention' };
+      return { label: 'Traslado detenido', tone: 'attention' };
     case 'LLEGADA_REGISTRADA':
-      return { label: 'Llegó · por confirmar', reached: 5, tone: 'moving' };
+      return { label: 'Llegó · por confirmar', tone: 'moving' };
     case 'CON_OBSERVACIONES':
-      return { label: 'Recibida con diferencias', reached: 5, tone: 'attention' };
+      return { label: 'Con observaciones', tone: 'attention' };
     case 'PARCIAL':
       return {
         label: item.stageBucket === 'transit' ? 'Verificando entrega' : 'Entregada parcialmente',
-        reached: 5,
         tone: 'attention',
       };
+    case 'SIN_CONFIRMACION':
+      return { label: 'Entrega no completada', tone: 'attention' };
     case 'ENTREGADA':
       return confirmed
-        ? { label: 'Entrega completa', reached: 6, tone: 'confirmed' }
-        : { label: 'Entrega registrada', reached: 5, tone: 'attention' };
+        ? { label: 'Entrega completa', tone: 'confirmed' }
+        : { label: 'Entrega registrada', tone: 'attention' };
     default:
-      return { label: item.stageLabel, reached: 0, tone: 'start' };
+      return { label: item.stageLabel, tone: 'start' };
   }
 }
 
@@ -424,7 +419,34 @@ function formatTerritory(
   return unique[0] + ', ' + unique[1] + ' · ' + unique[2];
 }
 
-function DirectoryItem({ item, tail }: { item: PublicCase; tail: string }) {
+function CoverageLegend() {
+  return (
+    <ul className="rt-legend-strip" aria-label="Significado de los colores de avance">
+      <li>
+        <span className="rt-dot" data-tone="confirmed" aria-hidden="true" />
+        <span>Recibido</span>
+      </li>
+      <li>
+        <span className="rt-dot" data-tone="active" aria-hidden="true" />
+        <span>En curso</span>
+      </li>
+      <li>
+        <span className="rt-dot" data-tone="empty" aria-hidden="true" />
+        <span>Falta</span>
+      </li>
+    </ul>
+  );
+}
+
+function DirectoryItem({
+  item,
+  tail,
+  coverage,
+}: {
+  item: PublicCase;
+  tail: string;
+  coverage: CoverageSummary | null;
+}) {
   const community = item.communityName?.trim() || '';
   const district = formatPlace(item.communeName);
   const province = formatPlace(item.provinceName);
@@ -438,8 +460,17 @@ function DirectoryItem({ item, tail }: { item: PublicCase; tail: string }) {
     Date.parse(item.receiptConfirmedAt) >= Date.parse(item.createdAt)
       ? item.receiptConfirmedAt
       : null;
-  const { label, reached, tone } = listStatus(item, Boolean(received));
-  const pending = tone === 'attention';
+  const fallback = listStatus(item, Boolean(received));
+  const tone: Tone = coverage
+    ? coverage.ratioTone === 'confirmed' && coverage.progressPercent === 100
+      ? 'confirmed'
+      : coverage.summaryParts.some((p) => p.tone === 'attention')
+        ? 'attention'
+        : coverage.progressSegments.length > 0
+          ? 'moving'
+          : 'start'
+    : fallback.tone;
+
   return (
     <li>
       <Link
@@ -447,48 +478,76 @@ function DirectoryItem({ item, tail }: { item: PublicCase; tail: string }) {
         data-tone={tone}
         to={'/rastrear/' + encodeURIComponent(item.code) + tail}
       >
-        <article className="rt-card">
+        <article className={coverage ? 'rt-card rt-card-cov' : 'rt-card'}>
           <div className="rt-place">
             <h3>{community || 'Distrito de ' + district}</h3>
             {territory && <span className="rt-meta">{territory}</span>}
-          </div>
-          <div className="rt-dates">
-            <span>
-              Inicio: <Stamp at={item.createdAt} />
-            </span>
-            {received && (
-              <span className="rt-received">
-                Entregada: <Stamp at={received} />
+            <div className="rt-dates">
+              <span>
+                Ayuda solicitada: <Stamp at={item.createdAt} />
               </span>
-            )}
+              {received && (
+                <span className="rt-received">
+                  Ayuda entregada: <Stamp at={received} />
+                </span>
+              )}
+            </div>
           </div>
-          <div className="rt-state" data-tone={tone}>
-            <span className="rt-state-text">
-              <StatusIcon tone={tone} size={16} />
-              <strong>{label}</strong>
-            </span>
-            {reached > 0 && (
-              <span
-                className="rt-milestones"
-                role="img"
-                aria-label={'Etapa: ' + milestones[pending ? reached : reached - 1]}
-                title={milestones.join(' → ')}
-              >
-                {milestones.map((name, index) => (
-                  <span
-                    key={name}
-                    className={
-                      index < reached
-                        ? 'rt-reached'
-                        : pending && index === reached
-                          ? 'rt-unresolved'
-                          : undefined
-                    }
-                  />
+
+          {coverage ? (
+            <>
+              <div className="rt-case-progress">
+                <span
+                  className="rt-need-ratio"
+                  data-tone={coverage.ratioTone}
+                  aria-label={`${num(coverage.receivedCount)} de ${num(coverage.requested)}`}
+                >
+                  <strong>{num(coverage.receivedCount)}</strong>
+                  <span className="rt-need-denom"> / {num(coverage.requested)}</span>
+                </span>
+                <div
+                  className="rt-progress-track"
+                  role="progressbar"
+                  aria-valuenow={coverage.progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={coverage.progressAria}
+                >
+                  {coverage.progressSegments.map((segment) => (
+                    <span
+                      key={segment.tone}
+                      className="rt-progress-fill"
+                      data-tone={segment.tone}
+                      style={{
+                        flex: `0 1 ${segment.percent}%`,
+                        inlineSize: `${segment.percent}%`,
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <p className="rt-prod-summary rt-case-summary">
+                {coverage.summaryParts.map((part, idx) => (
+                  <span key={part.text} className="rt-summary-part" data-tone={part.tone}>
+                    {part.text}
+                    {idx < coverage.summaryParts.length - 1 && (
+                      <span className="rt-sep" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                  </span>
                 ))}
+              </p>
+            </>
+          ) : (
+            <div className="rt-state" data-tone={fallback.tone}>
+              <span className="rt-state-text">
+                <StatusIcon tone={fallback.tone} size={16} />
+                <strong>{fallback.label}</strong>
               </span>
-            )}
-          </div>
+            </div>
+          )}
+
           <span className="rt-go" aria-hidden="true">
             <ArrowRight size={18} />
           </span>
@@ -571,12 +630,23 @@ function MobileThumbNav({ onActiveTap }: { onActiveTap: () => void }) {
   );
 }
 
-function Directory({ filters, target }: { filters: Filters; target: ReturnTarget }) {
+function Directory({
+  filters,
+  target,
+  toolsOpen,
+  onToolsOpen,
+}: {
+  filters: Filters;
+  target: ReturnTarget;
+  toolsOpen: boolean;
+  onToolsOpen: (open: boolean) => void;
+}) {
   const tail = suffix(filters);
   const result = usePublicQuery('/api/public/cases' + tail, validDirectory);
   const { data } = result;
   useReturnFocus(target, !!data);
 
+  const toolsPanelId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const desktopSentinelRef = useRef<HTMLDivElement>(null);
   const mobileSentinelRef = useRef<HTMLDivElement>(null);
@@ -599,7 +669,34 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
   }
 
   const hasSearch = Boolean(filters.q);
-  const filtered = hasSearch || filters.stage !== 'all';
+  const hasDate = Boolean(filters.from || filters.to);
+  const hasCustomSort = filters.sort !== 'recent';
+  const hasStage = filters.stage !== 'all';
+  const hasAnyFilter = hasSearch || hasDate || hasStage || hasCustomSort;
+  const toolsCount = (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
+  const dateChip = formatDateRangeChip(filters.from, filters.to);
+  const detectedPreset = detectDatePreset(filters.from, filters.to);
+  const [customRangeOpen, setCustomRangeOpen] = useState(detectedPreset === 'custom');
+  const activePreset: DatePreset = customRangeOpen ? 'custom' : detectedPreset;
+
+  function onDatePreset(nextPreset: DatePreset) {
+    if (nextPreset === 'all') {
+      setCustomRangeOpen(false);
+      change({ from: '', to: '' });
+      return;
+    }
+    if (nextPreset === 'custom') {
+      setCustomRangeOpen(true);
+      return;
+    }
+    setCustomRangeOpen(false);
+    change({ from: presetFromDate(nextPreset), to: '' });
+  }
+
+  function handleResetClick() {
+    setCustomRangeOpen(false);
+    onToolsOpen(false);
+  }
 
   return (
     <div className="rt-directory-shell">
@@ -614,7 +711,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
           </span>
         </h1>
         <p className="rt-intro-text">
-          Consulta el estado de cada entrega por código, comunidad, distrito o producto.
+          Consulta el estado de cada solicitud por código, comunidad, distrito o producto.
         </p>
       </section>
 
@@ -652,58 +749,161 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
 
       <section aria-labelledby="rt-list" className="rt-wrap rt-directory">
         <div className="rt-list-head">
-          <h2 id="rt-list" tabIndex={-1}>
-            {hasSearch ? 'Resultados' : 'Solicitudes'}
-            {data && <span className="rt-count"> ({num(data.pagination.total)})</span>}
-          </h2>
-          {hasSearch && (
-            <div className="rt-active-search">
-              <span>
-                Búsqueda: <strong>«{filters.q}»</strong>
-              </span>
-              <Link
-                className="rt-clear-link"
-                to={'/rastrear' + suffix({ ...filters, q: '', page: 1 })}
-              >
-                Limpiar búsqueda
+          <div className="rt-list-title">
+            <h2 id="rt-list" tabIndex={-1}>
+              {hasSearch ? 'Resultados' : 'Solicitudes'}
+              {data && <span className="rt-count"> ({num(data.pagination.total)})</span>}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            className="rt-tools-toggle"
+            aria-expanded={toolsOpen}
+            aria-controls={toolsPanelId}
+            data-active={toolsCount > 0 ? '' : undefined}
+            onClick={() => onToolsOpen(!toolsOpen)}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            <span>Orden y fecha</span>
+            {toolsCount > 0 && <span className="rt-tools-badge">{toolsCount}</span>}
+          </button>
+
+          {hasAnyFilter && (
+            <div className="rt-active-bar">
+              {hasSearch && <span className="rt-filter-chip rt-search-chip">«{filters.q}»</span>}
+              {hasCustomSort && (
+                <span className="rt-filter-chip rt-mobile-only-chip">
+                  {caseSorts[filters.sort]}
+                </span>
+              )}
+              {dateChip && <span className="rt-filter-chip rt-mobile-only-chip">{dateChip}</span>}
+              <Link className="rt-reset-btn" to="/rastrear" onClick={handleResetClick}>
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Reiniciar filtros</span>
               </Link>
             </div>
           )}
+
+          <div id={toolsPanelId} className="rt-tools-panel" data-open={toolsOpen ? '' : undefined}>
+            <div className="rt-list-tools">
+              <label className="rt-select-field">
+                <span>Orden</span>
+                <select
+                  aria-label="Ordenar solicitudes por fecha"
+                  value={filters.sort}
+                  onChange={(event) => change({ sort: event.target.value as CaseSort })}
+                >
+                  {Object.entries(caseSorts).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="rt-select-field">
+                <span>Fecha</span>
+                <select
+                  aria-label="Filtrar solicitudes por fecha"
+                  value={activePreset}
+                  onChange={(event) => onDatePreset(event.target.value as DatePreset)}
+                >
+                  {Object.entries(datePresets).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {activePreset === 'custom' && (
+              <div
+                className="rt-date-range"
+                role="group"
+                aria-label="Rango personalizado de fechas"
+              >
+                <label className="rt-date-input">
+                  <span>Desde</span>
+                  <input
+                    type="date"
+                    value={filters.from}
+                    max={filters.to || undefined}
+                    onChange={(event) => change({ from: event.target.value })}
+                  />
+                </label>
+                <label className="rt-date-input">
+                  <span>Hasta</span>
+                  <input
+                    type="date"
+                    value={filters.to}
+                    min={filters.from || undefined}
+                    onChange={(event) => change({ to: event.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
         </div>
 
         <Notice result={result} />
 
         {data &&
           (data.items.length ? (
-            <>
-              <ul className="rt-list" aria-labelledby="rt-list">
-                {data.items.map((item) => (
-                  <DirectoryItem key={item.code} item={item} tail={tail} />
-                ))}
-              </ul>
-              {data.pagination.total > 12 && (
-                <PublicPagination
-                  pagination={data.pagination}
-                  itemLabel="solicitudes"
-                  pageSizes={[12, 24, 48]}
-                  onPage={(page) => {
-                    change({ page });
-                    document.getElementById('rt-list')?.scrollIntoView?.();
-                  }}
-                  onPageSize={(pageSize) => change({ pageSize })}
-                />
-              )}
-              <p className="rt-legend">Hora de Perú</p>
-            </>
+            (() => {
+              const rows = data.items.map((item) => {
+                const label =
+                  item.communityName?.trim() || 'Distrito de ' + formatPlace(item.communeName);
+                return { item, coverage: buildCaseCoverage(item, label) };
+              });
+              const hasMetrics = rows.some((r) => r.coverage !== null);
+              return (
+                <>
+                  {hasMetrics && <CoverageLegend />}
+                  <div className="rt-cases-table">
+                    {hasMetrics && (
+                      <div className="rt-cases-head" aria-hidden="true">
+                        <span>Comunidad</span>
+                        <span className="rt-cases-col-rec">Recibido</span>
+                        <span className="rt-cases-col-state">Estado</span>
+                        <span className="rt-cases-col-go" />
+                      </div>
+                    )}
+                    <ul className="rt-list" aria-labelledby="rt-list">
+                      {rows.map(({ item, coverage }) => (
+                        <DirectoryItem
+                          key={item.code}
+                          item={item}
+                          tail={tail}
+                          coverage={coverage}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                  {data.pagination.total > 12 && (
+                    <PublicPagination
+                      pagination={data.pagination}
+                      itemLabel="solicitudes"
+                      pageSizes={[12, 24, 48]}
+                      onPage={(page) => {
+                        change({ page });
+                        document.getElementById('rt-list')?.scrollIntoView?.();
+                      }}
+                      onPageSize={(pageSize) => change({ pageSize })}
+                    />
+                  )}
+                  <p className="rt-legend">Hora de Perú</p>
+                </>
+              );
+            })()
           ) : (
             <div role="status" className="rt-empty">
               <p>
-                {filtered
-                  ? 'No hay solicitudes con estos criterios. Prueba con otra comunidad, distrito o etapa.'
+                {hasAnyFilter
+                  ? 'No hay solicitudes con estos criterios. Prueba con otra comunidad, etapa o fecha.'
                   : 'Aún no hay solicitudes públicas.'}
               </p>
-              {filtered && (
-                <Link className="rt-clear-link" to="/rastrear">
+              {hasAnyFilter && (
+                <Link className="rt-clear-link" to="/rastrear" onClick={handleResetClick}>
                   Ver todas las solicitudes
                 </Link>
               )}
@@ -715,9 +915,6 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
     </div>
   );
 }
-
-const closedWithoutReceipt = (s: Shipment) =>
-  !s.confirmedAt && ['DEVUELTO', 'CANCELADO', 'RETIRO_IMPOSIBLE', 'CONCILIADO'].includes(s.state);
 
 const waitingForReceipt = (s: Shipment) =>
   !s.confirmedAt &&
@@ -736,183 +933,6 @@ function shipmentTone(s: Shipment): Tone {
   return waitingForReceipt(s) ? 'moving' : 'start';
 }
 
-function shipmentStatus(s: Shipment) {
-  if (s.receiptState === 'PARCIAL') return 'Conteo en curso';
-  if (s.confirmedAt)
-    return s.receiptState === 'CON_OBSERVACIONES' ? 'Recibido con diferencias' : s.stateLabel;
-  if (closedWithoutReceipt(s) || s.state === 'INTERRUMPIDO') return s.stateLabel;
-  if (s.arrivedAt) return 'Llegó · falta confirmación';
-  return s.withdrawnAt ? 'En camino' : s.stateLabel;
-}
-
-function shipmentNote(data: Tracking, focus: Shipment): string | null {
-  if (focus.receiptState === 'PARCIAL') {
-    return 'Falta que la comunidad termine de contar los productos de este envío.';
-  }
-  if (focus.confirmedAt) {
-    if (focus.receiptState === 'CON_OBSERVACIONES' && data.dispatches.length > 1) {
-      return 'La solicitud completa muestra el detalle de diferencias por producto.';
-    }
-    return null;
-  }
-  if (closedWithoutReceipt(focus)) {
-    switch (focus.state) {
-      case 'DEVUELTO':
-        return 'La carga volvió al centro de acopio sin confirmación de entrega.';
-      case 'CANCELADO':
-        return 'Este traslado fue cancelado antes de completarse.';
-      case 'RETIRO_IMPOSIBLE':
-        return 'La brigada no pudo retirar la ayuda para este envío.';
-      default:
-        return 'El envío se cerró sin confirmación de recepción de la comunidad.';
-    }
-  }
-  if (focus.state === 'INTERRUMPIDO') {
-    return 'Se registró una incidencia durante el traslado de esta carga.';
-  }
-  if (focus.arrivedAt) {
-    return 'La brigada registró la llegada; falta que la comunidad confirme lo recibido.';
-  }
-  if (focus.withdrawnAt) {
-    return 'La brigada retiró la carga y sigue rumbo a la comunidad.';
-  }
-  return 'La brigada todavía no ha registrado el retiro de esta carga.';
-}
-
-function requestHeadline(data: Tracking): { label: string; tone: Tone } {
-  const { state, stageLabel, dispatches, items } = data;
-  if (dispatches.length && dispatches.every(closedWithoutReceipt)) {
-    return { label: 'Sin confirmación de recepción', tone: 'attention' };
-  }
-  const confirmed = dispatches.filter((s) => s.confirmedAt && s.receiptState !== 'PARCIAL');
-  const counting = dispatches.some((s) => s.receiptState === 'PARCIAL');
-  if (confirmed.length) {
-    const differences =
-      confirmed.some((s) => s.receiptState === 'CON_OBSERVACIONES') ||
-      items.some((item) => item.differences > 0);
-    if (differences) return { label: 'Recepción con diferencias', tone: 'attention' };
-    if (confirmed.length < dispatches.length) {
-      return {
-        label: counting ? 'Conteo en curso' : 'Recepción parcial en curso',
-        tone: 'moving',
-      };
-    }
-    if (state === 'ENTREGADA' && items.every((item) => item.confirmed === item.requested)) {
-      return { label: 'Se recibió todo lo solicitado', tone: 'confirmed' };
-    }
-    return items.some((item) => item.confirmed > 0)
-      ? { label: 'Recepción parcial', tone: 'attention' }
-      : { label: 'Sin recepción confirmada', tone: 'attention' };
-  }
-  if (counting) return { label: 'Conteo en curso', tone: 'attention' };
-  switch (state) {
-    case 'PRESENTADA':
-      return { label: 'Solicitud registrada', tone: 'start' };
-    case 'EN_ATENCION':
-      return { label: 'Ayuda reservada', tone: 'start' };
-    case 'PREPARADA':
-      return { label: 'Lista para recoger', tone: 'moving' };
-    case 'EN_TRANSITO':
-      return { label: 'En camino', tone: 'moving' };
-    case 'INTERRUMPIDO':
-      return { label: 'Traslado interrumpido', tone: 'attention' };
-    case 'LLEGADA_REGISTRADA':
-      return { label: 'Llegó · falta confirmar', tone: 'moving' };
-    case 'CON_OBSERVACIONES':
-      return { label: 'Recepción con diferencias', tone: 'attention' };
-    case 'PARCIAL':
-      return { label: 'Recepción parcial', tone: 'attention' };
-    case 'ENTREGADA':
-      return { label: 'Falta verificar recepción', tone: 'attention' };
-    default:
-      return { label: stageLabel, tone: 'start' };
-  }
-}
-
-function requestProgress({ state, stageLabel, dispatches, items }: Tracking) {
-  if (dispatches.length && dispatches.every(closedWithoutReceipt)) {
-    if (dispatches.length > 1) return 'Ningún envío tiene confirmación de recepción.';
-    switch (dispatches[0].state) {
-      case 'DEVUELTO':
-        return 'La ayuda se devolvió al centro de acopio.';
-      case 'CANCELADO':
-        return 'El traslado se canceló.';
-      case 'RETIRO_IMPOSIBLE':
-        return 'La brigada no pudo recoger la ayuda.';
-      default:
-        return 'El envío se cerró sin confirmación de la comunidad.';
-    }
-  }
-
-  const confirmed = dispatches.filter((s) => s.confirmedAt && s.receiptState !== 'PARCIAL');
-  const moving = dispatches.some(
-    (s) => s.state === 'EN_TRANSITO' && s.withdrawnAt && !s.arrivedAt && !s.confirmedAt,
-  );
-  const counting = dispatches.some((s) => s.receiptState === 'PARCIAL');
-  if (confirmed.length) {
-    const differences = confirmed.some((s) => s.receiptState === 'CON_OBSERVACIONES');
-    if (confirmed.length < dispatches.length) {
-      if (dispatches.length === 2 && moving)
-        return differences
-          ? 'Un envío sigue en camino y la comunidad reportó diferencias en el otro.'
-          : 'Un envío se recibió y el otro sigue en camino.';
-      const count =
-        'La comunidad confirmó ' + confirmed.length + ' de ' + dispatches.length + ' envíos';
-      if (dispatches.some((s) => s.state === 'INTERRUMPIDO' && !s.confirmedAt))
-        return count + '; un traslado se interrumpió.';
-      if (counting) return count + '; hay un conteo parcial.';
-      return count + (differences ? ' y reportó diferencias.' : '.');
-    }
-    if (differences || items.some((item) => item.differences))
-      return 'La comunidad informó que lo recibido no coincide con lo enviado.';
-    if (state === 'ENTREGADA' && items.every((item) => item.confirmed === item.requested))
-      return 'La comunidad confirmó que recibió todo lo solicitado.';
-    return items.some((item) => item.confirmed > 0)
-      ? 'La comunidad confirmó que recibió parte de la ayuda.'
-      : 'No hay ayuda confirmada como recibida.';
-  }
-
-  if (counting) return 'La comunidad registró un conteo parcial y aún no confirma el total.';
-  if (moving && dispatches.some((s) => s.arrivedAt && !closedWithoutReceipt(s)))
-    return 'Un envío sigue en camino y otro espera la confirmación de la comunidad.';
-  switch (state) {
-    case 'PRESENTADA':
-      return 'La solicitud está registrada, aún sin ayuda reservada.';
-    case 'EN_ATENCION':
-      return 'Hay ayuda reservada para esta solicitud.';
-    case 'PREPARADA':
-      return 'La ayuda está lista para que la recoja una brigada.';
-    case 'EN_TRANSITO':
-      return 'La ayuda está en camino.';
-    case 'INTERRUMPIDO':
-      return 'El traslado de la ayuda se interrumpió.';
-    case 'LLEGADA_REGISTRADA':
-      return 'La brigada registró la llegada; falta que la comunidad confirme lo recibido.';
-    case 'ENTREGADA':
-    case 'PARCIAL':
-    case 'CON_OBSERVACIONES':
-      return 'Falta verificar la recepción de la ayuda.';
-    default:
-      return stageLabel;
-  }
-}
-
-function shipmentUpdate(data: Tracking, focus: Shipment) {
-  const times = [focus.acceptedAt, focus.withdrawnAt, focus.arrivedAt, focus.confirmedAt];
-  if (Array.isArray(data.timeline)) {
-    for (const event of data.timeline) {
-      if (event?.code === focus.code) times.push(event.at);
-    }
-  }
-  return times.reduce<string | null>(
-    (latest, time) =>
-      typeof time === 'string' && Date.parse(time) > (latest ? Date.parse(latest) : -Infinity)
-        ? time
-        : latest,
-    null,
-  );
-}
-
 interface VisualStep {
   key: string;
   title: string;
@@ -920,126 +940,24 @@ interface VisualStep {
   status: StepStatus;
 }
 
-const DEFAULT_STEP_TITLES: Record<string, string> = {
-  requested: 'Solicitud registrada',
-  committed: 'Ayuda reservada',
-  prepared: 'Lista para recoger',
-  transit: 'Traslado con brigada',
-  confirmed: 'Recepción comunitaria',
-};
-
-function buildRequestSteps(data: Tracking): VisualStep[] {
-  const allClosed = data.dispatches.length > 0 && data.dispatches.every(closedWithoutReceipt);
-  const confirmedComplete =
-    data.state === 'ENTREGADA' &&
-    data.dispatches.length > 0 &&
-    data.dispatches.every((s) => s.confirmedAt && s.receiptState === 'CONFORME') &&
-    data.items.every((item) => item.confirmed === item.requested && item.differences === 0);
-
-  return data.steps.map((step) => {
-    let status: StepStatus = step.status;
-    let title = DEFAULT_STEP_TITLES[step.key] ?? step.title ?? step.key;
-    if (step.key === 'transit' && (allClosed || data.state === 'INTERRUMPIDO')) {
-      status = 'alert';
-    }
-    if (step.key === 'confirmed') {
-      if (allClosed) {
-        status = 'pending';
-      } else if (
-        data.items.some((i) => i.differences > 0) ||
-        data.dispatches.some(
-          (s) => s.receiptState === 'CON_OBSERVACIONES' || s.receiptState === 'PARCIAL',
-        )
-      ) {
-        status = 'alert';
-        title = data.dispatches.some((s) => s.receiptState === 'PARCIAL')
-          ? 'Conteo en curso'
-          : 'Con diferencias';
-      } else if (confirmedComplete) {
-        status = 'done';
-        title = 'Recepción confirmada';
-      } else if (status === 'done' && !confirmedComplete) {
-        status = 'current';
-        title = 'Recepción parcial';
-      }
-    }
-    return {
-      key: step.key,
-      title,
-      at: isValidIso(step.at) ? step.at : null,
-      status,
-    };
-  });
+function levelsToSteps(levels: FiveLevel[]): VisualStep[] {
+  return levels.map((level) => ({
+    key: level.key,
+    title: level.label,
+    at: level.at,
+    status: level.status,
+  }));
 }
 
-function buildShipmentSteps(focus: Shipment): VisualStep[] {
-  const closed = closedWithoutReceipt(focus);
-  const interrupted = focus.state === 'INTERRUMPIDO';
-  const confirmedOk = Boolean(focus.confirmedAt && focus.receiptState !== 'CON_OBSERVACIONES');
-  const confirmedAlert = Boolean(
-    focus.receiptState === 'CON_OBSERVACIONES' || focus.receiptState === 'PARCIAL',
-  );
-  const steps: VisualStep[] = [
-    {
-      key: 'accepted',
-      title: 'Traslado asumido',
-      at: isValidIso(focus.acceptedAt) ? focus.acceptedAt : null,
-      status: focus.acceptedAt ? 'done' : closed ? 'alert' : 'current',
-    },
-    {
-      key: 'withdrawn',
-      title: 'Retiro de carga',
-      at: isValidIso(focus.withdrawnAt) ? focus.withdrawnAt : null,
-      status: focus.withdrawnAt
-        ? 'done'
-        : closed
-          ? 'alert'
-          : focus.acceptedAt
-            ? 'current'
-            : 'pending',
-    },
-    {
-      key: 'arrived',
-      title: interrupted ? 'Traslado interrumpido' : 'Llegada al destino',
-      at: isValidIso(focus.arrivedAt) ? focus.arrivedAt : null,
-      status: focus.arrivedAt
-        ? 'done'
-        : interrupted || (closed && focus.withdrawnAt)
-          ? 'alert'
-          : focus.withdrawnAt
-            ? 'current'
-            : 'pending',
-    },
-    {
-      key: 'confirmed',
-      title:
-        focus.receiptState === 'CON_OBSERVACIONES'
-          ? 'Con diferencias'
-          : focus.receiptState === 'PARCIAL'
-            ? 'Conteo en curso'
-            : 'Recepción confirmada',
-      at: isValidIso(focus.confirmedAt) ? focus.confirmedAt : null,
-      status: confirmedAlert
-        ? 'alert'
-        : confirmedOk
-          ? 'done'
-          : focus.arrivedAt && !closed
-            ? 'current'
-            : 'pending',
-    },
-  ];
-  return steps;
-}
-
-function Stepper({ steps, label }: { steps: VisualStep[]; label: string }) {
+function Stepper({ steps, label, tone }: { steps: VisualStep[]; label: string; tone?: TrackTone }) {
   return (
-    <ol className="rt-stepper" aria-label={label}>
+    <ol className="rt-stepper" data-tone={tone} aria-label={label}>
       {steps.map((step, index) => (
         <li
           key={step.key}
           className="rt-step"
           data-status={step.status}
-          aria-current={step.status === 'current' ? 'step' : undefined}
+          aria-current={step.status === 'current' || step.status === 'alert' ? 'step' : undefined}
         >
           <span className="rt-step-marker" aria-hidden="true">
             {step.status === 'done' ? (
@@ -1055,10 +973,12 @@ function Stepper({ steps, label }: { steps: VisualStep[]; label: string }) {
             <span className="rt-step-time">
               {step.at ? (
                 <Stamp at={step.at} compact />
-              ) : step.status === 'current' ? (
+              ) : step.status === 'current' || step.title === 'En verificación' ? (
                 'En curso'
               ) : step.status === 'alert' ? (
                 'Requiere revisión'
+              ) : step.status === 'done' ? (
+                'Completado'
               ) : (
                 'Pendiente'
               )}
@@ -1081,540 +1001,413 @@ function ProductName({ name, unit }: { name: string; unit: string }) {
   );
 }
 
-function Cargo({
-  shipment,
-  parentCode,
-  tail,
+const DETAIL_PAGE_SIZE = 8;
+
+function paginateSlice<T>(list: T[], rawPage: number, pageSize = DETAIL_PAGE_SIZE) {
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, rawPage), totalPages);
+  const start = (page - 1) * pageSize;
+  const items = list.slice(start, start + pageSize);
+  return {
+    items,
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages,
+      from: total === 0 ? 0 : start + 1,
+      to: start + items.length,
+    },
+  };
+}
+
+const PRIVACY_OBS_NOTE =
+  'Por privacidad, el detalle de observaciones y los datos de organizaciones, brigadas y puntos de entrega no son públicos.';
+
+function AidProducts({
+  aid,
+  data,
+  soleLoad,
 }: {
-  shipment: Shipment;
-  parentCode?: string;
-  tail: string;
+  aid: AidSummary;
+  data: Tracking;
+  soleLoad: boolean;
 }) {
+  const [page, setPage] = useState(1);
+  const shipment = aid.shipment;
+  const heading = shipment
+    ? shipment.withdrawnAt
+      ? 'Productos enviados'
+      : 'Productos por recoger'
+    : aid.commitment?.state === 'PREPARADA'
+      ? 'Productos listos para recoger'
+      : 'Productos de esta ayuda';
+
+  const checkReceipt = Boolean(
+    shipment && (shipment.confirmedAt || shipment.receiptState === 'PARCIAL'),
+  );
+  const hasObservations = Boolean(
+    checkReceipt &&
+    (shipment?.receiptState === 'CON_OBSERVACIONES' ||
+      aid.lines.some((line) => {
+        const fallback = soleLoad
+          ? data.items.find((item) => item.productId === line.productId)
+          : undefined;
+        return (line.differences ?? fallback?.differences ?? 0) > 0;
+      })),
+  );
+  const { items: visibleLines, pagination } = paginateSlice(aid.lines, page);
+
   return (
     <section className="rt-section rt-cargo" aria-labelledby="rt-cargo">
       <div className="rt-section-head">
-        <h2 id="rt-cargo">{shipment.withdrawnAt ? 'Carga retirada' : 'Carga prevista'}</h2>
-        {shipment.lines.length > 0 && (
+        <h2 id="rt-cargo">{heading}</h2>
+        {aid.lines.length > 0 && (
           <span className="rt-count">
-            {shipment.lines.length} {shipment.lines.length === 1 ? 'producto' : 'productos'}
+            {aid.lines.length} {aid.lines.length === 1 ? 'producto' : 'productos'}
           </span>
         )}
       </div>
-      {!shipment.lines.length ? (
-        <p className="rt-meta">Sin cantidades registradas para este envío.</p>
+      {!aid.lines.length ? (
+        <p className="rt-meta">Sin cantidades registradas para esta ayuda.</p>
       ) : (
-        <ul className="rt-quantities">
-          {shipment.lines.map((line) => (
-            <li key={line.productId}>
-              <strong>{num(line.quantity)}</strong>
-              <ProductName {...line} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {parentCode && (
-        <p className="rt-cargo-note">
-          Este envío corresponde a parte de la solicitud.{' '}
-          <Link to={'/rastrear/' + encodeURIComponent(parentCode) + tail}>
-            Ver balance completo de la solicitud
-          </Link>
-        </p>
-      )}
-    </section>
-  );
-}
+        <>
+          <ul className="rt-quantities">
+            {visibleLines.map((line) => {
+              let statusText: string | null = null;
+              let statusTone: 'confirmed' | 'attention' | 'empty' = 'confirmed';
 
-const groups = [
-  { id: 'difference', title: 'Con diferencias', Icon: CircleAlert },
-  { id: 'counting', title: 'Conteo en curso', Icon: Clock3 },
-  { id: 'partial', title: 'Recepción parcial', Icon: PackageCheck },
-  { id: 'pending', title: 'Enviado · por confirmar', Icon: Truck },
-  { id: 'unsent', title: 'Sin enviar', Icon: ClipboardList },
-  { id: 'closed', title: 'Sin recepción confirmada', Icon: CircleDot },
-  { id: 'complete', title: 'Recibido según lo pedido', Icon: CircleCheck },
-] as const;
+              if (checkReceipt && shipment) {
+                const fallback = soleLoad
+                  ? data.items.find((item) => item.productId === line.productId)
+                  : undefined;
+                const confirmed = line.confirmed ?? fallback?.confirmed;
+                const differences = line.differences ?? fallback?.differences ?? 0;
 
-function productSummary(item: Product, dispatches: Shipment[]) {
-  const shipments = dispatches.filter((s) =>
-    s.lines.some((line) => line.productId === item.productId),
-  );
-  const counting = shipments.some((s) => s.receiptState === 'PARCIAL');
-  const awaiting = shipments.some(
-    (s) => s.withdrawnAt && !s.confirmedAt && !closedWithoutReceipt(s),
-  );
-  const counted =
-    item.confirmed > 0 || item.differences > 0 || shipments.some((s) => s.confirmedAt);
-  let group: (typeof groups)[number]['id'];
-  if (item.differences) group = 'difference';
-  else if (counting) group = 'counting';
-  else if (!item.withdrawn && !counted) group = 'unsent';
-  else if (!counted) group = awaiting ? 'pending' : 'closed';
-  else if (awaiting || item.confirmed !== item.requested || item.withdrawn !== item.requested)
-    group = 'partial';
-  else group = 'complete';
-  return { item, group, counting, counted, awaiting };
-}
+                if (shipment.receiptState === 'PARCIAL') {
+                  if (confirmed !== undefined || differences > 0) {
+                    const counted = confirmed ?? 0;
+                    if (counted === 0 && differences === 0) {
+                      statusText = 'Por verificar';
+                      statusTone = 'empty';
+                    } else {
+                      const parts: string[] = [];
+                      if (counted > 0) {
+                        parts.push(
+                          `${num(counted)} ${counted === 1 ? 'verificado' : 'verificados'}`,
+                        );
+                      }
+                      if (differences > 0) parts.push(`${num(differences)} con observaciones`);
+                      statusText = parts.join(' · ');
+                      statusTone = 'attention';
+                    }
+                  }
+                } else if (differences > 0) {
+                  const received = confirmed ?? 0;
+                  statusText = `${num(received)} ${received === 1 ? 'recibido' : 'recibidos'} · ${num(differences)} con observaciones`;
+                  statusTone = 'attention';
+                } else if (confirmed !== undefined) {
+                  statusText = `${num(confirmed)} ${confirmed === 1 ? 'recibido' : 'recibidos'}`;
+                  statusTone = 'confirmed';
+                }
+              }
 
-function Quantities({ row }: { row: ReturnType<typeof productSummary> }) {
-  const { item, counting, counted, awaiting } = row;
-  const pending = counting ? 'En conteo' : awaiting ? 'Pendiente' : 'Sin confirmar';
-  return (
-    <li className="rt-product" data-diff={item.differences > 0 ? '' : undefined}>
-      <h3>
-        <ProductName {...item} />
-      </h3>
-      <dl className="rt-metrics">
-        <div>
-          <dt>Pedido</dt>
-          <dd>{num(item.requested)}</dd>
-        </div>
-        {item.committed > item.withdrawn && (
-          <div>
-            <dt>Reservado</dt>
-            <dd>{num(item.committed)}</dd>
-          </div>
-        )}
-        {(item.withdrawn > 0 || counted) && (
-          <>
-            <div>
-              <dt>Enviado</dt>
-              <dd>{num(item.withdrawn)}</dd>
-            </div>
-            <div>
-              <dt>{counting ? 'Conteo parcial' : 'Confirmado'}</dt>
-              <dd>{counted ? num(item.confirmed) : <span>{pending}</span>}</dd>
-            </div>
-          </>
-        )}
-      </dl>
-      {item.differences > 0 && (
-        <p className="rt-diff-alert">
-          <CircleAlert size={16} aria-hidden="true" />
-          <span>Diferencia: {num(item.differences)}</span>
-        </p>
-      )}
-    </li>
-  );
-}
-
-function Balance({ data }: { data: Tracking }) {
-  const rows = data.items.map((item) => productSummary(item, data.dispatches));
-  const single = rows.length === 1;
-  return (
-    <section
-      className={single ? 'rt-section rt-balance rt-single' : 'rt-section rt-balance'}
-      aria-label="Cantidades de la solicitud"
-    >
-      <div className="rt-section-head">
-        <h2>{single ? 'Producto de la solicitud' : 'Productos de la solicitud'}</h2>
-        {!single && <span className="rt-count">{rows.length} productos</span>}
-      </div>
-      {groups.map(({ id, title, Icon }) => {
-        const products = rows.filter((row) => row.group === id);
-        if (!products.length) return null;
-        // Group equal amounts only when the heading identifies exactly what the count means.
-        const concise =
-          !single &&
-          (id === 'complete' ||
-            (id === 'pending' &&
-              products.every(
-                ({ item }) => item.withdrawn === item.requested && item.committed <= item.withdrawn,
-              )));
-        return (
-          <div key={id} className="rt-group" data-kind={id}>
-            {!single && (
-              <h3 className="rt-group-title">
-                <Icon size={17} aria-hidden="true" />
-                <span>{title}</span>
-                <span className="rt-count">({products.length})</span>
-              </h3>
-            )}
-            <ul
-              className={concise ? 'rt-quantities' : 'rt-product-list'}
-              aria-label={single ? 'Productos de la solicitud' : title}
-            >
-              {products.map((row) =>
-                concise ? (
-                  <li key={row.item.productId}>
-                    <strong>{num(row.item.withdrawn)}</strong>
-                    <ProductName {...row.item} />
-                  </li>
-                ) : (
-                  <Quantities key={row.item.productId} row={row} />
-                ),
-              )}
-            </ul>
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
-function Shipments({ data, tail }: { data: Tracking; tail: string }) {
-  const order: Record<Tone, number> = { attention: 0, moving: 1, start: 2, confirmed: 3 };
-  const sorted = [...data.dispatches].sort(
-    (a, b) => order[shipmentTone(a)] - order[shipmentTone(b)],
-  );
-
-  return (
-    <section className="rt-section rt-shipments" aria-labelledby="rt-shipments">
-      <div className="rt-section-head">
-        <h2 id="rt-shipments">{sorted.length === 1 ? 'Envío asociado' : 'Envíos asociados'}</h2>
-        {sorted.length > 0 && <span className="rt-count">({sorted.length})</span>}
-      </div>
-      {!sorted.length ? (
-        <p className="rt-meta">Aún no hay envíos asignados a esta solicitud.</p>
-      ) : (
-        <ul className="rt-shipment-list">
-          {sorted.map((s) => {
-            const tone = shipmentTone(s);
-            const status = shipmentStatus(s);
-            const latest = shipmentUpdate(data, s);
-            const preview = s.lines.slice(0, 3);
-            const extra = s.lines.length - preview.length;
-            return (
-              <li key={s.code}>
-                <Link
-                  className="rt-shipment-card"
-                  data-tone={tone}
-                  to={'/rastrear/' + encodeURIComponent(s.code) + tail}
-                >
-                  <div className="rt-shipment-top">
-                    <span className="rt-state-text" data-tone={tone}>
-                      <StatusIcon tone={tone} size={15} />
-                      <strong>{status}</strong>
-                    </span>
-                    <span className="rt-shipment-code">
-                      <code>{s.code}</code>
-                      <ArrowRight size={15} aria-hidden="true" />
-                    </span>
+              return (
+                <li key={line.productId}>
+                  <div className="rt-qty-main">
+                    <strong>{num(line.quantity)}</strong>
+                    <ProductName {...line} />
                   </div>
-                  <p className="rt-shipment-lines">
-                    {preview.length
-                      ? preview.map((line) => `${num(line.quantity)} ${line.name}`).join(' · ') +
-                        (extra > 0 ? ` · +${extra} más` : '')
-                      : 'Sin cantidades registradas'}
-                  </p>
-                  {latest && (
-                    <p className="rt-shipment-time">
-                      Último registro: <Stamp at={latest} compact />
+                  {statusText && (
+                    <p className="rt-qty-sub" data-tone={statusTone}>
+                      {statusText}
                     </p>
                   )}
-                </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {pagination.totalPages > 1 && (
+            <PublicPagination
+              pagination={pagination}
+              itemLabel="productos"
+              onPage={(nextPage) => {
+                setPage(nextPage);
+                document.getElementById('rt-cargo')?.scrollIntoView?.();
+              }}
+            />
+          )}
+          {hasObservations && <p className="rt-privacy-note">{PRIVACY_OBS_NOTE}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function AidStatusPill({ aid }: { aid: AidSummary }) {
+  return (
+    <span className="rt-part-pill" data-tone={aid.tone}>
+      {aid.tone === 'attention' && <CircleAlert size={14} aria-hidden="true" />}
+      {aid.tone === 'confirmed' && <CircleCheck size={14} aria-hidden="true" />}
+      {aid.tone === 'active' &&
+        (aid.kind === 'commitment' ? (
+          <ClipboardList size={14} aria-hidden="true" />
+        ) : (
+          <Truck size={14} aria-hidden="true" />
+        ))}
+      <span>{aid.statusText}</span>
+    </span>
+  );
+}
+
+function suffixWithAyuda(filters: Filters, ayudaId: string) {
+  const base = suffix(filters);
+  const params = new URLSearchParams(base.startsWith('?') ? base.slice(1) : '');
+  params.set('ayuda', ayudaId);
+  return '?' + params;
+}
+
+function NeedsSection({
+  tracks,
+  active,
+  page,
+  onPage,
+}: {
+  tracks: ProductTrack[];
+  active: boolean;
+  page: number;
+  onPage: (next: number) => void;
+}) {
+  const { items: visibleTracks, pagination } = paginateSlice(tracks, page);
+  return (
+    <section
+      id="rt-panel-needs"
+      role="tabpanel"
+      aria-labelledby="rt-tab-needs"
+      hidden={!active}
+      className="rt-section rt-needs-section"
+    >
+      <CoverageLegend />
+      <div className="rt-needs-table">
+        <div className="rt-needs-head" aria-hidden="true">
+          <span>Producto</span>
+          <span className="rt-needs-col-rec">Recibido</span>
+          <span className="rt-needs-col-state">Estado</span>
+        </div>
+        <ul className="rt-needs-list" aria-label="Necesidades">
+          {visibleTracks.map((track) => {
+            const { item } = track;
+            return (
+              <li key={item.productId} className="rt-need-row">
+                <h3 className="rt-need-name">
+                  <ProductName {...item} />
+                </h3>
+                <div className="rt-need-progress">
+                  <span
+                    className="rt-need-ratio"
+                    data-tone={track.ratioTone}
+                    aria-label={`${num(track.receivedCount)} de ${num(item.requested)}`}
+                  >
+                    <strong>{num(track.receivedCount)}</strong>
+                    <span className="rt-need-denom"> / {num(item.requested)}</span>
+                  </span>
+                  <div
+                    className="rt-progress-track"
+                    role="progressbar"
+                    aria-valuenow={track.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={track.progressAria}
+                  >
+                    {track.progressSegments.map((segment) => (
+                      <span
+                        key={segment.tone}
+                        className="rt-progress-fill"
+                        data-tone={segment.tone}
+                        style={{
+                          flex: `0 1 ${segment.percent}%`,
+                          inlineSize: `${segment.percent}%`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <p className="rt-prod-summary">
+                  {track.summaryParts.map((part, idx) => (
+                    <span key={part.text} className="rt-summary-part" data-tone={part.tone}>
+                      {part.text}
+                      {idx < track.summaryParts.length - 1 && (
+                        <span className="rt-sep" aria-hidden="true">
+                          ·
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                </p>
               </li>
             );
           })}
         </ul>
+      </div>
+      {pagination.totalPages > 1 && (
+        <PublicPagination pagination={pagination} itemLabel="necesidades" onPage={onPage} />
       )}
     </section>
   );
 }
 
-type EventRole = 'Comunidad' | 'Organización' | 'Brigada';
-type EventTone = 'alert' | 'partial';
-
-const events: Record<string, [EventRole, string, EventTone?]> = {
-  SOLICITUD_PRESENTADA: ['Comunidad', 'Solicitud registrada'],
-  SOLICITUD_CORREGIDA: ['Comunidad', 'Solicitud corregida'],
-  APORTE_ELEGIDO_Y_RESERVADO: ['Organización', 'Reserva de productos'],
-  PROPUESTA_APROBADA_Y_RESERVADA: ['Organización', 'Reserva de productos'],
-  APORTE_PREPARADO: ['Organización', 'Preparación del envío'],
-  RESERVA_LIBERADA: ['Organización', 'Reserva liberada', 'alert'],
-  ENTREGA_ASUMIDA: ['Brigada', 'Traslado aceptado'],
-  ASIGNACION_ANTERIOR_ACEPTADA: ['Brigada', 'Traslado aceptado'],
-  RETIRO_COMPLETO_CONFIRMADO: ['Brigada', 'Retiro de la carga'],
-  RETIRO_PARCIAL_CONFIRMADO: ['Brigada', 'Retiro parcial de la carga', 'partial'],
-  LLEGADA_REGISTRADA: ['Brigada', 'Llegada al destino'],
-  RECEPCION_CONFORME: ['Comunidad', 'Recepción confirmada'],
-  RECEPCION_CON_OBSERVACIONES: ['Comunidad', 'Recepción con observaciones', 'alert'],
-  RECEPCION_PARCIAL: ['Comunidad', 'Conteo parcial', 'partial'],
-  DISPATCH_INCIDENT: ['Brigada', 'Incidencia en ruta', 'alert'],
-  ACCEPT_HANDOFF: ['Brigada', 'Relevo entre brigadas'],
-  RESUME_DISPATCH: ['Brigada', 'Traslado reanudado'],
-  REQUEST_RETURN: ['Brigada', 'Devolución solicitada', 'alert'],
-  ACCEPT_RETURN: ['Organización', 'Devolución verificada'],
-  RESOLVE_LOSS: ['Organización', 'Diferencia conciliada'],
-};
-
-interface RecordEvent {
-  code: string;
-  title: string;
-  role: EventRole;
-  at: string | null;
-  tone?: EventTone;
-}
-
-function journeyEvents(data: Tracking, focus?: Shipment): RecordEvent[] {
-  const entries: RecordEvent[] = [];
-  const shipments = focus ? [focus] : data.dispatches;
-  const codes = new Set(shipments.map((s) => s.code));
-  if (!focus) codes.add(data.code);
-
-  function add(type: string, code: string, at: string | null) {
-    if (!Object.hasOwn(events, type)) return;
-    const [role, title, tone] = events[type];
-    entries.push({ code, role, title, tone, at });
-  }
-
-  if (Array.isArray(data.timeline)) {
-    for (const event of data.timeline.slice().reverse()) {
-      if (
-        event &&
-        event.code &&
-        codes.has(event.code) &&
-        typeof event.at === 'string' &&
-        Number.isFinite(Date.parse(event.at)) &&
-        typeof event.type === 'string'
-      ) {
-        add(event.type, event.code, event.at);
-      }
-    }
-  }
-
-  function fill(type: string, code: string, at: string | null) {
-    const title = events[type][1];
-    const exists = entries.some(
-      (e) =>
-        e.code === code &&
-        (!at || e.at === at) &&
-        (e.title === title ||
-          (type === 'RETIRO_COMPLETO_CONFIRMADO' &&
-            e.title === events.RETIRO_PARCIAL_CONFIRMADO[1])),
-    );
-    if (!exists) add(type, code, at);
-  }
-
-  if (!focus) {
-    const [reqStep, commitStep, prepStep] = data.steps;
-    if (isValidIso(reqStep?.at)) fill('SOLICITUD_PRESENTADA', data.code, reqStep.at);
-    if (commitStep?.status === 'done' && isValidIso(commitStep.at))
-      fill('APORTE_ELEGIDO_Y_RESERVADO', data.code, commitStep.at);
-    if (prepStep?.status === 'done' && isValidIso(prepStep.at))
-      fill('APORTE_PREPARADO', data.code, prepStep.at);
-  }
-
-  for (const s of shipments) {
-    if (isValidIso(s.acceptedAt)) fill('ENTREGA_ASUMIDA', s.code, s.acceptedAt);
-    if (isValidIso(s.withdrawnAt)) fill('RETIRO_COMPLETO_CONFIRMADO', s.code, s.withdrawnAt);
-    if (isValidIso(s.arrivedAt)) fill('LLEGADA_REGISTRADA', s.code, s.arrivedAt);
-    if (isValidIso(s.confirmedAt)) {
-      fill(
-        s.receiptState === 'CON_OBSERVACIONES'
-          ? 'RECEPCION_CON_OBSERVACIONES'
-          : 'RECEPCION_CONFORME',
-        s.code,
-        s.confirmedAt,
-      );
-    } else if (s.receiptState === 'PARCIAL') {
-      fill('RECEPCION_PARCIAL', s.code, null);
-    }
-  }
-
-  const timestamp = (e: RecordEvent) => (e.at ? Date.parse(e.at) : Infinity);
-  return entries.sort((a, b) => timestamp(b) - timestamp(a));
-}
-
-function MovementLedger({ data, focus }: { data: Tracking; focus?: Shipment }) {
-  const [paging, setPaging] = useState({ page: 1, size: 10 });
-  const params = new URLSearchParams({
-    page: String(paging.page),
-    pageSize: String(paging.size),
-  });
-  if (focus) params.set('dispatch', focus.code);
-  const result = usePublicQuery(
-    '/api/public/track/' + encodeURIComponent(data.code) + '/movements?' + params,
-    validMovements,
-    0,
-  );
-  const ledger = result.data;
-  return (
-    <div className="rt-ledger" aria-busy={result.pending}>
-      {result.pending && !ledger ? (
-        <p role="status" className="rt-meta">
-          Consultando movimientos…
-        </p>
-      ) : (
-        <Notice result={result} detail />
-      )}
-      {ledger && (
-        <>
-          {!ledger.items.length ? (
-            <p className="rt-meta">Sin movimientos públicos registrados.</p>
-          ) : (
-            <ol className="rt-ledger-list">
-              {ledger.items.map((row) => (
-                <li key={row.id} data-diff={row.hasDifference ? '' : undefined}>
-                  <div className="rt-ledger-head">
-                    <strong>{row.actionLabel}</strong>
-                    <span className="rt-meta">
-                      <Stamp at={row.at} compact />
-                    </span>
-                  </div>
-                  {!focus && row.code?.startsWith('ENV-') && (
-                    <code className="rt-ledger-code">{row.code}</code>
-                  )}
-                  {row.summary && row.summary !== row.actionLabel && (
-                    <p className="rt-ledger-summary">{row.summary}</p>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-          {ledger.pagination.total > 10 && (
-            <PublicPagination
-              itemLabel="movimientos"
-              pagination={ledger.pagination}
-              pageSizes={[10, 25]}
-              onPage={(page) => setPaging((prev) => ({ ...prev, page }))}
-              onPageSize={(size) => setPaging({ page: 1, size })}
-            />
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function Journey({
-  entries,
+function AidsSection({
   data,
-  focus,
+  aids,
+  filters,
+  tail,
+  active,
+  page,
+  onPage,
+  onSelectAid,
 }: {
-  entries: RecordEvent[];
   data: Tracking;
-  focus?: Shipment;
+  aids: AidSummary[];
+  filters: Filters;
+  tail: string;
+  active: boolean;
+  page: number;
+  onPage: (next: number) => void;
+  onSelectAid: () => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  const [showLedger, setShowLedger] = useState(false);
-  const many = !focus && data.dispatches.length > 1;
-  const visible = showAll ? entries : entries.slice(0, 6);
-  const hiddenCount = entries.length - visible.length;
-  const dateOf = (e: RecordEvent) =>
-    e.at && Number.isFinite(Date.parse(e.at)) ? dayFmt.format(new Date(e.at)) : 'Sin fecha';
-
+  const { items: visibleAids, pagination } = paginateSlice(aids, page);
+  const hasObservations = aids.some(
+    (aid) =>
+      aid.shipment?.receiptState === 'CON_OBSERVACIONES' ||
+      aid.lines.some((line) => (line.differences ?? 0) > 0),
+  );
   return (
-    <section aria-labelledby="rt-journey-heading" className="rt-section rt-journey">
-      <div className="rt-section-head">
-        <h2 id="rt-journey-heading">Historial del recorrido</h2>
-        <span className="rt-meta">Hora de Perú</span>
-      </div>
-      {!entries.length ? (
-        <p className="rt-meta">Aún no hay eventos registrados.</p>
+    <section
+      id="rt-panel-aids"
+      role="tabpanel"
+      aria-labelledby="rt-tab-aids"
+      hidden={!active}
+      className="rt-section rt-aids-section"
+    >
+      {!aids.length ? (
+        <p className="rt-aids-empty">Sin ayudas comprometidas aún.</p>
       ) : (
         <>
-          <ol className="rt-path">
-            {visible.map((event, index) => {
-              const { title, at, role, tone, code } = event;
-              const currentDay = dateOf(event);
-              const showDay = index === 0 || currentDay !== dateOf(visible[index - 1]);
-              const nextSameDay =
-                index + 1 < visible.length && dateOf(visible[index + 1]) === currentDay;
+          <ul className="rt-aid-list" aria-label="Ayudas">
+            {visibleAids.map((aid) => {
+              const href =
+                aid.kind === 'dispatch' && aid.code
+                  ? '/rastrear/' + encodeURIComponent(aid.code) + tail
+                  : '/rastrear/' + encodeURIComponent(data.code) + suffixWithAyuda(filters, aid.id);
+              const preview = aid.lines.slice(0, 3);
+              const extra = aid.lines.length - preview.length;
+              const cargoText = preview.length
+                ? preview.map((l) => `${num(l.quantity)} ${l.name}`).join(' · ') +
+                  (extra > 0 ? ` · +${extra} más` : '')
+                : 'Sin cantidades registradas';
               return (
-                <li
-                  key={`${code}-${title}-${at ?? index}`}
-                  data-tone={tone || 'done'}
-                  data-linked={nextSameDay ? '' : undefined}
-                >
-                  {showDay && <div className="rt-day">{currentDay}</div>}
-                  <div className="rt-event">
-                    <span className="rt-event-dot" aria-hidden="true" />
-                    <div className="rt-event-body">
-                      <div className="rt-event-row">
-                        <strong>{title}</strong>
-                        {at ? (
-                          <time dateTime={at} title={clock.format(new Date(at))}>
-                            {hourFmt.format(new Date(at))}
-                          </time>
-                        ) : (
-                          <span className="rt-meta">En curso</span>
-                        )}
-                      </div>
-                      <span className="rt-meta">
-                        {role}
-                        {many && code !== data.code && ' · ' + code}
+                <li key={aid.id}>
+                  <Link
+                    className="rt-aid-card"
+                    data-tone={aid.tone}
+                    to={href}
+                    onClick={onSelectAid}
+                  >
+                    <div className="rt-aid-top">
+                      <AidStatusPill aid={aid} />
+                      {aid.code && <span className="rt-aid-code">{aid.code}</span>}
+                    </div>
+                    <h3 className="rt-aid-cargo">{cargoText}</h3>
+                    <div className="rt-aid-foot">
+                      <span className="rt-aid-date">
+                        {aid.updatedAt ? <Stamp at={aid.updatedAt} compact /> : ''}
+                      </span>
+                      <span className="rt-aid-go">
+                        <span>Ver más</span>
+                        <ArrowRight size={15} aria-hidden="true" />
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 </li>
               );
             })}
-          </ol>
-          {hiddenCount > 0 && (
-            <button type="button" className="rt-more-btn" onClick={() => setShowAll(true)}>
-              Mostrar {hiddenCount} {hiddenCount === 1 ? 'evento anterior' : 'eventos anteriores'}
-            </button>
+          </ul>
+          {pagination.totalPages > 1 && (
+            <PublicPagination pagination={pagination} itemLabel="ayudas" onPage={onPage} />
           )}
+          {hasObservations && <p className="rt-privacy-note">{PRIVACY_OBS_NOTE}</p>}
         </>
       )}
-      <div className="rt-ledger-toggle">
-        <button
-          type="button"
-          className="rt-inline-btn"
-          aria-expanded={showLedger}
-          aria-controls="rt-movements-panel"
-          onClick={() => setShowLedger((open) => !open)}
-        >
-          <BookOpen size={15} aria-hidden="true" />
-          <span>
-            {showLedger ? 'Ocultar movimientos detallados' : 'Ver movimientos detallados'}
-          </span>
-          <ChevronDown
-            size={15}
-            aria-hidden="true"
-            className={showLedger ? 'rt-chevron is-open' : 'rt-chevron'}
-          />
-        </button>
-        <div id="rt-movements-panel" hidden={!showLedger}>
-          {showLedger && <MovementLedger data={data} focus={focus} />}
-        </div>
-      </div>
     </section>
   );
 }
 
 function Detail({
   code,
+  search,
   filters,
   target,
+  aidsPageRef,
   fromList,
 }: {
   code: string;
+  search: string;
   filters: Filters;
   target: ReturnTarget;
+  aidsPageRef: RefObject<number>;
   fromList: boolean;
 }) {
   const tail = suffix(filters);
+  const ayudaParam = new URLSearchParams(search).get('ayuda')?.trim() || null;
   const url = validCode(code) ? '/api/public/track/' + encodeURIComponent(code) : null;
   const result = usePublicQuery(url, validTracking, 60_000);
   const data = result.data;
-  const focus = data?.dispatches.find((d) => d.code === data.focusedDispatchCode);
+  const aids = data ? buildAidSummaries(data) : [];
+  const focusDispatch = data?.dispatches.find((d) => d.code === data.focusedDispatchCode);
+  const focusAid = focusDispatch
+    ? aids.find((a) => a.kind === 'dispatch' && a.code === focusDispatch.code)
+    : ayudaParam
+      ? aids.find((a) => a.id === ayudaParam)
+      : undefined;
+  const returningFromAid = Boolean(target.current && /\/ENV-|[?&]ayuda=/.test(target.current));
+  const [activeTab, setActiveTab] = useState<'needs' | 'aids'>(() =>
+    returningFromAid ? 'aids' : 'needs',
+  );
+  const [needsPage, setNeedsPage] = useState(1);
+  const [aidsPage, setAidsPage] = useState(() => (returningFromAid ? aidsPageRef.current : 1));
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const needsTabRef = useRef<HTMLButtonElement>(null);
+  const aidsTabRef = useRef<HTMLButtonElement>(null);
   useReturnFocus(target, !!data);
 
-  const updated = data && focus ? shipmentUpdate(data, focus) : null;
-  // A request-wide balance belongs to a specific shipment only if it is the sole matching load.
-  const showBalance =
-    !focus ||
-    Boolean(
-      data &&
-      data.dispatches.length === 1 &&
-      focus.withdrawnAt &&
-      data.items.length === focus.lines.length &&
-      data.items.every((item) =>
-        focus.lines.some(
-          (line) => line.productId === item.productId && line.quantity === item.withdrawn,
-        ),
-      ),
-    );
+  function scrollToTabs() {
+    tabsRef.current?.scrollIntoView?.({ block: 'start' });
+  }
 
-  const parent = focus && data?.code.startsWith('ALV-') ? data.code : null;
+  // Fallback to request-wide item receipt metrics only if this shipment is the sole matching load.
+  const soleLoad = Boolean(
+    focusDispatch &&
+    data &&
+    aids.length === 1 &&
+    data.dispatches.length === 1 &&
+    focusDispatch.withdrawnAt &&
+    data.items.length === focusDispatch.lines.length &&
+    data.items.every((item) =>
+      focusDispatch.lines.some(
+        (line) => line.productId === item.productId && line.quantity === item.withdrawn,
+      ),
+    ),
+  );
+
+  const parent = focusAid && data?.code.startsWith('ALV-') ? data.code : null;
   const backLabel = parent
     ? 'Volver a la solicitud'
     : tail
       ? 'Volver a resultados'
       : fromList
         ? 'Volver a solicitudes'
-        : 'Buscar otra ayuda';
+        : 'Todas las solicitudes';
 
   const back =
     code.startsWith('ENV-') && !data && !result.issue ? (
@@ -1625,7 +1418,16 @@ function Detail({
         title={parent ?? undefined}
         to={'/rastrear' + (parent ? '/' + encodeURIComponent(parent) : '') + tail}
         onClick={() => {
-          target.current = parent || tail || fromList ? '/rastrear/' + code : null;
+          if (parent) setActiveTab('aids');
+          target.current = parent
+            ? focusDispatch
+              ? '/rastrear/' + encodeURIComponent(focusDispatch.code)
+              : '/rastrear/' +
+                encodeURIComponent(code) +
+                (focusAid ? suffixWithAyuda(filters, focusAid.id) : '')
+            : tail || fromList
+              ? '/rastrear/' + code
+              : null;
         }}
       >
         <ArrowLeft size={17} aria-hidden="true" />
@@ -1655,67 +1457,105 @@ function Detail({
     );
   }
 
+  const community = data.communityName?.trim() || '';
   const district = formatPlace(data.communeName);
   const province = formatPlace(data.provinceName);
-  const zone = formatPlace(data.zone);
-  const areaLabel = province ? `Provincia de ${province}` : zone && zone !== district ? zone : '';
+  const department = formatPlace(
+    data.departmentName || (data.zone && data.zone !== district ? data.zone : ''),
+  );
+  const areaLabel = formatTerritory(district, province, department, Boolean(community));
   const start = [data.createdAt, data.steps[0]?.at].find(isValidIso) ?? null;
-  const statusInfo = focus
-    ? { label: shipmentStatus(focus), tone: shipmentTone(focus) }
-    : requestHeadline(data);
-  const summaryText = focus ? shipmentNote(data, focus) : requestProgress(data);
-  const visualSteps = focus ? buildShipmentSteps(focus) : buildRequestSteps(data);
-  const entries = journeyEvents(data, focus);
-  const shareUrl =
-    typeof window !== 'undefined'
-      ? window.location.origin + '/rastrear/' + encodeURIComponent(code)
-      : '/rastrear/' + encodeURIComponent(code);
+  const tracks = buildProductTracks(data);
+  const allComplete =
+    tracks.length > 0 &&
+    tracks.every((t) => t.receivedCount >= t.item.requested && t.progressPercent === 100) &&
+    data.dispatches.length > 0 &&
+    data.dispatches.every((d) => Boolean(d.confirmedAt) && d.receiptState === 'CONFORME');
+  const rawDeliveredAt = allComplete ? latestIso(data.dispatches.map((d) => d.confirmedAt)) : null;
+  const deliveredAt =
+    rawDeliveredAt && (!start || Date.parse(rawDeliveredAt) >= Date.parse(start))
+      ? rawDeliveredAt
+      : null;
+
+  const aidHero = focusAid
+    ? {
+        label: focusAid.statusText,
+        tone: focusDispatch ? shipmentTone(focusDispatch) : 'start',
+        stepperTone: focusAid.tone,
+        steps: levelsToSteps(focusAid.levels),
+        stepperLabel: focusDispatch ? 'Etapas del envío' : 'Etapas de la ayuda',
+      }
+    : null;
+
+  const displayCode = focusDispatch ? focusDispatch.code : code;
+  const isReservationDetail = Boolean(focusAid && !focusDispatch);
+  const sharePath =
+    '/rastrear/' +
+    encodeURIComponent(displayCode) +
+    (isReservationDetail && focusAid ? '?ayuda=' + encodeURIComponent(focusAid.id) : '');
+  const shareUrl = typeof window !== 'undefined' ? window.location.origin + sharePath : sharePath;
 
   return (
     <Shell back={back}>
-      <section className="rt-band rt-detail-band">
+      <section className="rt-detail-top">
         <div className="rt-wrap">
           <Notice result={result} detail />
 
           <div className="rt-detail-head">
             <div className="rt-detail-identity">
-              <h1>Distrito de {district}</h1>
-              <p className="rt-detail-sub">
-                {focus ? 'Envío de ayuda' : 'Solicitud de ayuda'}
-                {areaLabel && ` · ${areaLabel}`}
-              </p>
-              {focus ? (
-                updated && (
-                  <p className="rt-detail-time" title="Último registro · Hora de Perú">
-                    Último registro: <Stamp at={updated} /> (hora de Perú)
+              <h1>{community || `Distrito de ${district}`}</h1>
+              {(focusAid || areaLabel) && (
+                <p className="rt-detail-sub">
+                  {focusDispatch
+                    ? `Envío de ayuda${areaLabel ? ` · ${areaLabel}` : ''}`
+                    : focusAid
+                      ? `Ayuda comprometida${areaLabel ? ` · ${areaLabel}` : ''}`
+                      : areaLabel}
+                </p>
+              )}
+              {focusAid ? (
+                focusAid.updatedAt && (
+                  <p className="rt-detail-time" title="Actualizado · Hora de Perú">
+                    Actualizado: <Stamp at={focusAid.updatedAt} /> (hora de Perú)
                   </p>
                 )
               ) : (
-                <p className="rt-detail-time">
-                  Inicio:{' '}
-                  {start ? (
-                    <>
-                      <Stamp at={start} /> (hora de Perú)
-                    </>
-                  ) : (
-                    'Sin fecha registrada'
+                <>
+                  <p className="rt-detail-time">
+                    Ayuda solicitada:{' '}
+                    {start ? (
+                      <>
+                        <Stamp at={start} /> (hora de Perú)
+                      </>
+                    ) : (
+                      'Sin fecha registrada'
+                    )}
+                  </p>
+                  {deliveredAt && (
+                    <p className="rt-detail-time rt-detail-delivered">
+                      Ayuda entregada: <Stamp at={deliveredAt} /> (hora de Perú)
+                    </p>
                   )}
-                </p>
+                </>
               )}
             </div>
 
             <div className="rt-detail-tools">
-              <span className="rt-code-display" title={code}>
-                <span className="rt-meta">{focus ? 'Envío' : 'Código'}</span>
-                <code>{shortCode(code)}</code>
-              </span>
+              {!isReservationDetail && (
+                <span className="rt-code-display" title={displayCode}>
+                  <span className="rt-meta">{focusDispatch ? 'Envío' : 'Código'}</span>
+                  <code>{shortCode(displayCode)}</code>
+                </span>
+              )}
               <div className="rt-tool-actions">
-                <CopyAction
-                  value={code}
-                  label="Copiar código"
-                  doneLabel="Código copiado"
-                  kind="code"
-                />
+                {!isReservationDetail && (
+                  <CopyAction
+                    value={displayCode}
+                    label="Copiar código"
+                    doneLabel="Código copiado"
+                    kind="code"
+                  />
+                )}
                 <CopyAction
                   value={shareUrl}
                   label="Copiar enlace"
@@ -1726,36 +1566,107 @@ function Detail({
             </div>
           </div>
 
-          <div className="rt-status-panel" data-tone={statusInfo.tone}>
-            <div className="rt-status-head">
-              <span className="rt-status-icon" aria-hidden="true">
-                <StatusIcon tone={statusInfo.tone} size={22} />
-              </span>
-              <div>
-                <h2 className="rt-status-title">{statusInfo.label}</h2>
-                {summaryText && <p className="rt-status-desc">{summaryText}</p>}
+          {aidHero && (
+            <div className="rt-status-panel" data-tone={aidHero.tone}>
+              <div className="rt-status-head">
+                <span className="rt-status-icon" aria-hidden="true">
+                  <StatusIcon tone={aidHero.tone} size={20} />
+                </span>
+                <h2 className="rt-status-title">{aidHero.label}</h2>
               </div>
+              <Stepper
+                steps={aidHero.steps}
+                tone={aidHero.stepperTone}
+                label={aidHero.stepperLabel}
+              />
             </div>
-            <Stepper
-              steps={visualSteps}
-              label={focus ? 'Etapas del envío' : 'Etapas de la solicitud'}
-            />
-          </div>
+          )}
         </div>
       </section>
 
-      <div className="rt-wrap rt-detail-grid">
-        <div className="rt-detail-primary">
-          {showBalance ? (
-            <Balance data={data} />
-          ) : (
-            focus && <Cargo shipment={focus} parentCode={data.code} tail={tail} />
-          )}
-        </div>
-        <div className="rt-detail-side">
-          {!focus && <Shipments data={data} tail={tail} />}
-          <Journey entries={entries} data={data} focus={focus} />
-        </div>
+      <div
+        className={
+          focusAid ? 'rt-wrap rt-detail-body rt-detail-shipment' : 'rt-wrap rt-detail-body'
+        }
+      >
+        {focusAid ? (
+          <AidProducts aid={focusAid} data={data} soleLoad={soleLoad} />
+        ) : (
+          <div className="rt-request-view" data-tab={activeTab}>
+            <div
+              ref={tabsRef}
+              className="rt-detail-tabs"
+              role="tablist"
+              aria-label="Secciones de la solicitud"
+            >
+              <button
+                ref={needsTabRef}
+                type="button"
+                role="tab"
+                id="rt-tab-needs"
+                aria-selected={activeTab === 'needs'}
+                aria-controls="rt-panel-needs"
+                tabIndex={activeTab === 'needs' ? 0 : -1}
+                onClick={() => setActiveTab('needs')}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight' || e.key === 'End') {
+                    e.preventDefault();
+                    setActiveTab('aids');
+                    aidsTabRef.current?.focus();
+                  }
+                }}
+              >
+                <span>Necesidades</span>
+                <span className="rt-tab-count">({data.items.length})</span>
+              </button>
+              <button
+                ref={aidsTabRef}
+                type="button"
+                role="tab"
+                id="rt-tab-aids"
+                aria-selected={activeTab === 'aids'}
+                aria-controls="rt-panel-aids"
+                tabIndex={activeTab === 'aids' ? 0 : -1}
+                onClick={() => setActiveTab('aids')}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft' || e.key === 'Home') {
+                    e.preventDefault();
+                    setActiveTab('needs');
+                    needsTabRef.current?.focus();
+                  }
+                }}
+              >
+                <span>Ayudas</span>
+                <span className="rt-tab-count">({aids.length})</span>
+              </button>
+            </div>
+            <NeedsSection
+              tracks={tracks}
+              active={activeTab === 'needs'}
+              page={needsPage}
+              onPage={(next) => {
+                setNeedsPage(next);
+                scrollToTabs();
+              }}
+            />
+            <AidsSection
+              data={data}
+              aids={aids}
+              filters={filters}
+              tail={tail}
+              active={activeTab === 'aids'}
+              page={aidsPage}
+              onPage={(next) => {
+                setAidsPage(next);
+                aidsPageRef.current = next;
+                scrollToTabs();
+              }}
+              onSelectAid={() => {
+                aidsPageRef.current = aidsPage;
+              }}
+            />
+          </div>
+        )}
       </div>
     </Shell>
   );
@@ -1763,6 +1674,8 @@ function Detail({
 
 export default function PublicTracking({ code, search }: { code?: string; search: string }) {
   const target = useRef<string | null>(null);
+  const aidsPageRef = useRef<number>(1);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const filters = directoryFilters(search);
   const selected = (code || new URLSearchParams(search).get('codigo') || '').trim().toUpperCase();
   const [fromList, setFromList] = useState(!selected);
@@ -1781,13 +1694,21 @@ export default function PublicTracking({ code, search }: { code?: string; search
     <Detail
       key={selected + suffix(filters)}
       code={selected}
+      search={search}
       filters={filters}
       target={target}
+      aidsPageRef={aidsPageRef}
       fromList={fromList}
     />
   ) : (
     <Shell>
-      <Directory key={suffix(filters)} filters={filters} target={target} />
+      <Directory
+        key={suffix(filters)}
+        filters={filters}
+        target={target}
+        toolsOpen={toolsOpen}
+        onToolsOpen={setToolsOpen}
+      />
     </Shell>
   );
 }

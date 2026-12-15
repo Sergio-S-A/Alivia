@@ -130,6 +130,13 @@ interface CaseRow {
   units_committed: number;
   units_withdrawn: number;
   units_delivered: number;
+  units_confirmed: number;
+  units_partial_verified: number;
+  units_partial_pending: number;
+  units_in_attention: number;
+  units_differences: number;
+  units_interrupted: number;
+  units_waiting: number;
   has_commitment: boolean;
   has_prepared: boolean;
   has_in_transit: boolean;
@@ -138,6 +145,7 @@ interface CaseRow {
   has_partial_receipt: boolean;
   has_interrupted: boolean;
   has_observations: boolean;
+  has_closed_without_receipt: boolean;
   active_dispatches_count: number;
   dispatch_refs: Array<{ id: string }>;
   items_summary: string;
@@ -155,8 +163,8 @@ WITH req_lines AS (
 ),
 assign_agg AS (
   SELECT a.request_id,
-    count(*) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA'))::int AS active_assignments,
-    bool_or(a.prepared_at IS NOT NULL) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA')) AS has_prepared_assign,
+    count(*) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA', 'CON_INCIDENCIA'))::int AS active_assignments,
+    bool_or(a.prepared_at IS NOT NULL) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA', 'CON_INCIDENCIA')) AS has_prepared_assign,
     max(coalesce(a.prepared_at, a.created_at)) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA')) AS last_assign_at
   FROM logistics.assignments a
   GROUP BY a.request_id
@@ -183,13 +191,14 @@ withdrawn_agg AS (
 ),
 dispatch_agg AS (
   SELECT a.request_id,
-    count(*) FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE'))::int AS active_dispatches_count,
-    bool_or(d.withdrawn_at IS NOT NULL OR d.state IN ('EN_TRANSITO', 'LLEGADA_REGISTRADA', 'CONCILIADO'))
-      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')) AS has_in_transit,
+    count(*) FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO'))::int AS active_dispatches_count,
+    bool_or(d.withdrawn_at IS NOT NULL OR d.state IN ('EN_TRANSITO', 'LLEGADA_REGISTRADA'))
+      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')) AS has_in_transit,
     bool_or(d.arrived_at IS NOT NULL OR d.state = 'LLEGADA_REGISTRADA')
-      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')) AS has_arrival_dispatch,
+      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')) AS has_arrival_dispatch,
     bool_or(d.state = 'INTERRUMPIDO')
-      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')) AS has_interrupted,
+      FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')) AS has_interrupted,
+    bool_or(d.state IN ('DEVUELTO', 'CANCELADO', 'RETIRO_IMPOSIBLE', 'CONCILIADO')) AS has_closed_without_receipt,
     max(greatest(d.created_at, coalesce(d.withdrawn_at, d.created_at), coalesce(d.arrived_at, d.created_at)))
       FILTER (WHERE d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')) AS last_dispatch_at,
     coalesce(
@@ -228,6 +237,84 @@ receipt_agg AS (
   LEFT JOIN receipt_line_agg rla ON rla.receipt_id = x.id
   GROUP BY a.request_id
 ),
+dispatch_prod_lines AS (
+  SELECT a.request_id, d.id AS dispatch_id, d.state, dl.product_id, dl.sent AS qty
+  FROM logistics.dispatches d
+  JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN logistics.dispatch_lines dl ON dl.dispatch_id = d.id AND dl.sent > 0
+  WHERE d.withdrawn_at IS NOT NULL
+    AND d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')
+  UNION ALL
+  SELECT a.request_id, d.id AS dispatch_id, d.state, al.product_id, (al.quantity - al.released) AS qty
+  FROM logistics.dispatches d
+  JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN logistics.assignment_lines al ON al.assignment_id = d.assignment_id AND al.quantity > al.released
+  WHERE d.withdrawn_at IS NULL
+    AND d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')
+),
+disp_prod AS (
+  SELECT dpl.request_id, dpl.product_id,
+    coalesce(sum(dpl.qty), 0)::int AS active_disp_qty,
+    coalesce(sum(dpl.qty) FILTER (WHERE dpl.state = 'INTERRUMPIDO'), 0)::int AS interrupted_qty,
+    coalesce(sum(dpl.qty) FILTER (WHERE x.id IS NOT NULL AND NOT x.final), 0)::int AS partial_line_total,
+    coalesce(sum(coalesce(rline.conforming, 0)) FILTER (WHERE x.id IS NOT NULL AND NOT x.final), 0)::int AS partial_verified,
+    coalesce(sum(coalesce(rline.damaged + rline.wrong + rline.missing, 0)) FILTER (WHERE x.id IS NOT NULL AND NOT x.final), 0)::int AS partial_diff
+  FROM dispatch_prod_lines dpl
+  LEFT JOIN logistics.receipts x ON x.dispatch_id = dpl.dispatch_id
+  LEFT JOIN logistics.receipt_lines rline ON rline.receipt_id = x.id AND rline.product_id = dpl.product_id
+  GROUP BY dpl.request_id, dpl.product_id
+),
+commit_prod AS (
+  SELECT a.request_id, al.product_id,
+    coalesce(sum(greatest(al.quantity - al.released, 0)), 0)::int AS active_commit_qty
+  FROM logistics.assignments a
+  JOIN logistics.assignment_lines al ON al.assignment_id = a.id
+  WHERE a.state NOT IN ('LIBERADA', 'CANCELADA', 'CON_INCIDENCIA')
+    AND NOT EXISTS (SELECT 1 FROM logistics.dispatches d WHERE d.assignment_id = a.id)
+  GROUP BY a.request_id, al.product_id
+),
+final_receipt_prod AS (
+  SELECT a.request_id, l.product_id,
+    coalesce(sum(l.conforming), 0)::int AS final_confirmed,
+    coalesce(sum(l.damaged + l.wrong + l.missing), 0)::int AS final_diff
+  FROM logistics.receipt_lines l
+  JOIN logistics.receipts x ON x.id = l.receipt_id AND x.final
+  JOIN logistics.dispatches d ON d.id = x.dispatch_id
+  JOIN logistics.assignments a ON a.id = d.assignment_id
+  GROUP BY a.request_id, l.product_id
+),
+prod_buckets AS (
+  SELECT
+    rl.request_id,
+    rl.quantity AS requested,
+    coalesce(frp.final_confirmed, 0) AS fc,
+    coalesce(dp.partial_verified, 0) AS pv,
+    (coalesce(frp.final_diff, 0) + coalesce(dp.partial_diff, 0)) AS diff,
+    greatest(coalesce(dp.partial_line_total, 0) - coalesce(dp.partial_verified, 0) - coalesce(dp.partial_diff, 0), 0) AS pp,
+    coalesce(dp.interrupted_qty, 0) AS intr,
+    greatest(
+      coalesce(dp.active_disp_qty, 0) + coalesce(cp.active_commit_qty, 0),
+      coalesce(frp.final_confirmed, 0) + coalesce(dp.partial_verified, 0) + coalesce(frp.final_diff, 0) + coalesce(dp.partial_diff, 0)
+    ) AS covered
+  FROM logistics.request_lines rl
+  LEFT JOIN disp_prod dp ON dp.request_id = rl.request_id AND dp.product_id = rl.product_id
+  LEFT JOIN commit_prod cp ON cp.request_id = rl.request_id AND cp.product_id = rl.product_id
+  LEFT JOIN final_receipt_prod frp ON frp.request_id = rl.request_id AND frp.product_id = rl.product_id
+  WHERE rl.quantity > 0
+),
+coverage_agg AS (
+  SELECT
+    pb.request_id,
+    coalesce(sum(pb.fc), 0)::int AS units_confirmed,
+    coalesce(sum(pb.pv), 0)::int AS units_partial_verified,
+    coalesce(sum(pb.pp), 0)::int AS units_partial_pending,
+    coalesce(sum(greatest(pb.covered - pb.fc - pb.pv - pb.pp - pb.diff - pb.intr, 0)), 0)::int AS units_in_attention,
+    coalesce(sum(pb.diff), 0)::int AS units_differences,
+    coalesce(sum(pb.intr), 0)::int AS units_interrupted,
+    coalesce(sum(greatest(pb.requested - pb.covered, 0)), 0)::int AS units_waiting
+  FROM prod_buckets pb
+  GROUP BY pb.request_id
+),
 case_rows AS (
   SELECT
     r.id,
@@ -247,6 +334,13 @@ case_rows AS (
     coalesce(ca.units_committed, 0) AS units_committed,
     coalesce(wa.units_withdrawn, 0) AS units_withdrawn,
     coalesce(dla.units_delivered, 0) AS units_delivered,
+    coalesce(cov.units_confirmed, 0) AS units_confirmed,
+    coalesce(cov.units_partial_verified, 0) AS units_partial_verified,
+    coalesce(cov.units_partial_pending, 0) AS units_partial_pending,
+    coalesce(cov.units_in_attention, 0) AS units_in_attention,
+    coalesce(cov.units_differences, 0) AS units_differences,
+    coalesce(cov.units_interrupted, 0) AS units_interrupted,
+    coalesce(cov.units_waiting, coalesce(rl.units_requested, 0)) AS units_waiting,
     (coalesce(ca.units_committed, 0) > 0 OR coalesce(aa.active_assignments, 0) > 0) AS has_commitment,
     (coalesce(aa.has_prepared_assign, false) OR coalesce(da.active_dispatches_count, 0) > 0) AS has_prepared,
     coalesce(da.has_in_transit, false) AS has_in_transit,
@@ -255,6 +349,7 @@ case_rows AS (
     (coalesce(ra.receipts_count, 0) > coalesce(ra.final_receipts_count, 0)) AS has_partial_receipt,
     coalesce(da.has_interrupted, false) AS has_interrupted,
     coalesce(ra.has_observations, false) AS has_observations,
+    coalesce(da.has_closed_without_receipt, false) AS has_closed_without_receipt,
     coalesce(da.active_dispatches_count, 0) AS active_dispatches_count,
     coalesce(da.dispatch_refs, '[]'::jsonb) AS dispatch_refs,
     coalesce(rl.items_summary, '') AS items_summary
@@ -270,59 +365,87 @@ case_rows AS (
   LEFT JOIN dispatch_agg da ON da.request_id = r.id
   LEFT JOIN delivered_agg dla ON dla.request_id = r.id
   LEFT JOIN receipt_agg ra ON ra.request_id = r.id
+  LEFT JOIN coverage_agg cov ON cov.request_id = r.id
 )
 `;
 
 function classifyCase(row: CaseRow) {
+  const unitsConfirmed = Number(row.units_confirmed ?? 0);
+  const unitsPartialVerified = Number(row.units_partial_verified ?? 0);
+  const unitsPartialPending = Number(row.units_partial_pending ?? 0);
+  const unitsInAttention = Number(row.units_in_attention ?? 0);
+  const unitsDifferences = Number(row.units_differences ?? 0);
+  const unitsInterrupted = Number(row.units_interrupted ?? 0);
+  const unitsWaiting = Number(row.units_waiting ?? 0);
+  const unitsRequested = Number(row.units_requested ?? 0);
+  const isDeliveredComplete =
+    row.has_confirmed &&
+    !row.has_partial_receipt &&
+    unitsRequested > 0 &&
+    unitsConfirmed >= unitsRequested &&
+    unitsDifferences === 0 &&
+    unitsWaiting === 0 &&
+    unitsInAttention === 0 &&
+    unitsInterrupted === 0 &&
+    unitsPartialPending === 0 &&
+    unitsPartialVerified === 0;
+  const hasAnyActiveAid =
+    unitsConfirmed > 0 ||
+    unitsPartialVerified > 0 ||
+    unitsPartialPending > 0 ||
+    unitsInAttention > 0 ||
+    unitsInterrupted > 0 ||
+    row.has_partial_receipt;
+
   let stage = 1;
   let stageLabel = 'Solicitud registrada';
   let state = 'PRESENTADA';
-  let stageBucket: 'open' | 'transit' | 'delivered' = 'open';
+  const stageBucket: 'open' | 'transit' | 'delivered' = isDeliveredComplete
+    ? 'delivered'
+    : hasAnyActiveAid
+      ? 'transit'
+      : 'open';
 
   if (row.has_confirmed && row.units_delivered >= row.units_requested) {
     stage = 5;
     stageLabel = row.has_observations ? 'Entregada con observaciones' : 'Entregada y confirmada';
     state = row.has_observations ? 'CON_OBSERVACIONES' : 'ENTREGADA';
-    stageBucket = 'delivered';
   } else if (row.has_confirmed) {
     stage = 5;
     stageLabel = row.has_observations
       ? 'Recepción final con observaciones'
       : 'Recepción final de parte de la ayuda';
     state = row.has_observations ? 'CON_OBSERVACIONES' : 'PARCIAL';
-    stageBucket = 'delivered';
   } else if (row.has_partial_receipt) {
     stage = 5;
     stageLabel = 'Recepción parcial · falta confirmación final';
     state = 'PARCIAL';
-    stageBucket = 'transit';
   } else if (row.has_interrupted) {
     stage = 4;
     stageLabel = 'Traslado con incidencia en ruta';
     state = 'INTERRUMPIDO';
-    stageBucket = 'transit';
   } else if (row.has_arrival) {
     stage = 4;
     stageLabel = 'Llegó · falta confirmar la recepción';
     state = 'LLEGADA_REGISTRADA';
-    stageBucket = 'transit';
   } else if (row.has_in_transit) {
     stage = 4;
     stageLabel = 'En camino con brigada';
     state = 'EN_TRANSITO';
-    stageBucket = 'transit';
   } else if (row.has_prepared) {
     stage = 3;
     stageLabel = row.active_dispatches_count
       ? 'Lista para recoger · brigada asignada'
       : 'Lista para recoger';
     state = 'PREPARADA';
-    stageBucket = 'transit';
   } else if (row.has_commitment) {
     stage = 2;
     stageLabel = 'Ayuda comprometida por ONG';
     state = 'EN_ATENCION';
-    stageBucket = 'open';
+  } else if (row.has_closed_without_receipt) {
+    stage = 1;
+    stageLabel = 'Sin confirmación de recepción';
+    state = 'SIN_CONFIRMACION';
   }
 
   const dispatchCodes = (row.dispatch_refs ?? []).map((ref) =>
@@ -347,6 +470,15 @@ function classifyCase(row: CaseRow) {
     unitsRequested: Number(row.units_requested),
     unitsCommitted: Number(row.units_committed),
     unitsDelivered: Number(row.units_delivered),
+    unitsConfirmed,
+    unitsPartialVerified,
+    unitsPartialPending,
+    unitsInAttention,
+    unitsDifferences,
+    unitsInterrupted,
+    unitsWaiting,
+    hasPartialReceipt: Boolean(row.has_partial_receipt),
+    hasClosedWithoutReceipt: Boolean(row.has_closed_without_receipt),
     hasObservations: Boolean(row.has_observations),
   };
 }
@@ -430,14 +562,54 @@ export async function queryPublicSummarySql(db: Queryable) {
 }
 
 const STAGE_BUCKET_SQL = `CASE
-  WHEN has_confirmed THEN 'delivered'
-  WHEN has_partial_receipt OR has_interrupted OR has_arrival OR has_in_transit OR has_prepared THEN 'transit'
+  WHEN has_confirmed
+    AND NOT has_partial_receipt
+    AND units_requested > 0
+    AND units_confirmed >= units_requested
+    AND units_differences = 0
+    AND units_waiting = 0
+    AND units_in_attention = 0
+    AND units_interrupted = 0
+    AND units_partial_pending = 0
+    AND units_partial_verified = 0
+  THEN 'delivered'
+  WHEN units_confirmed > 0
+    OR units_partial_verified > 0
+    OR units_partial_pending > 0
+    OR units_in_attention > 0
+    OR units_interrupted > 0
+    OR has_partial_receipt
+  THEN 'transit'
   ELSE 'open'
 END`;
 
+const CASE_SORT_SQL: Record<string, { inner: string; outer: string }> = {
+  recent: { inner: 'f.created_at DESC, f.id ASC', outer: 's.created_at DESC, s.id ASC' },
+  oldest: { inner: 'f.created_at ASC, f.id ASC', outer: 's.created_at ASC, s.id ASC' },
+  updated: { inner: 'f.updated_at DESC, f.id ASC', outer: 's.updated_at DESC, s.id ASC' },
+};
+
+function cleanIsoDate(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return value;
+}
+
 export async function queryPublicCasesSql(
   db: Queryable,
-  params: { page?: number; pageSize?: number; stage?: string; q?: string } = {},
+  params: {
+    page?: number;
+    pageSize?: number;
+    stage?: string;
+    q?: string;
+    sort?: string;
+    from?: string;
+    to?: string;
+  } = {},
 ) {
   const stage =
     typeof params.stage === 'string' &&
@@ -446,6 +618,14 @@ export async function queryPublicCasesSql(
       ? params.stage
       : null;
   const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
+  const sortKey =
+    typeof params.sort === 'string' && Object.hasOwn(CASE_SORT_SQL, params.sort)
+      ? params.sort
+      : 'recent';
+  const orderSql = CASE_SORT_SQL[sortKey];
+  let fromDate = cleanIsoDate(params.from);
+  let toDate = cleanIsoDate(params.to);
+  if (fromDate && toDate && fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
   const requestedSize = Number.parseInt(String(params.pageSize ?? 12), 10) || 12;
   const pageSize = Math.min(48, Math.max(1, requestedSize));
   const requestedPage = Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1);
@@ -499,6 +679,8 @@ export async function queryPublicCasesSql(
           OR lower(items_summary) LIKE $2 ESCAPE '\\'
           OR id = ANY($3::uuid[])
         )
+        AND ($6::date IS NULL OR created_at >= ($6::date::timestamp AT TIME ZONE 'America/Lima'))
+        AND ($7::date IS NULL OR created_at < (($7::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
     ),
     counted AS (SELECT count(*)::int AS total_count FROM filtered),
     bounds AS (
@@ -510,7 +692,7 @@ export async function queryPublicCasesSql(
       SELECT f.*, b.total_count
       FROM filtered f
       CROSS JOIN bounds b
-      ORDER BY f.updated_at DESC, f.id ASC
+      ORDER BY ${orderSql.inner}
       LIMIT $4 OFFSET (SELECT (effective_page - 1) * $4 FROM bounds)
     ),
     -- A final receipt covers one shipment, not necessarily the whole request.
@@ -537,8 +719,8 @@ export async function queryPublicCasesSql(
       SELECT 1 FROM logistics.request_revisions rev
       WHERE rev.request_id = s.id AND rev.changed_at > r.confirmed_at
     )
-    ORDER BY s.updated_at DESC, s.id ASC`,
-    [stage, pattern, dispatchMatchIds, pageSize, requestedPage],
+    ORDER BY ${orderSql.outer}`,
+    [stage, pattern, dispatchMatchIds, pageSize, requestedPage, fromDate, toDate],
   );
 
   const total = rows[0]?.total_count ?? 0;
@@ -1143,6 +1325,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     withdrawn_at: Date | null;
     arrived_at: Date | null;
     incidents_count: number;
+    latest_incident_kind: string | null;
     lines: Array<{ productId: string; sent: number; returned: number; lost: number }>;
     planned_lines: Array<{ productId: string; quantity: number }>;
   }>(
@@ -1150,6 +1333,9 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
       d.withdrawn_at, d.arrived_at,
       (SELECT count(*)::int FROM audit.events e
         WHERE e.entity_id = d.id AND e.event_type IN ('INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')) AS incidents_count,
+      (SELECT e.data->>'kind' FROM audit.events e
+        WHERE e.entity_id = d.id AND e.event_type IN ('INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')
+        ORDER BY e.seq DESC LIMIT 1) AS latest_incident_kind,
       coalesce((SELECT jsonb_agg(jsonb_build_object(
         'productId', l.product_id, 'sent', l.sent, 'returned', l.returned, 'lost', l.lost
       ) ORDER BY l.product_id) FROM logistics.dispatch_lines l WHERE l.dispatch_id = d.id), '[]'::jsonb) AS lines,
@@ -1201,10 +1387,13 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   );
 
   const activeAssignments = assignments.filter(
-    (a) => a.state !== 'LIBERADA' && a.state !== 'CANCELADA',
+    (a) => a.state !== 'LIBERADA' && a.state !== 'CANCELADA' && a.state !== 'CON_INCIDENCIA',
   );
   const activeDispatches = dispatchesRaw.filter(
-    (x) => !['CANCELADO', 'RETIRO_IMPOSIBLE'].includes(x.state),
+    (x) => !['CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO'].includes(x.state),
+  );
+  const hasClosedWithoutReceipt = dispatchesRaw.some((x) =>
+    ['DEVUELTO', 'CANCELADO', 'RETIRO_IMPOSIBLE', 'CONCILIADO'].includes(x.state),
   );
   const receipts = receiptsRaw.map((r) => {
     const hasDiff = r.lines.some((l) => l.damaged + l.wrong + l.missing > 0);
@@ -1259,9 +1448,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   const hasPrepared =
     activeAssignments.some((a) => Boolean(a.prepared_at)) || activeDispatches.length > 0;
   const hasInTransit = activeDispatches.some(
-    (x) =>
-      Boolean(x.withdrawn_at) ||
-      ['EN_TRANSITO', 'LLEGADA_REGISTRADA', 'CONCILIADO'].includes(x.state),
+    (x) => Boolean(x.withdrawn_at) || ['EN_TRANSITO', 'LLEGADA_REGISTRADA'].includes(x.state),
   );
   const hasArrival =
     activeDispatches.some((x) => Boolean(x.arrived_at) || x.state === 'LLEGADA_REGISTRADA') ||
@@ -1309,6 +1496,10 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     stage = 2;
     stageLabel = 'Ayuda comprometida por ONG';
     state = 'EN_ATENCION';
+  } else if (hasClosedWithoutReceipt) {
+    stage = 1;
+    stageLabel = 'Sin confirmación de recepción';
+    state = 'SIN_CONFIRMACION';
   }
 
   const timestamps = [
@@ -1436,12 +1627,24 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     },
   ];
 
+  const SAFE_INCIDENT_KINDS = new Set([
+    'RUTA_BLOQUEADA',
+    'INTERRUPCION',
+    'ENTREGA_FALLIDA',
+    'RETIRO_IMPOSIBLE',
+  ]);
+  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
   const receiptByDispatch = new Map(receipts.map((r) => [r.dispatch_id, r]));
   const dispatches = dispatchesRaw.map((x) => {
     const receipt = receiptByDispatch.get(x.id);
+    const assignment = assignmentById.get(x.assignment_id);
     const activeLines = x.withdrawn_at
       ? x.lines.filter((l) => l.sent > 0).map((l) => ({ productId: l.productId, quantity: l.sent }))
       : x.planned_lines;
+    const incidentKind =
+      x.latest_incident_kind && SAFE_INCIDENT_KINDS.has(x.latest_incident_kind)
+        ? x.latest_incident_kind
+        : null;
     return {
       code: publicTrackingCode('dispatch', x.id),
       state: x.state,
@@ -1455,6 +1658,8 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
             : (DISPATCH_STATE_LABELS[x.state] ?? x.state),
       ngoName: 'Organización aliada',
       brigadeName: 'Brigada voluntaria',
+      committedAt: iso(assignment?.created_at ?? null),
+      preparedAt: iso(assignment?.prepared_at ?? null),
       acceptedAt: x.accepted_by ? iso(x.created_at) : null,
       withdrawnAt: iso(x.withdrawn_at),
       arrivedAt: iso(x.arrived_at),
@@ -1462,16 +1667,45 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
       receiptState: receipt?.state ?? null,
       hasEvidence: Boolean(receipt?.has_evidence),
       incidentsCount: x.incidents_count,
+      incidentKind,
       returnsCount: x.lines.some((l) => l.returned > 0) ? 1 : 0,
       lossesCount: x.lines.some((l) => l.lost > 0) ? 1 : 0,
-      lines: activeLines.map((l) => ({
-        productId: l.productId,
-        name: products.get(l.productId)?.name ?? l.productId,
-        unit: products.get(l.productId)?.unit ?? 'unidad',
-        quantity: l.quantity,
-      })),
+      lines: activeLines.map((l) => {
+        const rLine = receipt?.lines.find((rl) => rl.productId === l.productId);
+        return {
+          productId: l.productId,
+          name: products.get(l.productId)?.name ?? l.productId,
+          unit: products.get(l.productId)?.unit ?? 'unidad',
+          quantity: l.quantity,
+          ...(receipt
+            ? {
+                confirmed: rLine?.conforming ?? 0,
+                differences: rLine ? rLine.damaged + rLine.wrong + rLine.missing : 0,
+              }
+            : {}),
+        };
+      }),
     };
   });
+
+  const dispatchedAssignmentIds = new Set(dispatchesRaw.map((d) => d.assignment_id));
+  const commitments = activeAssignments
+    .filter((a) => !dispatchedAssignmentIds.has(a.id))
+    .map((a) => ({
+      id: a.id.slice(0, 8),
+      state: a.state === 'PREPARADA' || a.prepared_at ? 'PREPARADA' : 'RESERVADA',
+      committedAt: iso(a.created_at),
+      preparedAt: iso(a.prepared_at),
+      lines: a.lines
+        .filter((l) => l.effectiveQuantity > 0)
+        .map((l) => ({
+          productId: l.productId,
+          name: products.get(l.productId)?.name ?? l.productId,
+          unit: products.get(l.productId)?.unit ?? 'unidad',
+          quantity: l.effectiveQuantity,
+        })),
+    }))
+    .filter((c) => c.lines.length > 0);
 
   const timeline = timelineRaw
     .map((row) => projectTransactionRow(row, products))
@@ -1502,6 +1736,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     unitsDelivered,
     steps,
     items,
+    commitments,
     dispatches,
     timeline,
   };

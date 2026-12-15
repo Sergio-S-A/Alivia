@@ -310,25 +310,38 @@ test(
       assert.ok(!summaryText.includes('secreto'));
 
       // Cases filters & search (including synthetic dispatch code ENV-...)
+      // req1 received 18/20 conforming (2 damaged), so it stays in 'transit' (not 100% completed).
       const deliveredCases = await queryPublicCasesSql(pool, {
         page: 1,
         pageSize: 12,
         stage: 'delivered',
       });
-      assert.equal(deliveredCases.items.length, 1);
-      assert.equal(deliveredCases.items[0].code, req1.code);
-      assert.equal(deliveredCases.items[0].communityName, 'Comunidad Castilla Norte Privada');
-      assert.equal(deliveredCases.items[0].provinceName, 'PIURA');
-      assert.equal(deliveredCases.items[0].departmentName, 'PIURA');
-      assert.equal(deliveredCases.items[0].state, 'CON_OBSERVACIONES');
-      assert.ok(!JSON.stringify(deliveredCases).includes('ONG Solidaria'));
-      assert.ok(!JSON.stringify(deliveredCases).includes('Brigada Norte'));
-      assert.ok(!JSON.stringify(deliveredCases).includes('secreto'));
-      assert.deepEqual(deliveredCases.facets.countsByStage, {
+      assert.equal(deliveredCases.items.length, 0);
+
+      const transitCases = await queryPublicCasesSql(pool, {
+        page: 1,
+        pageSize: 12,
+        stage: 'transit',
+      });
+      assert.equal(transitCases.items.length, 1);
+      assert.equal(transitCases.items[0].code, req1.code);
+      assert.equal(transitCases.items[0].communityName, 'Comunidad Castilla Norte Privada');
+      assert.equal(transitCases.items[0].provinceName, 'PIURA');
+      assert.equal(transitCases.items[0].departmentName, 'PIURA');
+      assert.equal(transitCases.items[0].state, 'CON_OBSERVACIONES');
+      assert.equal(transitCases.items[0].unitsRequested, 20);
+      assert.equal(transitCases.items[0].unitsConfirmed, 18);
+      assert.equal(transitCases.items[0].unitsDifferences, 2);
+      assert.equal(transitCases.items[0].unitsWaiting, 0);
+      assert.equal(transitCases.items[0].unitsInAttention, 0);
+      assert.ok(!JSON.stringify(transitCases).includes('ONG Solidaria'));
+      assert.ok(!JSON.stringify(transitCases).includes('Brigada Norte'));
+      assert.ok(!JSON.stringify(transitCases).includes('secreto'));
+      assert.deepEqual(transitCases.facets.countsByStage, {
         all: 2,
         open: 1,
-        transit: 0,
-        delivered: 1,
+        transit: 1,
+        delivered: 0,
       });
 
       const byDispatchSearch = await queryPublicCasesSql(pool, {
@@ -338,6 +351,19 @@ test(
       });
       assert.equal(byDispatchSearch.items.length, 1);
       assert.equal(byDispatchSearch.items[0].code, req1.code);
+
+      // Sort & Peru date-range filters
+      const oldestFirst = await queryPublicCasesSql(pool, { sort: 'oldest' });
+      const newestFirst = await queryPublicCasesSql(pool, { sort: 'recent' });
+      assert.equal(oldestFirst.items.length, 2);
+      assert.equal(newestFirst.items.length, 2);
+      assert.equal(oldestFirst.items[0].code, req1.code);
+      assert.equal(newestFirst.items[0].code, req2.code);
+      const futureRange = await queryPublicCasesSql(pool, {
+        from: '2099-01-01',
+        to: '2099-12-31',
+      });
+      assert.equal(futureRange.items.length, 0);
 
       // Transactions pagination, category filter, search & CSV
       const allTx = await queryPublicTransactionsSql(pool, { page: 1, pageSize: 20 });
@@ -367,9 +393,18 @@ test(
       assert.ok(trackByReq);
       assert.equal(trackByReq.matchedBy, 'request');
       assert.equal(trackByReq.code, req1.code);
+      assert.equal(trackByReq.communityName, 'Comunidad Castilla Norte Privada');
+      assert.equal(trackByReq.provinceName, 'PIURA');
+      assert.equal(trackByReq.departmentName, 'PIURA');
       assert.equal(trackByReq.unitsDelivered, 18);
       assert.equal(trackByReq.items[0].differences, 2);
       assert.equal(trackByReq.dispatches[0].code, dispatch1Code);
+      const trackJson = JSON.stringify(trackByReq);
+      assert.ok(
+        !/ONG Solidaria|Brigada Norte|Local comunal|Envase roto|Desvío menor|"damaged"|"wrong"|"missing"|"reason"/.test(
+          trackJson,
+        ),
+      );
 
       const trackByDisp = await queryPublicTrackingSql(pool, dispatch1Code);
       assert.ok(trackByDisp);

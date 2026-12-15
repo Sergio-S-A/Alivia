@@ -86,6 +86,15 @@ const queryShape = z.object({
   q: z.string().trim().max(60).optional(),
   category: z.string().max(30).optional(),
   stage: z.string().max(30).optional(),
+  sort: z.enum(['recent', 'oldest', 'updated']).optional(),
+  from: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  to: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
   format: z.literal('csv').optional(),
 });
 
@@ -208,6 +217,9 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       pageSize: query.pageSize ?? null,
       q: query.q ?? '',
       stage: query.stage ?? '',
+      sort: query.sort ?? '',
+      from: query.from ?? '',
+      to: query.to ?? '',
     })}`;
     return sendPublicJson(request, reply, key, (db) => queryPublicCasesSql(db, query));
   });

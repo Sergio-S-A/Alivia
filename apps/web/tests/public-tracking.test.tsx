@@ -3,7 +3,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, expect, it, vi } from 'vitest';
 import PublicTracking from '../src/PublicTracking';
 import { configureNavigation } from '../src/navigation';
-import type { Shipment, Tracking } from '../src/public-tracking';
+import {
+  buildAidSummaries,
+  buildProductTracks,
+  detectDatePreset,
+  directoryFilters,
+  formatDateRangeChip,
+  presetFromDate,
+  suffix,
+  type Shipment,
+  type Tracking,
+} from '../src/public-tracking';
 
 const alv = 'ALV-7K9M2P';
 const env = 'ENV-G83F89';
@@ -55,10 +65,11 @@ const directory = {
   facets: { countsByStage: { all: 7 } },
 };
 
-const amounts = () =>
-  Array.from(document.querySelectorAll('.rt-balance .rt-product'), (row) =>
-    Array.from(row.querySelectorAll('dd'), (cell) => cell.textContent),
-  );
+const cargoRows = () =>
+  Array.from(document.querySelectorAll('.rt-cargo .rt-quantities > li'), (row) => ({
+    qty: row.querySelector('strong')?.textContent ?? '',
+    sub: row.querySelector('.rt-qty-sub')?.textContent ?? null,
+  }));
 
 const get = (data: unknown) =>
   vi.stubGlobal(
@@ -85,29 +96,37 @@ it('keeps the selected list context and uses the filtered count, not global coun
   expect(row.textContent).not.toContain('Agua');
   expect(row.querySelector('time')?.dateTime).toBe('2026-12-12T22:37:29.061Z');
   expect(row.textContent).not.toMatch(/ALV-|ENV-|20:02|Ver más detalles/);
-  expect(row.textContent).toMatch(/Inicio: 12 dic.*17:37/);
-  expect(row.querySelectorAll('.rt-reached')).toHaveLength(5);
+  expect(row.textContent).toMatch(/Ayuda solicitada: 12 dic.*17:37/);
+  expect(row.querySelector('.rt-milestones')).toBeNull();
   expect(screen.queryByText(/Todas \(7\)/)).toBeNull();
   expect((screen.getByRole('radio', { name: 'En curso' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole('radio', { name: 'Sin ayuda' })).toBeTruthy();
 });
 
-it('switches stage filters via native segmented radios without showing clear-search when q is empty', async () => {
+it('switches stage filters via native segmented radios and shows unified filter reset only when filters are active', async () => {
   get(directory);
   const go = vi.fn();
   configureNavigation(go);
-  render(<PublicTracking search="?stage=open" />);
+  const { rerender } = render(<PublicTracking search="" />);
   await screen.findByText('Llegó · por confirmar');
-  expect(screen.queryByRole('link', { name: /Limpiar búsqueda|Quitar filtros/ })).toBeNull();
-  fireEvent.click(screen.getByRole('radio', { name: 'Con recepción' }));
+  expect(screen.queryByRole('link', { name: 'Reiniciar filtros' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Completadas' }));
   expect(go).toHaveBeenCalledWith('/rastrear?stage=delivered', false);
+
+  rerender(<PublicTracking search="?stage=open" />);
+  await screen.findByText('Llegó · por confirmar');
+  expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
+    '/rastrear',
+  );
 });
 
-it('shows clear-search only when a text search is active and preserves the chosen stage', async () => {
+it('shows search chip and unified Reiniciar filtros when text search and stage are active', async () => {
   get(directory);
   render(<PublicTracking search="?q=Castilla&stage=transit" />);
   await screen.findByText('Llegó · por confirmar');
-  const clear = screen.getByRole('link', { name: 'Limpiar búsqueda' });
-  expect(clear.getAttribute('href')).toBe('/rastrear?stage=transit');
+  expect(screen.getByText('«Castilla»')).toBeTruthy();
+  const reset = screen.getByRole('link', { name: 'Reiniciar filtros' });
+  expect(reset.getAttribute('href')).toBe('/rastrear');
 });
 
 it.each([
@@ -125,23 +144,37 @@ it.each([
   expect(go).toHaveBeenCalledWith(path, false);
 });
 
-it('renders complete request detail with stepper, product balance, shipments and Peru local time', async () => {
+it('renders request Nivel 1 with clean community needs and committed aid summary cards', async () => {
   get(arrival);
   render(<PublicTracking code={alv} search="?q=Castilla&stage=transit&page=2" />);
   expect(
-    await screen.findByText(
-      'La brigada registró la llegada; falta que la comunidad confirme lo recibido.',
-    ),
+    await screen.findByRole('heading', { level: 1, name: 'Distrito de Castilla' }),
   ).toBeTruthy();
-  expect(screen.getByRole('heading', { level: 1, name: 'Distrito de Castilla' })).toBeTruthy();
-  expect(screen.getByText(/Inicio:/).textContent).toMatch(/12 dic.*20:02 \(hora de Perú\)/);
-  expect(screen.getByRole('list', { name: 'Etapas de la solicitud' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Cantidades de la solicitud' })).toBeTruthy();
+  expect(screen.getByText(/Ayuda solicitada:/).textContent).toMatch(
+    /12 dic.*20:02 \(hora de Perú\)/,
+  );
+  expect(screen.queryByText(/Solicitud de ayuda/)).toBeNull();
+  expect(document.querySelector('.rt-status-panel')).toBeNull();
+  expect(document.querySelector('.rt-stepper')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Historial del recorrido' })).toBeNull();
+  const needsTab = screen.getByRole('tab', { name: /Necesidades/ });
+  const aidsTab = screen.getByRole('tab', { name: /Ayudas/ });
+  expect(needsTab.getAttribute('aria-selected')).toBe('true');
+  expect(aidsTab.getAttribute('aria-selected')).toBe('false');
+  expect(screen.getByRole('progressbar', { name: /Agua/ })).toBeTruthy();
+  fireEvent.click(aidsTab);
+  expect(aidsTab.getAttribute('aria-selected')).toBe('true');
+  expect(document.querySelector('.rt-request-view')?.getAttribute('data-tab')).toBe('aids');
+  const aidLink = screen.getByRole('link', { name: /50 Agua/ });
+  expect(aidLink.getAttribute('href')).toBe(
+    '/rastrear/' + env + '?stage=transit&q=Castilla&page=2',
+  );
+  expect(aidLink.textContent).toContain(env);
+  expect(aidLink.textContent).toContain('Llegó · por confirmar');
+  expect(aidLink.textContent).toContain('Ver más');
+  expect(aidLink.textContent).not.toMatch(/Organización aliada|Paso \d de 5/);
   expect(screen.getByRole('link', { name: /Volver a resultados/ }).getAttribute('href')).toBe(
     '/rastrear?stage=transit&q=Castilla&page=2',
-  );
-  expect(screen.getByRole('link', { name: new RegExp(env) }).getAttribute('href')).toBe(
-    '/rastrear/' + env + '?stage=transit&q=Castilla&page=2',
   );
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith('/api/public/track/' + alv, expect.anything());
@@ -151,26 +184,30 @@ it('does not turn a partial count into a final receipt or infer a difference', a
   get({
     ...arrival,
     state: 'PARCIAL',
-    dispatches: [{ ...shipment, receiptState: 'PARCIAL', stateLabel: 'Conteo parcial registrado' }],
+    dispatches: [
+      {
+        ...shipment,
+        receiptState: 'PARCIAL',
+        stateLabel: 'Conteo parcial registrado',
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 50, confirmed: 40 }],
+      },
+    ],
     items: [{ ...product, confirmed: 40 }],
   });
   render(<PublicTracking code={alv} search="" />);
-  expect(await screen.findByText(/registró un conteo parcial/)).toBeTruthy();
-  expect(amounts()).toEqual([['50', '50', '40']]);
-  expect(
-    within(screen.getByRole('region', { name: 'Cantidades de la solicitud' })).getByText(
-      'Conteo parcial',
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText(/Diferencia:/)).toBeNull();
-  expect(screen.queryByText('Recepción confirmada')).toBeNull();
+  expect(await screen.findByText('50 en curso')).toBeTruthy();
+  expect(screen.getByLabelText('0 de 50')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  expect(screen.getByText('Verificando entrega')).toBeTruthy();
+  expect(screen.queryByText(/observacion|diferencia/i)).toBeNull();
+  expect(screen.queryByText('Recibido completo')).toBeNull();
 });
 
 it.each([
   [40, 10],
   [0, 50],
 ])(
-  'shows %i confirmed and only the documented difference of %i',
+  'shows %i received and only the documented observations of %i',
   async (confirmed, differences) => {
     get({
       ...arrival,
@@ -192,18 +229,17 @@ it.each([
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: 'Recibido con diferencias',
+        name: 'Recibido con observaciones',
       }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('list', { name: 'Productos de la solicitud' }).closest('details'),
-    ).toBeNull();
-    expect(amounts()[0][2]).toBe(String(confirmed));
-    expect(screen.getByText(/Diferencia:/).textContent).toContain(String(differences));
+    expect(screen.getByRole('heading', { level: 2, name: 'Productos enviados' })).toBeTruthy();
+    expect(cargoRows()).toEqual([
+      { qty: '50', sub: `${confirmed} recibidos · ${differences} con observaciones` },
+    ]);
   },
 );
 
-it('keeps a reservation distinct from a shipment or a pending receipt', async () => {
+it('keeps a reservation distinct from a shipment and links it as a first-class committed aid', async () => {
   get({
     ...arrival,
     state: 'EN_ATENCION',
@@ -214,11 +250,16 @@ it('keeps a reservation distinct from a shipment or a pending receipt', async ()
     ),
   });
   render(<PublicTracking code={alv} search="" />);
-  expect(await screen.findByText('Hay ayuda reservada para esta solicitud.')).toBeTruthy();
-  expect(amounts()).toEqual([['50', '40']]);
-  expect(screen.getByText('Reservado')).toBeTruthy();
-  expect(screen.queryByText('Enviado')).toBeNull();
-  expect(screen.queryByText(/Diferencia:/)).toBeNull();
+  expect(await screen.findByText('40 en curso')).toBeTruthy();
+  expect(screen.getByText('faltan 10')).toBeTruthy();
+  expect(document.querySelector('.rt-stepper')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const aidLink = screen.getByRole('link', { name: /40 Agua/ });
+  expect(aidLink.getAttribute('href')).toBe('/rastrear/' + alv + '?ayuda=pending-reserve');
+  expect(aidLink.textContent).toContain('Reservado');
+  expect(aidLink.querySelector('.rt-aid-code')).toBeNull();
+  expect(aidLink.textContent).toContain('Ver más');
+  expect(screen.queryByText(/observacion|diferencia/i)).toBeNull();
 });
 
 it('does not label a returned load as in transit or awaiting receipt', async () => {
@@ -230,10 +271,12 @@ it('does not label a returned load as in transit or awaiting receipt', async () 
     ],
   });
   render(<PublicTracking code={alv} search="" />);
-  expect(await screen.findByText('La ayuda se devolvió al centro de acopio.')).toBeTruthy();
-  expect(amounts()).toEqual([['50', '50', 'Sin confirmar']]);
-  expect(screen.queryByText('En camino')).toBeNull();
-  expect(screen.queryByText(/Diferencia:/)).toBeNull();
+  expect(await screen.findByText('Sin ayuda aún')).toBeTruthy();
+  expect(screen.getByLabelText('0 de 50')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const aidLink = screen.getByRole('link', { name: /50 Agua/ });
+  expect(aidLink.textContent).toContain('Devuelto al almacén');
+  expect(screen.queryByText(/observacion|diferencia/i)).toBeNull();
 });
 
 it('distinguishes planned cargo from a withdrawn load in the same request', async () => {
@@ -253,12 +296,12 @@ it('distinguishes planned cargo from a withdrawn load in the same request', asyn
     ],
   });
   render(<PublicTracking code={env} search="" />);
-  await screen.findByText('Carga prevista');
-  expect(screen.getByRole('heading', { level: 2, name: 'Listo para recojo' })).toBeTruthy();
-  expect(screen.queryByText('Llegó · falta confirmación')).toBeNull();
+  await screen.findByText('Productos por recoger');
+  expect(screen.getByRole('heading', { level: 2, name: 'Listo para recoger' })).toBeTruthy();
+  expect(screen.queryByText('Llegó · por confirmar')).toBeNull();
 });
 
-it('does not report zero confirmed for products not yet counted', async () => {
+it('does not report zero received for products not yet verified', async () => {
   get({
     ...arrival,
     queriedCode: env,
@@ -267,9 +310,9 @@ it('does not report zero confirmed for products not yet counted', async () => {
     dispatches: [{ ...shipment, receiptState: 'PARCIAL' }],
   });
   render(<PublicTracking code={env} search="" />);
-  expect(await screen.findByText('En conteo')).toBeTruthy();
-  expect(amounts()).toEqual([['50', '50', 'En conteo']]);
-  expect(screen.queryByText('La comunidad confirmó')).toBeNull();
+  expect(await screen.findByText('Por verificar')).toBeTruthy();
+  expect(cargoRows()).toEqual([{ qty: '50', sub: 'Por verificar' }]);
+  expect(screen.queryByText(/0 recibidos/)).toBeNull();
 });
 
 it('limits a shipment to the quantities carried, not the entire request', async () => {
@@ -291,17 +334,16 @@ it('limits a shipment to the quantities carried, not the entire request', async 
     items: [{ ...product, confirmed: 25 }],
   });
   render(<PublicTracking search={'?codigo=' + env + '&q=Castilla'} />);
-  await screen.findByRole('heading', { level: 2, name: 'Llegó · falta confirmación' });
+  await screen.findByRole('heading', { level: 2, name: 'Llegó · por confirmar' });
   expect(screen.getByRole('heading', { level: 1, name: 'Distrito de Castilla' })).toBeTruthy();
   expect(screen.getByText(env)).toBeTruthy();
   expect(screen.getByRole('link', { name: /Volver a la solicitud ALV/ }).getAttribute('href')).toBe(
     '/rastrear/' + alv + '?q=Castilla',
   );
-  expect(screen.getByRole('heading', { level: 2, name: 'Carga retirada' })).toBeTruthy();
-  expect(screen.queryByText('Confirmado')).toBeNull();
+  expect(screen.getByRole('heading', { level: 2, name: 'Productos enviados' })).toBeTruthy();
+  expect(cargoRows()).toEqual([{ qty: '50', sub: null }]);
   expect(screen.queryByText('25')).toBeNull();
   expect(screen.queryByText('ENV-X7M2PA')).toBeNull();
-  expect(screen.getByText('50')).toBeTruthy();
   expect(document.querySelector('a[href^="/transacciones"]')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -328,7 +370,7 @@ it('distinguishes empty search results from invalid responses', async () => {
   });
   render(<PublicTracking search="?q=Prueba" />);
   expect(await screen.findByText(/No hay solicitudes con estos criterios/)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Limpiar búsqueda' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
     '/rastrear',
   );
   expect(screen.getByRole('link', { name: 'Ver todas las solicitudes' }).getAttribute('href')).toBe(
@@ -339,12 +381,10 @@ it('distinguishes empty search results from invalid responses', async () => {
 it('retains previously read information during an outage and refreshes after reconnecting', async () => {
   get(arrival);
   render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(
-    'La brigada registró la llegada; falta que la comunidad confirme lo recibido.',
-  );
+  await screen.findByRole('tab', { name: /Necesidades/ });
   fireEvent(window, new Event('offline'));
   expect(screen.getByRole('alert').textContent).toMatch(/Sin conexión/);
-  expect(screen.getByText(/Inicio:/).textContent).toContain('20:02');
+  expect(screen.getByText(/Ayuda solicitada:/).textContent).toContain('20:02');
   fireEvent(window, new Event('online'));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -386,18 +426,8 @@ it('keeps partial compliant quantities distinct from requested, sent and documen
     steps: arrival.steps.map((s) => (s.key === 'confirmed' ? { ...s, at } : s)),
   });
   render(<PublicTracking code={env.toLowerCase()} search="" />);
-  await screen.findByRole('heading', { level: 2, name: 'Conteo en curso' });
-  expect(amounts()).toEqual([['8', '6', '3']]);
-  expect(
-    within(screen.getByRole('region', { name: 'Cantidades de la solicitud' })).getByText(
-      'Conteo parcial',
-    ),
-  ).toBeTruthy();
-  expect(
-    within(screen.getByRole('region', { name: 'Cantidades de la solicitud' })).getByText(
-      /Diferencia:/,
-    ).textContent,
-  ).toContain('1');
+  await screen.findByRole('heading', { level: 2, name: 'Verificando entrega' });
+  expect(cargoRows()).toEqual([{ qty: '6', sub: '3 verificados · 1 con observaciones' }]);
   expect(document.querySelector('a[href^="/transacciones"]')).toBeNull();
   expect(screen.queryByRole('searchbox')).toBeNull();
 });
@@ -414,10 +444,14 @@ it('does not call two arrivals a complete receipt when only one is confirmed', a
     ],
   });
   render(<PublicTracking code={alv} search="?q=Castilla&page=2" />);
-  await screen.findByText('La comunidad confirmó 1 de 2 envíos.');
-  expect(screen.getByRole('heading', { level: 2, name: 'Envíos asociados' })).toBeTruthy();
-  expect(screen.getByText(env)).toBeTruthy();
-  expect(screen.getByText('ENV-X7M2PA')).toBeTruthy();
+  expect(await screen.findByText('Recibido completo')).toBeTruthy();
+  expect(screen.getByText('50 en curso')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  expect(screen.getByRole('link', { name: /50 Agua/ }).textContent).toContain('Recibido');
+  expect(screen.getByRole('link', { name: /50 Frazada/ }).textContent).toContain(
+    'Llegó · por confirmar',
+  );
+  expect(screen.queryByRole('heading', { name: 'Historial del recorrido' })).toBeNull();
 });
 
 it('rejects a mismatched response instead of showing a different request', async () => {
@@ -475,7 +509,7 @@ it('rechecks an open detail after a minute without replacing content or focus', 
   vi.stubGlobal('fetch', query);
   const { unmount } = render(<PublicTracking code={alv} search="" />);
   await tick(0);
-  const back = screen.getByRole('link', { name: 'Buscar otra ayuda' });
+  const back = screen.getByRole('link', { name: 'Todas las solicitudes' });
   back.focus();
   expect(screen.queryByRole('button', { name: 'Actualizar' })).toBeNull();
   await tick(59_999);
@@ -483,7 +517,7 @@ it('rechecks an open detail after a minute without replacing content or focus', 
   await tick(1);
   expect(query).toHaveBeenCalledTimes(2);
   expect(document.activeElement).toBe(back);
-  expect(screen.getByText(/registró un conteo parcial/)).toBeTruthy();
+  expect(screen.getByText('Verificando entrega')).toBeTruthy();
   expect(screen.queryByText('Consultando seguimiento…')).toBeNull();
   unmount();
   await tick(90_000);
@@ -535,8 +569,8 @@ it('keeps the last check distinct from the event date and backs off failed detai
   await tick(0);
   await tick(60_000);
   expect(screen.getByRole('alert').textContent).toContain('22:15');
-  expect(screen.getByTitle(/Último registro/).textContent).toContain('20:02');
-  expect(amounts()[0][1]).toBe('50');
+  expect(screen.getByTitle(/Actualizado/).textContent).toContain('20:02');
+  expect(cargoRows()[0].qty).toBe('50');
   expect(screen.getByText('Reintentar')).toBeTruthy();
   await tick(60_000);
   expect(query).toHaveBeenCalledTimes(3);
@@ -616,7 +650,7 @@ it('displays community name above district, province and department without redu
   expect(multiTierRow.querySelector('.rt-meta')?.textContent).toBe('Chulucanas, Morropón · Piura');
 });
 
-it('groups products with differences first and lists mixed shipments clearly in request detail', async () => {
+it('orders products with differences first in needs and surfaces problematic aids first below', async () => {
   const items = Array.from({ length: 9 }, (_, i) => ({
     ...product,
     productId: 'p' + i,
@@ -624,7 +658,14 @@ it('groups products with differences first and lists mixed shipments clearly in 
     confirmed: i < 4 ? 50 : i === 8 ? 46 : 0,
     differences: i === 8 ? 4 : 0,
   }));
-  const lines = items.map(({ name, unit, productId }) => ({ name, unit, productId, quantity: 50 }));
+  const lines = items.map(({ name, unit, productId, confirmed, differences }) => ({
+    name,
+    unit,
+    productId,
+    quantity: 50,
+    confirmed,
+    differences,
+  }));
   get({
     ...arrival,
     state: 'CON_OBSERVACIONES',
@@ -643,53 +684,33 @@ it('groups products with differences first and lists mixed shipments clearly in 
         state: 'EN_TRANSITO',
         stateLabel: 'En camino',
         arrivedAt: null,
-        lines: lines.slice(4, 8),
+        lines: lines.slice(4, 8).map(({ productId, name, unit, quantity }) => ({
+          productId,
+          name,
+          unit,
+          quantity,
+        })),
       },
     ],
   });
   render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(
-    'Un envío sigue en camino y la comunidad reportó diferencias en el otro.',
-  );
-  const groupKinds = Array.from(document.querySelectorAll('.rt-group'), (el) =>
-    el.getAttribute('data-kind'),
-  );
-  expect(groupKinds[0]).toBe('difference');
-  expect(screen.getByText('Diferencia: 4')).toBeTruthy();
-  expect(screen.getByRole('link', { name: new RegExp(env) })).toBeTruthy();
-  expect(screen.getByRole('link', { name: /ENV-X7M2PA/ })).toBeTruthy();
+  await screen.findByLabelText('46 de 50');
+  const rowsPage1 = Array.from(document.querySelectorAll('.rt-needs-list > .rt-need-row'));
+  expect(rowsPage1).toHaveLength(8);
+  expect(rowsPage1[0].textContent).toContain('Producto 8');
+  expect(rowsPage1[0].textContent).toContain('faltan 4');
+  fireEvent.click(screen.getByRole('button', { name: '2' }));
+  expect(document.querySelectorAll('.rt-needs-list > .rt-need-row')).toHaveLength(1);
+  expect(document.querySelector('.rt-status-panel')).toBeNull();
+  expect(document.querySelector('.rt-stepper')).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const aidCards = Array.from(document.querySelectorAll('.rt-aid-list .rt-aid-card'));
+  expect(aidCards).toHaveLength(2);
+  expect(aidCards[0].textContent).toContain(env);
+  expect(aidCards[0].textContent).toContain('Recibido con observaciones');
+  expect(aidCards[1].textContent).toContain('ENV-X7M2PA');
+  expect(aidCards[1].textContent).toContain('En camino');
   expect(fetch).toHaveBeenCalledTimes(1);
-});
-
-it('loads detailed movements only on demand when toggled', async () => {
-  const query = vi
-    .fn()
-    .mockResolvedValueOnce(Response.json(arrival))
-    .mockResolvedValueOnce(
-      Response.json({
-        requestCode: alv,
-        dispatchCode: null,
-        items: [
-          {
-            id: '1',
-            at,
-            actionLabel: 'Llegada registrada en destino',
-            code: env,
-            summary: '50 Agua',
-            hasDifference: false,
-          },
-        ],
-        pagination: { page: 1, pageSize: 10, total: 1, totalPages: 1, from: 1, to: 1 },
-      }),
-    );
-  vi.stubGlobal('fetch', query);
-  render(<PublicTracking code={alv} search="" />);
-  await screen.findByRole('heading', { level: 1, name: 'Distrito de Castilla' });
-  expect(query).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Ver movimientos detallados' }));
-  expect(await screen.findByText('Llegada registrada en destino')).toBeTruthy();
-  expect(query).toHaveBeenCalledTimes(2);
-  expect(query.mock.calls[1][0]).toContain('/api/public/track/' + alv + '/movements?');
 });
 
 it('copies code with accessible status announcement outside the button', async () => {
@@ -709,20 +730,21 @@ it('copies code with accessible status announcement outside the button', async (
 });
 
 it.each([
-  ['PRESENTADA', 'open', 1, 'start', 'Solicitud registrada'],
-  ['EN_ATENCION', 'open', 2, 'start', 'Apoyo comprometido'],
-  ['PREPARADA', 'transit', 3, 'moving', 'Lista para traslado'],
-  ['EN_TRANSITO', 'transit', 4, 'moving', 'Ayuda en camino'],
-  ['LLEGADA_REGISTRADA', 'transit', 5, 'moving', 'Llegó · por confirmar'],
-  ['INTERRUMPIDO', 'transit', 3, 'attention', 'Traslado con incidencia'],
-  ['PARCIAL', 'transit', 5, 'attention', 'Verificando entrega'],
-  ['PARCIAL', 'delivered', 5, 'attention', 'Entregada parcialmente'],
-  ['CON_OBSERVACIONES', 'delivered', 5, 'attention', 'Recibida con diferencias'],
-  ['ENTREGADA', 'delivered', 5, 'attention', 'Entrega registrada'],
-  ['ENTREGADA', 'delivered', 6, 'confirmed', 'Entrega completa'],
+  ['PRESENTADA', 'open', 'start', 'Solicitud registrada'],
+  ['EN_ATENCION', 'open', 'start', 'Ayuda reservada'],
+  ['PREPARADA', 'transit', 'moving', 'Listo para recoger'],
+  ['EN_TRANSITO', 'transit', 'moving', 'Ayuda en camino'],
+  ['LLEGADA_REGISTRADA', 'transit', 'moving', 'Llegó · por confirmar'],
+  ['INTERRUMPIDO', 'transit', 'attention', 'Traslado detenido'],
+  ['PARCIAL', 'transit', 'attention', 'Verificando entrega'],
+  ['PARCIAL', 'delivered', 'attention', 'Entregada parcialmente'],
+  ['CON_OBSERVACIONES', 'delivered', 'attention', 'Con observaciones'],
+  ['SIN_CONFIRMACION', 'open', 'attention', 'Entrega no completada'],
+  ['ENTREGADA', 'delivered', 'attention', 'Entrega registrada'],
+  ['ENTREGADA', 'delivered', 'confirmed', 'Entrega completa'],
 ])(
-  'uses only supported milestones for %s (%s, %i)',
-  async (state, stageBucket, reached, tone, label) => {
+  'shows consistent status without fake milestone bars for %s (%s)',
+  async (state, stageBucket, tone, label) => {
     const item = {
       ...directory.items[0],
       state,
@@ -734,14 +756,11 @@ it.each([
     render(<PublicTracking search="" />);
     const row = await screen.findByRole('link', { name: /Distrito de Castilla/ });
     expect(within(row).getByText(label)).toBeTruthy();
-    const bar = within(row).getByRole('img', { name: /Etapa:/ });
-    expect(bar.children).toHaveLength(6);
-    expect(bar.querySelectorAll('.rt-reached')).toHaveLength(reached);
-    expect(bar.querySelectorAll('.rt-unresolved')).toHaveLength(tone === 'attention' ? 1 : 0);
-    expect(bar.parentElement?.dataset.tone).toBe(tone);
+    expect(row.querySelector('.rt-milestones')).toBeNull();
+    expect(row.querySelector('.rt-state')?.getAttribute('data-tone')).toBe(tone);
     expect(row.textContent).not.toMatch(/%|Cierre|20:02/);
     expect(row.querySelectorAll('time')).toHaveLength(tone === 'confirmed' ? 2 : 1);
-    if (tone === 'confirmed') expect(row.textContent).toMatch(/Entregada: 12 dic.*19:45/);
+    if (tone === 'confirmed') expect(row.textContent).toMatch(/Ayuda entregada: 12 dic.*19:45/);
   },
 );
 
@@ -777,7 +796,7 @@ it.each([
   render(<PublicTracking search="" />);
   const row = await screen.findByRole('link', { name: /Distrito de Castilla/ });
   expect(row.querySelectorAll('time')).toHaveLength(1);
-  expect(row.querySelectorAll('.rt-reached')).toHaveLength(5);
+  expect(row.querySelector('.rt-state')?.getAttribute('data-tone')).toBe('attention');
 });
 
 it('keeps the requested, sent, confirmed and recorded difference visible without disclosures', async () => {
@@ -809,21 +828,16 @@ it('keeps the requested, sent, confirmed and recorded difference visible without
   expect(
     await screen.findByRole('heading', {
       level: 2,
-      name: 'Recibido con diferencias',
+      name: 'Recibido con observaciones',
     }),
   ).toBeTruthy();
   expect(screen.getByText(/bidón de 20 L/)).toBeTruthy();
   expect(screen.queryByRole('table')).toBeNull();
-  expect(screen.getByText('Pedido')).toBeTruthy();
-  expect(screen.getByText('Enviado')).toBeTruthy();
-  expect(screen.getByText('Confirmado')).toBeTruthy();
-  expect(screen.getByText('Diferencia: 10')).toBeTruthy();
-  expect(screen.getByTitle(/Último registro/).textContent).toMatch(/12 dic.*20:02/);
+  expect(cargoRows()).toEqual([{ qty: '50', sub: '40 recibidos · 10 con observaciones' }]);
+  expect(screen.getByTitle(/Actualizado/).textContent).toMatch(/12 dic.*20:02/);
   expect(document.body.textContent).not.toMatch(/perdid|extraviad|faltaron|Comunidad Demo/i);
   expect(screen.getByText('Distrito de Castilla')).toBeTruthy();
-  expect(document.querySelector('.rt-balance')?.closest('details')).toBeNull();
-  expect(amounts()).toEqual([['50', '50', '40']]);
-  expect(screen.getAllByText(/Diferencia:/)).toHaveLength(1);
+  expect(document.querySelector('.rt-cargo')?.closest('details')).toBeNull();
   expect(screen.getByRole('link', { name: /Volver a la solicitud/ }).getAttribute('href')).toBe(
     '/rastrear/' + alv + '?page=3',
   );
@@ -843,11 +857,12 @@ it('keeps every pending product on the page and does not equate an open count wi
     dispatches: [{ ...shipment, lines: items.map((i) => ({ ...i, quantity: 50 })) }],
   });
   render(<PublicTracking code={env} search="" />);
-  await screen.findByText('Producto 8');
-  const pending = screen.getByRole('list', { name: 'Enviado · por confirmar' });
-  expect(within(pending).getAllByRole('listitem')).toHaveLength(9);
-  expect(within(pending).getAllByText('50')).toHaveLength(9);
-  expect(screen.queryByText(/Diferencia:/)).toBeNull();
+  await screen.findByText('Producto 0');
+  expect(cargoRows()).toHaveLength(8);
+  fireEvent.click(screen.getByRole('button', { name: '2' }));
+  expect(screen.getByText('Producto 8')).toBeTruthy();
+  expect(cargoRows()).toHaveLength(1);
+  expect(screen.queryByText(/observacion|diferencia/i)).toBeNull();
 });
 
 it('cannot claim full coverage when the aggregate disagrees with requested products', async () => {
@@ -867,7 +882,9 @@ it('cannot claim full coverage when the aggregate disagrees with requested produ
     items: [{ ...product, requested: 80, confirmed: 50 }, blanket],
   });
   render(<PublicTracking code={alv} search="" />);
-  await screen.findByText('La comunidad confirmó que recibió parte de la ayuda.');
+  expect(await screen.findByLabelText('50 de 80')).toBeTruthy();
+  expect(screen.getByText('faltan 30')).toBeTruthy();
+  expect(screen.getByText('Sin ayuda aún')).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/todo lo solicitado/);
 });
 
@@ -880,44 +897,77 @@ it.each([null, '2026-12-12', '2026-12-12T22:20:00', 'not-a-time'])(
       steps: arrival.steps.map((s, i) => (i === 0 ? { ...s, at: null } : s)),
     });
     render(<PublicTracking code={alv} search="" />);
-    const start = await screen.findByText(/Inicio:/);
-    expect(start.textContent).toBe('Inicio: Sin fecha registrada');
+    const start = await screen.findByText(/Ayuda solicitada:/);
+    expect(start.textContent).toBe('Ayuda solicitada: Sin fecha registrada');
     expect(start.querySelector('time')).toBeNull();
   },
 );
 
-it('does not close a request based on an aggregate status when a shipment remains open', async () => {
+it('does not close a product based on an aggregate status when another shipment remains open', async () => {
   get({
     ...arrival,
     state: 'ENTREGADA',
-    items: [{ ...product, confirmed: 50 }],
+    items: [{ ...product, requested: 100, committed: 100, withdrawn: 100, confirmed: 50 }],
     dispatches: [
       { ...shipment, confirmedAt: at, receiptState: 'CONFORME' },
       { ...shipment, code: 'ENV-X7M2PA', state: 'EN_TRANSITO', arrivedAt: null },
     ],
   });
   render(<PublicTracking code={alv} search="" />);
-  await screen.findByText('Un envío se recibió y el otro sigue en camino.');
-  expect(document.body.textContent).not.toMatch(/todo lo solicitado/);
+  expect(await screen.findByLabelText('50 de 100')).toBeTruthy();
+  expect(screen.getByText('50 en curso')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const aidCards = Array.from(document.querySelectorAll('.rt-aid-list .rt-aid-card'));
+  expect(aidCards).toHaveLength(2);
+  expect(aidCards[0].textContent).toContain('En camino');
+  expect(aidCards[1].textContent).toContain('Recibido');
 });
 
 it.each([
-  ['PRESENTADA', 'La solicitud está registrada, aún sin ayuda reservada.'],
-  ['PREPARADA', 'La ayuda está lista para que la recoja una brigada.'],
-  ['ENTREGADA', 'Falta verificar la recepción de la ayuda.'],
-])('does not describe an unconfirmed dispatch as a delivery for %s', async (state, progress) => {
-  get({ ...arrival, state, dispatches: [], items: [{ ...product, withdrawn: 0 }] });
-  render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(progress);
-});
+  [
+    'PRESENTADA',
+    'Reservado',
+    'Productos de esta ayuda',
+    ['current', 'pending', 'pending', 'pending', 'pending'],
+  ],
+  [
+    'PREPARADA',
+    'Listo para recoger',
+    'Productos listos para recoger',
+    ['done', 'current', 'pending', 'pending', 'pending'],
+  ],
+  [
+    'ENTREGADA',
+    'Reservado',
+    'Productos de esta ayuda',
+    ['current', 'pending', 'pending', 'pending', 'pending'],
+  ],
+] as const)(
+  'opens a reservation commitment in Nivel 2 with a 5-step stepper starting at Reservado for %s',
+  async (state, expectedStatus, cargoHeading, expectedLevels) => {
+    get({ ...arrival, state, dispatches: [], items: [{ ...product, withdrawn: 0 }] });
+    render(<PublicTracking code={alv} search="?ayuda=pending-reserve&q=Castilla" />);
+    expect(await screen.findByRole('heading', { level: 2, name: expectedStatus })).toBeTruthy();
+    expect(screen.getByText('Ayuda comprometida · Piura')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: cargoHeading })).toBeTruthy();
+    const stepper = screen.getByRole('list', { name: 'Etapas de la ayuda' });
+    const statuses = Array.from(stepper.querySelectorAll('.rt-step'), (el) =>
+      el.getAttribute('data-status'),
+    );
+    expect(statuses).toEqual(expectedLevels);
+    expect(
+      screen.getByRole('link', { name: /Volver a la solicitud ALV/ }).getAttribute('href'),
+    ).toBe('/rastrear/' + alv + '?q=Castilla');
+  },
+);
 
 it.each([
-  ['CONFORME', 50, 0, 'La comunidad confirmó que recibió todo lo solicitado.'],
-  ['CON_OBSERVACIONES', 40, 10, 'La comunidad informó que lo recibido no coincide con lo enviado.'],
-  ['CON_OBSERVACIONES', 0, 50, 'La comunidad informó que lo recibido no coincide con lo enviado.'],
+  ['CONFORME', 50, 0, 'Recibido completo', 'Recibido'],
+  ['CON_OBSERVACIONES', 40, 10, 'faltan 10', 'Recibido con observaciones'],
+  ['CON_OBSERVACIONES', 0, 50, 'Sin ayuda aún', 'Recibido con observaciones'],
 ] as const)(
   'only reports complete delivery for conforming receipt: %s %i',
-  async (receiptState, confirmed, differences, progress) => {
+  async (receiptState, confirmed, differences, summaryToken, aidPill) => {
     get({
       ...arrival,
       state: 'ENTREGADA',
@@ -925,49 +975,81 @@ it.each([
       items: [{ ...product, confirmed, differences }],
     });
     render(<PublicTracking code={alv} search="" />);
-    await screen.findByText(progress);
+    expect((await screen.findAllByText(summaryToken)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+    expect(screen.getAllByText(aidPill).length).toBeGreaterThan(0);
   },
 );
 
 it.each([
-  ['DEVUELTO', 'La ayuda se devolvió al centro de acopio.'],
-  ['RETIRO_IMPOSIBLE', 'La brigada no pudo recoger la ayuda.'],
-  ['CANCELADO', 'El traslado se canceló.'],
-  ['CONCILIADO', 'El envío se cerró sin confirmación de la comunidad.'],
-])('explains %s without assuming receipt or inventing a new dispatch', async (state, progress) => {
-  get({ ...arrival, dispatches: [{ ...shipment, state, arrivedAt: null }] });
-  render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(progress);
-});
-
-it('distinguishes a registered arrival from another shipment still in transit', async () => {
+  ['DEVUELTO', 'Devuelto al almacén'],
+  ['RETIRO_IMPOSIBLE', 'No se pudo retirar'],
+  ['CANCELADO', 'Traslado cancelado'],
+  ['CONCILIADO', 'Cerrado sin entrega'],
+])('explains %s at step 3 alert in Nivel 2 shipment detail', async (state, reason) => {
   get({
     ...arrival,
+    queriedCode: env,
+    focusedDispatchCode: env,
+    dispatches: [{ ...shipment, state, arrivedAt: null }],
+  });
+  render(<PublicTracking code={env} search="" />);
+  const stepper = await screen.findByRole('list', { name: 'Etapas del envío' });
+  const statuses = Array.from(stepper.querySelectorAll('.rt-step'), (el) =>
+    el.getAttribute('data-status'),
+  );
+  expect(statuses).toEqual(['done', 'done', 'alert', 'pending', 'pending']);
+  expect(stepper.querySelector('[data-status="alert"] strong')?.textContent).toBe(reason);
+});
+
+it('shows separate aid summary cards for arrival and in-transit loads within the same request', async () => {
+  get({
+    ...arrival,
+    items: [{ ...product, requested: 100, committed: 100, withdrawn: 100 }],
     dispatches: [
       shipment,
       { ...shipment, code: 'ENV-X7M2PA', state: 'EN_TRANSITO', arrivedAt: null },
     ],
   });
   render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(
-    'Un envío sigue en camino y otro espera la confirmación de la comunidad.',
+  expect(await screen.findByText('100 en curso')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const links = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>('.rt-aid-list .rt-aid-card'),
   );
+  expect(links).toHaveLength(2);
+  expect(links.map((a) => a.getAttribute('href'))).toEqual([
+    '/rastrear/' + env,
+    '/rastrear/ENV-X7M2PA',
+  ]);
+  expect(links[0].textContent).toContain('Llegó · por confirmar');
+  expect(links[1].textContent).toContain('En camino');
 });
 
 it.each([
-  ['INTERRUMPIDO', null, 'La comunidad confirmó 1 de 2 envíos; un traslado se interrumpió.'],
-  ['LLEGADA_REGISTRADA', 'PARCIAL', 'La comunidad confirmó 1 de 2 envíos; hay un conteo parcial.'],
-] as const)('shows %s alongside one confirmed shipment', async (state, receiptState, progress) => {
-  get({
-    ...arrival,
-    dispatches: [
-      { ...shipment, confirmedAt: at, receiptState: 'CONFORME' },
-      { ...shipment, code: 'ENV-X7M2PA', state, receiptState },
-    ],
-  });
-  render(<PublicTracking code={alv} search="" />);
-  await screen.findByText(progress);
-});
+  ['INTERRUMPIDO', null, 'RUTA_BLOQUEADA', 'Acceso bloqueado', 'Acceso bloqueado', 2],
+  ['LLEGADA_REGISTRADA', 'PARCIAL', null, 'Verificando entrega', 'En verificación', 4],
+] as const)(
+  'surfaces %s as alert step in Nivel 2 shipment detail',
+  async (state, receiptState, incidentKind, expectedHeading, expectedStepLabel, alertIndex) => {
+    get({
+      ...arrival,
+      queriedCode: 'ENV-X7M2PA',
+      focusedDispatchCode: 'ENV-X7M2PA',
+      items: [{ ...product, requested: 100, committed: 100, withdrawn: 100, confirmed: 50 }],
+      dispatches: [
+        { ...shipment, confirmedAt: at, receiptState: 'CONFORME' },
+        { ...shipment, code: 'ENV-X7M2PA', state, receiptState, incidentKind },
+      ],
+    });
+    render(<PublicTracking code="ENV-X7M2PA" search="" />);
+    expect(await screen.findByRole('heading', { level: 2, name: expectedHeading })).toBeTruthy();
+    const stepper = screen.getByRole('list', { name: 'Etapas del envío' });
+    const steps = Array.from(stepper.querySelectorAll('.rt-step'));
+    expect(steps[alertIndex].getAttribute('data-status')).toBe('alert');
+    expect(steps[alertIndex].querySelector('strong')?.textContent).toBe(expectedStepLabel);
+  },
+);
 
 it('does not use a later timestamp from another shipment', async () => {
   const otherTime = '2026-12-14T02:01:35.000Z';
@@ -980,7 +1062,578 @@ it('does not use a later timestamp from another shipment', async () => {
     timeline: [{ code: 'ENV-X7M2PA', type: 'RECEPCION_CONFORME', at: otherTime }],
   });
   render(<PublicTracking code={env} search="" />);
-  await screen.findByRole('heading', { level: 2, name: 'Carga retirada' });
-  expect(screen.getByTitle(/Último registro/).querySelector('time')?.dateTime).toBe(at);
+  await screen.findByRole('heading', { level: 2, name: 'Productos enviados' });
+  expect(screen.getByTitle(/Actualizado/).querySelector('time')?.dateTime).toBe(at);
   expect(screen.queryByText('ENV-X7M2PA')).toBeNull();
+});
+
+it('renders Nivel 1 two-section layout with needs progress and all committed aids including active reservations', async () => {
+  get({
+    ...arrival,
+    communityName: 'Comunidad San José',
+    communeName: 'CHULUCANAS',
+    provinceName: 'MORROPÓN',
+    departmentName: 'PIURA',
+    state: 'CON_OBSERVACIONES',
+    commitments: [
+      {
+        id: 'res-1',
+        state: 'RESERVADA',
+        committedAt: at,
+        preparedAt: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 10 }],
+      },
+    ],
+    dispatches: [
+      {
+        ...shipment,
+        confirmedAt: at,
+        receiptState: 'CON_OBSERVACIONES',
+        lines: [
+          {
+            productId: 'agua',
+            name: 'Agua',
+            unit: 'botella',
+            quantity: 35,
+            confirmed: 30,
+            differences: 5,
+          },
+          {
+            productId: 'frazada',
+            name: 'Frazada',
+            unit: 'unidad',
+            quantity: 30,
+            confirmed: 30,
+            differences: 0,
+          },
+        ],
+      },
+      {
+        ...shipment,
+        code: 'ENV-X7M2PA',
+        state: 'EN_TRANSITO',
+        arrivedAt: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 25 }],
+      },
+    ],
+    items: [
+      {
+        productId: 'agua',
+        name: 'Agua',
+        unit: 'botella',
+        requested: 100,
+        committed: 70,
+        withdrawn: 60,
+        confirmed: 30,
+        differences: 5,
+      },
+      {
+        productId: 'kit',
+        name: 'Kit alimentario',
+        unit: 'kit',
+        requested: 40,
+        committed: 0,
+        withdrawn: 0,
+        confirmed: 0,
+        differences: 0,
+      },
+      {
+        productId: 'frazada',
+        name: 'Frazada',
+        unit: 'unidad',
+        requested: 30,
+        committed: 30,
+        withdrawn: 30,
+        confirmed: 30,
+        differences: 0,
+      },
+    ],
+  });
+  render(<PublicTracking code={alv} search="" />);
+  expect(await screen.findByRole('heading', { level: 1, name: 'Comunidad San José' })).toBeTruthy();
+  expect(document.querySelector('.rt-stepper')).toBeNull();
+
+  // Needs list: 3 clean tabular rows showing only real received / in-course / missing coverage
+  const needRows = Array.from(document.querySelectorAll('.rt-needs-list > .rt-need-row'));
+  expect(needRows).toHaveLength(3);
+  expect(needRows[0].textContent).toContain('Agua');
+  expect(needRows[0].textContent).toContain('30 / 100');
+  expect(needRows[0].textContent).toContain('35 en curso');
+  expect(needRows[0].textContent).toContain('faltan 35');
+  expect(needRows[0].textContent).not.toContain('observaciones');
+  expect(needRows[1].textContent).toContain('Kit alimentario');
+  expect(needRows[1].textContent).toContain('Sin ayuda aún');
+  expect(needRows[2].textContent).toContain('Frazada');
+  expect(needRows[2].textContent).toContain('Recibido completo');
+
+  // Switch to Ayudas tab: 2 dispatches + 1 active reservation, compact without filler
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  const aidLinks = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>('.rt-aid-list .rt-aid-card'),
+  );
+  expect(aidLinks).toHaveLength(3);
+  expect(aidLinks[0].getAttribute('href')).toBe('/rastrear/' + env);
+  expect(aidLinks[0].textContent).toContain('35 Agua · 30 Frazada');
+  expect(aidLinks[0].textContent).toContain('Recibido con observaciones');
+  expect(aidLinks[0].textContent).toContain('Ver más');
+  expect(aidLinks[1].getAttribute('href')).toBe('/rastrear/ENV-X7M2PA');
+  expect(aidLinks[1].textContent).toContain('25 Agua');
+  expect(aidLinks[1].textContent).toContain('En camino');
+  expect(aidLinks[2].getAttribute('href')).toBe('/rastrear/' + alv + '?ayuda=res-1');
+  expect(aidLinks[2].textContent).toContain('10 Agua');
+  expect(aidLinks[2].textContent).toContain('Reservado');
+  expect(aidLinks[2].querySelector('.rt-aid-code')).toBeNull();
+  expect(aidLinks[2].textContent).toContain('Ver más');
+});
+
+it('shows a clear empty state in Ayudas when no organization has reserved yet', async () => {
+  get({
+    ...arrival,
+    state: 'PRESENTADA',
+    dispatches: [],
+    commitments: [],
+    items: [{ ...product, committed: 0, withdrawn: 0 }],
+  });
+  render(<PublicTracking code={alv} search="" />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Ayudas/ }));
+  expect(screen.getByText('Sin ayudas comprometidas aún.')).toBeTruthy();
+  expect(document.querySelector('.rt-aid-list')).toBeNull();
+});
+
+it('paginates Necesidades and Ayudas at most 8 items per page', async () => {
+  const manyItems = Array.from({ length: 10 }, (_, i) => ({
+    ...product,
+    productId: `p-${i}`,
+    name: `Producto ${i + 1}`,
+  }));
+  const codes = [
+    'ENV-AA2232',
+    'ENV-AA2233',
+    'ENV-AA2234',
+    'ENV-AA2235',
+    'ENV-AA2236',
+    'ENV-AA2237',
+    'ENV-AA2238',
+    'ENV-AA2239',
+    'ENV-AA2242',
+    'ENV-AA2243',
+  ];
+  const manyDispatches = codes.map((dispatchCode) => ({
+    ...shipment,
+    code: dispatchCode,
+    lines: [{ productId: 'p-0', name: 'Producto 1', unit: 'botella', quantity: 5 }],
+  }));
+  get({ ...arrival, items: manyItems, dispatches: manyDispatches });
+  render(<PublicTracking code={alv} search="" />);
+  await screen.findByRole('tab', { name: /Necesidades/ });
+  expect(document.querySelectorAll('.rt-needs-list > .rt-need-row')).toHaveLength(8);
+  fireEvent.click(screen.getByRole('button', { name: '2' }));
+  expect(document.querySelectorAll('.rt-needs-list > .rt-need-row')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  expect(document.querySelectorAll('.rt-aid-list .rt-aid-card')).toHaveLength(8);
+  fireEvent.click(screen.getByRole('button', { name: '2' }));
+  expect(document.querySelectorAll('.rt-aid-list .rt-aid-card')).toHaveLength(2);
+});
+
+it('renders the 5-step circular stepper starting at Reservado for individual ENV shipments', async () => {
+  get({
+    ...arrival,
+    queriedCode: env,
+    focusedDispatchCode: env,
+    communityName: 'Comunidad de revisión',
+    provinceName: 'PIURA',
+    departmentName: 'PIURA',
+  });
+  render(<PublicTracking code={env} search="" />);
+  expect(
+    await screen.findByRole('heading', { level: 1, name: 'Comunidad de revisión' }),
+  ).toBeTruthy();
+  expect(screen.getByText('Envío de ayuda · Castilla, Piura')).toBeTruthy();
+  const stepper = screen.getByRole('list', { name: 'Etapas del envío' });
+  const labels = Array.from(stepper.querySelectorAll('.rt-step strong'), (el) => el.textContent);
+  expect(labels).toEqual(['Reservado', 'Preparado', 'En camino', 'En destino', 'Confirmado']);
+  expect(screen.queryByRole('heading', { name: 'Historial del recorrido' })).toBeNull();
+});
+
+it('shows per-line receipt status on partial ENV cargo without leaking other shipments', async () => {
+  get({
+    ...arrival,
+    queriedCode: env,
+    focusedDispatchCode: env,
+    state: 'CON_OBSERVACIONES',
+    dispatches: [
+      {
+        ...shipment,
+        confirmedAt: at,
+        receiptState: 'CON_OBSERVACIONES',
+        lines: [
+          {
+            productId: 'agua',
+            name: 'Agua',
+            unit: 'botella',
+            quantity: 35,
+            confirmed: 30,
+            differences: 5,
+          },
+          {
+            productId: 'frazada',
+            name: 'Frazada',
+            unit: 'unidad',
+            quantity: 30,
+            confirmed: 30,
+            differences: 0,
+          },
+        ],
+      },
+      {
+        ...shipment,
+        code: 'ENV-X7M2PA',
+        state: 'EN_TRANSITO',
+        arrivedAt: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 25 }],
+      },
+    ],
+    items: [
+      { ...product, requested: 100, committed: 60, withdrawn: 60, confirmed: 30, differences: 5 },
+      {
+        productId: 'frazada',
+        name: 'Frazada',
+        unit: 'unidad',
+        requested: 30,
+        committed: 30,
+        withdrawn: 30,
+        confirmed: 30,
+        differences: 0,
+      },
+    ],
+  });
+  render(<PublicTracking code={env} search="" />);
+  expect(await screen.findByText('30 recibidos · 5 con observaciones')).toBeTruthy();
+  expect(screen.getByText('30 recibidos')).toBeTruthy();
+  expect(screen.queryByText('ENV-X7M2PA')).toBeNull();
+  expect(screen.queryByText('100')).toBeNull();
+});
+
+it('computes exact 5-step product tracks and aid summaries including incidents and reservations', () => {
+  const sample: Tracking = {
+    ...arrival,
+    state: 'PARCIAL',
+    items: [
+      {
+        productId: 'agua',
+        name: 'Agua',
+        unit: 'botella',
+        requested: 10,
+        committed: 8,
+        withdrawn: 6,
+        confirmed: 0,
+        differences: 0,
+      },
+    ],
+    commitments: [
+      {
+        id: 'res-a',
+        state: 'RESERVADA',
+        committedAt: at,
+        preparedAt: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 2 }],
+      },
+    ],
+    dispatches: [
+      {
+        ...shipment,
+        state: 'INTERRUMPIDO',
+        arrivedAt: null,
+        incidentKind: 'RUTA_BLOQUEADA',
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 6 }],
+      },
+    ],
+  };
+
+  const productTracks = buildProductTracks(sample);
+  expect(productTracks).toHaveLength(1);
+  expect(productTracks[0].receivedCount).toBe(0);
+  expect(productTracks[0].waiting).toBe(2);
+  expect(productTracks[0].summaryParts.map((p) => p.text)).toEqual(['8 en curso', 'faltan 2']);
+
+  const aids = buildAidSummaries(sample);
+  expect(aids.map((a) => [a.kind, a.statusText, a.stepHint])).toEqual([
+    ['dispatch', 'Acceso bloqueado', 'Paso 3 de 5'],
+    ['commitment', 'Reservado', 'Paso 1 de 5'],
+  ]);
+  expect(aids[0].levels.map((l) => l.status)).toEqual([
+    'done',
+    'done',
+    'alert',
+    'pending',
+    'pending',
+  ]);
+  expect(aids[1].levels.map((l) => l.status)).toEqual([
+    'current',
+    'pending',
+    'pending',
+    'pending',
+    'pending',
+  ]);
+});
+
+it('keeps finalized receipts, partial verification, and in-transit units distinct on the same product', () => {
+  const sample: Tracking = {
+    ...arrival,
+    state: 'PARCIAL',
+    items: [
+      {
+        productId: 'agua',
+        name: 'Agua',
+        unit: 'botella',
+        requested: 100,
+        committed: 80,
+        withdrawn: 80,
+        confirmed: 42,
+        differences: 3,
+      },
+    ],
+    dispatches: [
+      {
+        ...shipment,
+        code: 'ENV-AA2233',
+        confirmedAt: at,
+        receiptState: 'CON_OBSERVACIONES',
+        lines: [
+          {
+            productId: 'agua',
+            name: 'Agua',
+            unit: 'botella',
+            quantity: 33,
+            confirmed: 30,
+            differences: 3,
+          },
+        ],
+      },
+      {
+        ...shipment,
+        code: 'ENV-BB2233',
+        confirmedAt: null,
+        receiptState: 'PARCIAL',
+        lines: [
+          {
+            productId: 'agua',
+            name: 'Agua',
+            unit: 'botella',
+            quantity: 20,
+            confirmed: 12,
+            differences: 0,
+          },
+        ],
+      },
+      {
+        ...shipment,
+        code: 'ENV-CC2233',
+        state: 'EN_TRANSITO',
+        arrivedAt: null,
+        confirmedAt: null,
+        receiptState: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 27 }],
+      },
+    ],
+  };
+
+  const tracks = buildProductTracks(sample);
+  expect(tracks[0].receivedCount).toBe(30);
+  expect(tracks[0].ratioTone).toBe('confirmed');
+  expect(tracks[0].summaryParts.map((p) => p.text)).toEqual(['47 en curso', 'faltan 23']);
+  expect(tracks[0].progressSegments).toEqual([
+    { tone: 'confirmed', units: 30, percent: 30 },
+    { tone: 'active', units: 47, percent: 47 },
+  ]);
+  expect(tracks[0].progressPercent).toBe(30);
+  expect(tracks[0].progressTone).toBe('confirmed');
+});
+
+it('renders 2-color coverage bars in Necesidades and shows the privacy note in Ayudas when observations exist', async () => {
+  get({
+    ...arrival,
+    state: 'CON_OBSERVACIONES',
+    items: [
+      { ...product, requested: 100, committed: 85, withdrawn: 85, confirmed: 30, differences: 5 },
+    ],
+    dispatches: [
+      {
+        ...shipment,
+        confirmedAt: at,
+        receiptState: 'CON_OBSERVACIONES',
+        lines: [
+          {
+            productId: 'agua',
+            name: 'Agua',
+            unit: 'botella',
+            quantity: 35,
+            confirmed: 30,
+            differences: 5,
+          },
+        ],
+      },
+      {
+        ...shipment,
+        code: 'ENV-X7M2PA',
+        state: 'EN_TRANSITO',
+        arrivedAt: null,
+        lines: [{ productId: 'agua', name: 'Agua', unit: 'botella', quantity: 50 }],
+      },
+    ],
+  });
+  render(<PublicTracking code={alv} search="" />);
+  await screen.findByLabelText('30 de 100');
+  const fills = Array.from(document.querySelectorAll('.rt-progress-fill'), (el) =>
+    el.getAttribute('data-tone'),
+  );
+  expect(fills).toEqual(['confirmed', 'active']);
+  expect(screen.getByText('50 en curso')).toBeTruthy();
+  expect(screen.getByText('faltan 20')).toBeTruthy();
+  const needsPanel = document.getElementById('rt-panel-needs')!;
+  const aidsPanel = document.getElementById('rt-panel-aids')!;
+  expect(within(needsPanel).queryByText(/Por privacidad/)).toBeNull();
+  expect(aidsPanel.hasAttribute('hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
+  expect(aidsPanel.hasAttribute('hidden')).toBe(false);
+  expect(
+    within(aidsPanel).getByText(
+      /Por privacidad, el detalle de observaciones y los datos de organizaciones/,
+    ),
+  ).toBeTruthy();
+});
+
+it('renders summed coverage bars and honest summaries in the /rastrear directory', async () => {
+  get({
+    ...directory,
+    pagination: { ...directory.pagination, total: 3, to: 3 },
+    items: [
+      {
+        ...directory.items[0],
+        code: 'ALV-427D7F351E1B4A62B4069DA7C52643BB',
+        communityName: 'Comunidad San José',
+        unitsRequested: 170,
+        unitsConfirmed: 60,
+        unitsInAttention: 50,
+        unitsDifferences: 5,
+        unitsWaiting: 55,
+        hasObservations: true,
+      },
+      {
+        ...directory.items[0],
+        code: 'ALV-2647718F499C4793A063F464D97477B3',
+        communityName: 'Comunidad San Lucas',
+        state: 'ENTREGADA',
+        stageBucket: 'delivered',
+        unitsRequested: 95,
+        unitsConfirmed: 95,
+        unitsWaiting: 0,
+      },
+      {
+        ...directory.items[0],
+        code: 'ALV-463A13645EAC47E58D76F181AA8DA8DC',
+        communityName: 'Comunidad Pacaipampa',
+        state: 'PRESENTADA',
+        stageBucket: 'open',
+        unitsRequested: 120,
+        unitsConfirmed: 0,
+        unitsWaiting: 120,
+      },
+    ],
+  });
+  render(<PublicTracking search="" />);
+  expect(await screen.findByLabelText('60 de 170')).toBeTruthy();
+  expect(screen.getByText('50 en curso')).toBeTruthy();
+  expect(screen.getByText('faltan 60')).toBeTruthy();
+  expect(screen.getByText('Ayuda completada')).toBeTruthy();
+  expect(screen.getByText('Sin ayuda aún')).toBeTruthy();
+  expect(screen.queryByText(/observacion/i)).toBeNull();
+});
+
+it('supports sorting and date presets or custom date ranges while preserving URL context', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
+  get(directory);
+  const go = vi.fn();
+  configureNavigation(go);
+
+  const { unmount } = render(
+    <PublicTracking search="?stage=transit&sort=oldest&from=2026-12-01&to=2026-12-10" />,
+  );
+  await tick(0);
+
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/public/cases?stage=transit&sort=oldest&from=2026-12-01&to=2026-12-10',
+    expect.anything(),
+  );
+
+  const row = screen.getByRole('link', { name: /Distrito de Castilla/ });
+  expect(row.getAttribute('href')).toBe(
+    '/rastrear/' + alv + '?stage=transit&sort=oldest&from=2026-12-01&to=2026-12-10',
+  );
+
+  const toggle = screen.getByRole('button', { name: /Orden y fecha/ });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(toggle.textContent).toContain('2');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+  const sortSelect = screen.getByLabelText('Ordenar solicitudes por fecha') as HTMLSelectElement;
+  expect(sortSelect.value).toBe('oldest');
+  fireEvent.change(sortSelect, { target: { value: 'updated' } });
+  expect(go).toHaveBeenLastCalledWith(
+    '/rastrear?stage=transit&sort=updated&from=2026-12-01&to=2026-12-10',
+    false,
+  );
+
+  const dateSelect = screen.getByLabelText('Filtrar solicitudes por fecha') as HTMLSelectElement;
+  expect(dateSelect.value).toBe('custom');
+  expect((screen.getByLabelText('Desde') as HTMLInputElement).value).toBe('2026-12-01');
+  expect((screen.getByLabelText('Hasta') as HTMLInputElement).value).toBe('2026-12-10');
+
+  fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-05' } });
+  expect(go).toHaveBeenLastCalledWith(
+    '/rastrear?stage=transit&sort=oldest&from=2026-12-05&to=2026-12-10',
+    false,
+  );
+
+  expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
+    '/rastrear',
+  );
+
+  fireEvent.change(dateSelect, { target: { value: 'all' } });
+  expect(go).toHaveBeenLastCalledWith('/rastrear?stage=transit&sort=oldest', false);
+
+  fireEvent.change(dateSelect, { target: { value: '7d' } });
+  expect(go).toHaveBeenLastCalledWith(
+    `/rastrear?stage=transit&sort=oldest&from=${presetFromDate('7d')}`,
+    false,
+  );
+  expect(presetFromDate('7d')).toBe('2026-12-09');
+  expect(detectDatePreset('2026-12-09', '')).toBe('7d');
+  expect(detectDatePreset('2026-12-01', '2026-12-10')).toBe('custom');
+  expect(detectDatePreset('', '')).toBe('all');
+  expect(formatDateRangeChip('2026-12-09', '')).toBe('Últimos 7 días');
+  expect(formatDateRangeChip('2026-12-01', '2026-12-10')).toMatch(/1 dic.*10 dic/);
+  expect(formatDateRangeChip('', '')).toBeNull();
+
+  unmount();
+
+  render(<PublicTracking search="" />);
+  await tick(0);
+  expect(screen.queryByRole('link', { name: 'Reiniciar filtros' })).toBeNull();
+  expect(screen.queryByLabelText('Desde')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Filtrar solicitudes por fecha'), {
+    target: { value: 'custom' },
+  });
+  expect(screen.getByLabelText('Desde')).toBeTruthy();
+  expect(screen.getByLabelText('Hasta')).toBeTruthy();
+
+  // Invalid date parameters are safely dropped from parsed filters.
+  const sanitized = directoryFilters('?sort=bogus&from=2026-02-31&to=not-a-date');
+  expect(sanitized.sort).toBe('recent');
+  expect(sanitized.from).toBe('');
+  expect(sanitized.to).toBe('');
+  expect(suffix(sanitized)).toBe('');
 });

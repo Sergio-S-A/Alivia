@@ -30,12 +30,13 @@ export default function PublicPagination({
 }: {
   pagination: PaginationInfo;
   itemLabel: string;
-  pageSizes: number[];
+  pageSizes?: number[];
   onPage: (nextPage: number) => void;
-  onPageSize: (nextSize: number) => void;
+  onPageSize?: (nextSize: number) => void;
 }) {
   if (pagination.total === 0) return null;
   const pages = pageNumbers(pagination.page, pagination.totalPages);
+  const showSizeSelect = Boolean(pageSizes && pageSizes.length > 1 && onPageSize);
   return (
     <nav className="pub-pagination" aria-label={`Paginación de ${itemLabel}`}>
       <div className="pub-pagination-meta">
@@ -46,20 +47,22 @@ export default function PublicPagination({
           </strong>{' '}
           de <strong>{pagination.total.toLocaleString('es-PE')}</strong> {itemLabel}
         </span>
-        <label className="pub-pagesize">
-          <span>Por página</span>
-          <select
-            value={pagination.pageSize}
-            onChange={(event) => onPageSize(Number(event.target.value))}
-            aria-label={`Cantidad de ${itemLabel} por página`}
-          >
-            {pageSizes.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
+        {showSizeSelect && pageSizes && onPageSize && (
+          <label className="pub-pagesize">
+            <span>Por página</span>
+            <select
+              value={pagination.pageSize}
+              onChange={(event) => onPageSize(Number(event.target.value))}
+              aria-label={`Cantidad de ${itemLabel} por página`}
+            >
+              {pageSizes.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {pagination.totalPages > 1 && (
