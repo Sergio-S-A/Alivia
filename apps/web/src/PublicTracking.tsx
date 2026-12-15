@@ -11,7 +11,9 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Calendar,
   Check,
+  ChevronDown,
   CircleAlert,
   CircleCheck,
   ClipboardList,
@@ -23,6 +25,7 @@ import {
   Search,
   SlidersHorizontal,
   Truck,
+  X,
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicPagination from './PublicPagination';
@@ -39,6 +42,7 @@ import {
   formatDateRangeChip,
   latestIso,
   presetFromDate,
+  quickDatePresets,
   stages,
   suffix,
   usePublicQuery,
@@ -48,10 +52,10 @@ import {
   type AidSummary,
   type CaseSort,
   type CoverageSummary,
-  type DatePreset,
   type FiveLevel,
   type ProductTrack,
   type PublicCase,
+  type QuickDatePreset,
   type Shipment,
   type TrackTone,
   type Tracking,
@@ -255,10 +259,18 @@ function SearchForm({
   compact?: boolean;
 }) {
   const inputId = useId();
+  const expected = errorCode ?? filters.q;
+  const [value, setValue] = useState(expected);
+  const [prevExpected, setPrevExpected] = useState(expected);
+  if (prevExpected !== expected) {
+    setPrevExpected(expected);
+    setValue(expected);
+  }
+
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const input = event.currentTarget.elements.namedItem('term') as HTMLInputElement;
-    const term = input.value.trim();
+    const term = value.trim();
     const code = term.toUpperCase();
     if (code === errorCode || (/^(?:ALV|ENV)-/.test(code) && !validCode(code))) {
       input.setCustomValidity(
@@ -299,10 +311,13 @@ function SearchForm({
             id={inputId}
             name="term"
             type="search"
-            defaultValue={errorCode ?? filters.q}
+            value={value}
             maxLength={60}
             placeholder={compact ? 'Código, comunidad o zona' : 'ALV-… o ENV-…'}
-            onInput={(event) => event.currentTarget.setCustomValidity('')}
+            onChange={(event) => {
+              event.currentTarget.setCustomValidity('');
+              setValue(event.target.value);
+            }}
             autoComplete="off"
             required={!filters.q || Boolean(errorCode)}
           />
@@ -630,28 +645,57 @@ function MobileThumbNav({ onActiveTap }: { onActiveTap: () => void }) {
   );
 }
 
-function Directory({
-  filters,
-  target,
-  toolsOpen,
-  onToolsOpen,
-}: {
-  filters: Filters;
-  target: ReturnTarget;
-  toolsOpen: boolean;
-  onToolsOpen: (open: boolean) => void;
-}) {
+function Directory({ filters, target }: { filters: Filters; target: ReturnTarget }) {
   const tail = suffix(filters);
-  const result = usePublicQuery('/api/public/cases' + tail, validDirectory);
+  const result = usePublicQuery('/api/public/cases' + tail, validDirectory, 0, true);
   const { data } = result;
+  const isUpdating = Boolean(result.pending && data);
   useReturnFocus(target, !!data);
 
-  const toolsPanelId = useId();
+  const datePopoverId = useId();
+  const mobileSheetId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const desktopSentinelRef = useRef<HTMLDivElement>(null);
   const mobileSentinelRef = useRef<HTMLDivElement>(null);
+  const dateWrapRef = useRef<HTMLDivElement>(null);
+  const dateTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileTriggerRef = useRef<HTMLButtonElement>(null);
   const desktopStuck = useSentinelStuck(desktopSentinelRef);
   const mobileStuck = useSentinelStuck(mobileSentinelRef);
+
+  const [dateOpen, setDateOpen] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+
+  useEffect(() => {
+    if (!dateOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!dateWrapRef.current?.contains(event.target as Node)) setDateOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setDateOpen(false);
+        dateTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [dateOpen]);
+
+  useEffect(() => {
+    if (!mobileSheetOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMobileSheetOpen(false);
+        mobileTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileSheetOpen]);
 
   function change(next: Partial<Filters>) {
     const nextSuffix = suffix({ ...filters, page: 1, ...next });
@@ -675,27 +719,20 @@ function Directory({
   const hasAnyFilter = hasSearch || hasDate || hasStage || hasCustomSort;
   const toolsCount = (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
   const dateChip = formatDateRangeChip(filters.from, filters.to);
-  const detectedPreset = detectDatePreset(filters.from, filters.to);
-  const [customRangeOpen, setCustomRangeOpen] = useState(detectedPreset === 'custom');
-  const activePreset: DatePreset = customRangeOpen ? 'custom' : detectedPreset;
+  const activePreset = detectDatePreset(filters.from, filters.to);
 
-  function onDatePreset(nextPreset: DatePreset) {
+  function onQuickDate(nextPreset: QuickDatePreset, closePopover = false) {
     if (nextPreset === 'all') {
-      setCustomRangeOpen(false);
       change({ from: '', to: '' });
-      return;
+    } else {
+      change({ from: presetFromDate(nextPreset), to: '' });
     }
-    if (nextPreset === 'custom') {
-      setCustomRangeOpen(true);
-      return;
-    }
-    setCustomRangeOpen(false);
-    change({ from: presetFromDate(nextPreset), to: '' });
+    if (closePopover) setDateOpen(false);
   }
 
   function handleResetClick() {
-    setCustomRangeOpen(false);
-    onToolsOpen(false);
+    setDateOpen(false);
+    setMobileSheetOpen(false);
   }
 
   return (
@@ -754,39 +791,24 @@ function Directory({
               {hasSearch ? 'Resultados' : 'Solicitudes'}
               {data && <span className="rt-count"> ({num(data.pagination.total)})</span>}
             </h2>
+            {hasSearch && <span className="rt-filter-chip rt-search-chip">«{filters.q}»</span>}
           </div>
 
-          <button
-            type="button"
-            className="rt-tools-toggle"
-            aria-expanded={toolsOpen}
-            aria-controls={toolsPanelId}
-            data-active={toolsCount > 0 ? '' : undefined}
-            onClick={() => onToolsOpen(!toolsOpen)}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            <span>Orden y fecha</span>
-            {toolsCount > 0 && <span className="rt-tools-badge">{toolsCount}</span>}
-          </button>
-
-          {hasAnyFilter && (
-            <div className="rt-active-bar">
-              {hasSearch && <span className="rt-filter-chip rt-search-chip">«{filters.q}»</span>}
-              {hasCustomSort && (
-                <span className="rt-filter-chip rt-mobile-only-chip">
-                  {caseSorts[filters.sort]}
-                </span>
-              )}
-              {dateChip && <span className="rt-filter-chip rt-mobile-only-chip">{dateChip}</span>}
-              <Link className="rt-reset-btn" to="/rastrear" onClick={handleResetClick}>
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>Reiniciar filtros</span>
+          <div className="rt-head-right">
+            {hasAnyFilter && (
+              <Link
+                className="rt-reset-btn"
+                to="/rastrear"
+                aria-label="Reiniciar filtros"
+                title="Reiniciar filtros"
+                onClick={handleResetClick}
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+                <span className="rt-reset-label">Reiniciar filtros</span>
               </Link>
-            </div>
-          )}
+            )}
 
-          <div id={toolsPanelId} className="rt-tools-panel" data-open={toolsOpen ? '' : undefined}>
-            <div className="rt-list-tools">
+            <div className="rt-desktop-tools">
               <label className="rt-select-field">
                 <span>Orden</span>
                 <select
@@ -801,47 +823,97 @@ function Directory({
                   ))}
                 </select>
               </label>
-              <label className="rt-select-field">
-                <span>Fecha</span>
-                <select
+
+              <div className="rt-date-popover-wrap" ref={dateWrapRef}>
+                <span className="rt-field-label" aria-hidden="true">
+                  Fecha
+                </span>
+                <button
+                  ref={dateTriggerRef}
+                  type="button"
+                  className="rt-date-trigger"
                   aria-label="Filtrar solicitudes por fecha"
-                  value={activePreset}
-                  onChange={(event) => onDatePreset(event.target.value as DatePreset)}
+                  aria-expanded={dateOpen}
+                  aria-controls={datePopoverId}
+                  data-active={hasDate ? '' : undefined}
+                  onClick={() => setDateOpen((open) => !open)}
                 >
-                  {Object.entries(datePresets).map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {activePreset === 'custom' && (
-              <div
-                className="rt-date-range"
-                role="group"
-                aria-label="Rango personalizado de fechas"
-              >
-                <label className="rt-date-input">
-                  <span>Desde</span>
-                  <input
-                    type="date"
-                    value={filters.from}
-                    max={filters.to || undefined}
-                    onChange={(event) => change({ from: event.target.value })}
-                  />
-                </label>
-                <label className="rt-date-input">
-                  <span>Hasta</span>
-                  <input
-                    type="date"
-                    value={filters.to}
-                    min={filters.from || undefined}
-                    onChange={(event) => change({ to: event.target.value })}
-                  />
-                </label>
+                  <Calendar size={15} aria-hidden="true" />
+                  <span>{dateChip ?? 'Cualquier fecha'}</span>
+                  <ChevronDown size={15} aria-hidden="true" className="rt-chevron" />
+                </button>
+
+                {dateOpen && (
+                  <div
+                    id={datePopoverId}
+                    className="rt-date-popover"
+                    role="group"
+                    aria-label="Opciones de fecha"
+                  >
+                    <div className="rt-popover-presets">
+                      {quickDatePresets.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="rt-popover-preset"
+                          aria-pressed={activePreset === id}
+                          onClick={() => onQuickDate(id, true)}
+                        >
+                          <span>{datePresets[id]}</span>
+                          {activePreset === id && <Check size={15} aria-hidden="true" />}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="rt-popover-range">
+                      <span className="rt-popover-heading">Rango personalizado</span>
+                      <div className="rt-popover-inputs">
+                        <label className="rt-date-input">
+                          <span>Desde</span>
+                          <input
+                            type="date"
+                            value={filters.from}
+                            max={filters.to || undefined}
+                            onChange={(event) => change({ from: event.target.value })}
+                          />
+                        </label>
+                        <label className="rt-date-input">
+                          <span>Hasta</span>
+                          <input
+                            type="date"
+                            value={filters.to}
+                            min={filters.from || undefined}
+                            onChange={(event) => change({ to: event.target.value })}
+                          />
+                        </label>
+                      </div>
+                      <div className="rt-popover-foot">
+                        <button
+                          type="button"
+                          className="rt-sheet-done"
+                          onClick={() => setDateOpen(false)}
+                        >
+                          Listo
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
+
+            <button
+              ref={mobileTriggerRef}
+              type="button"
+              className="rt-tools-toggle"
+              aria-expanded={mobileSheetOpen}
+              aria-controls={mobileSheetId}
+              data-active={toolsCount > 0 ? '' : undefined}
+              onClick={() => setMobileSheetOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>Orden y fecha</span>
+              {toolsCount > 0 && <span className="rt-tools-badge">{toolsCount}</span>}
+            </button>
           </div>
         </div>
 
@@ -859,7 +931,11 @@ function Directory({
               return (
                 <>
                   {hasMetrics && <CoverageLegend />}
-                  <div className="rt-cases-table">
+                  <div
+                    className="rt-cases-table"
+                    data-loading={isUpdating ? '' : undefined}
+                    aria-busy={isUpdating || undefined}
+                  >
                     {hasMetrics && (
                       <div className="rt-cases-head" aria-hidden="true">
                         <span>Comunidad</span>
@@ -912,6 +988,123 @@ function Directory({
       </section>
 
       <MobileThumbNav onActiveTap={focusSearch} />
+
+      {mobileSheetOpen && (
+        <div
+          className="rt-sheet-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setMobileSheetOpen(false);
+              mobileTriggerRef.current?.focus();
+            }
+          }}
+        >
+          <div
+            id={mobileSheetId}
+            className="rt-mobile-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ordenar y filtrar por fecha"
+          >
+            <div className="rt-sheet-head">
+              <h3>Ordenar y filtrar</h3>
+              <button
+                type="button"
+                className="rt-sheet-close"
+                aria-label="Cerrar"
+                onClick={() => {
+                  setMobileSheetOpen(false);
+                  mobileTriggerRef.current?.focus();
+                }}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="rt-sheet-section">
+              <span className="rt-popover-heading">Orden</span>
+              <div className="rt-sheet-chips" role="group" aria-label="Ordenar por fecha">
+                {Object.entries(caseSorts).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="rt-sheet-chip"
+                    aria-pressed={filters.sort === id}
+                    onClick={() => change({ sort: id as CaseSort })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rt-sheet-section">
+              <span className="rt-popover-heading">Fecha</span>
+              <div className="rt-sheet-chips" role="group" aria-label="Rango rápido de fechas">
+                {quickDatePresets.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className="rt-sheet-chip"
+                    aria-pressed={activePreset === id}
+                    onClick={() => onQuickDate(id)}
+                  >
+                    {datePresets[id]}
+                  </button>
+                ))}
+              </div>
+              <div className="rt-popover-inputs">
+                <label className="rt-date-input">
+                  <span>Desde</span>
+                  <input
+                    type="date"
+                    value={filters.from}
+                    max={filters.to || undefined}
+                    onChange={(event) => change({ from: event.target.value })}
+                  />
+                </label>
+                <label className="rt-date-input">
+                  <span>Hasta</span>
+                  <input
+                    type="date"
+                    value={filters.to}
+                    min={filters.from || undefined}
+                    onChange={(event) => change({ to: event.target.value })}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="rt-sheet-foot">
+              {hasAnyFilter ? (
+                <button
+                  type="button"
+                  className="rt-sheet-reset"
+                  onClick={() => {
+                    handleResetClick();
+                    navigate('/rastrear');
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>Limpiar todo</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                className="rt-sheet-done"
+                onClick={() => {
+                  setMobileSheetOpen(false);
+                  mobileTriggerRef.current?.focus();
+                }}
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1675,7 +1868,6 @@ function Detail({
 export default function PublicTracking({ code, search }: { code?: string; search: string }) {
   const target = useRef<string | null>(null);
   const aidsPageRef = useRef<number>(1);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const filters = directoryFilters(search);
   const selected = (code || new URLSearchParams(search).get('codigo') || '').trim().toUpperCase();
   const [fromList, setFromList] = useState(!selected);
@@ -1692,7 +1884,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
 
   return selected ? (
     <Detail
-      key={selected + suffix(filters)}
+      key={selected}
       code={selected}
       search={search}
       filters={filters}
@@ -1702,13 +1894,7 @@ export default function PublicTracking({ code, search }: { code?: string; search
     />
   ) : (
     <Shell>
-      <Directory
-        key={suffix(filters)}
-        filters={filters}
-        target={target}
-        toolsOpen={toolsOpen}
-        onToolsOpen={setToolsOpen}
-      />
+      <Directory filters={filters} target={target} />
     </Shell>
   );
 }

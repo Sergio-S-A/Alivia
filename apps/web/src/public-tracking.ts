@@ -940,6 +940,9 @@ export const datePresets = {
   custom: 'Elegir rango…',
 } as const;
 
+export const quickDatePresets = ['all', '7d', '30d', '90d'] as const;
+export type QuickDatePreset = (typeof quickDatePresets)[number];
+
 export type DatePreset = keyof typeof datePresets;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -1165,11 +1168,12 @@ interface Snapshot<T> {
   pending: boolean;
 }
 
-// The view is keyed by its public URL. Never retain one case under another code.
+// The view is keyed by its public URL for detail pages; directory queries may keep previous data across filter changes.
 export function usePublicQuery<T>(
   url: string | null,
   validate: (data: T, endpoint: string) => boolean,
   interval = 0,
+  keepPrevious = false,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot<T>>(
     url ? { pending: true } : { pending: false, issue: 'invalid' },
@@ -1209,7 +1213,11 @@ export function usePublicQuery<T>(
       if (!navigator.onLine) return offline();
       const controller = new AbortController();
       active = controller;
-      setSnapshot((previous) => ({ ...previous, pending: true }));
+      setSnapshot((previous) =>
+        keepPrevious
+          ? { ...previous, pending: true, issue: undefined }
+          : { ...previous, pending: true },
+      );
       const timer = window.setTimeout(() => {
         if (!controller.signal.aborted) {
           controller.abort();
@@ -1249,6 +1257,6 @@ export function usePublicQuery<T>(
       window.removeEventListener('online', resume);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [url, attempt, validate, interval]);
+  }, [url, attempt, validate, interval, keepPrevious]);
   return { ...snapshot, retry: () => setAttempt((v) => v + 1) };
 }

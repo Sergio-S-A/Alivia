@@ -1551,7 +1551,7 @@ it('renders summed coverage bars and honest summaries in the /rastrear directory
   expect(screen.queryByText(/observacion/i)).toBeNull();
 });
 
-it('supports sorting and date presets or custom date ranges while preserving URL context', async () => {
+it('supports sorting, floating date popover, and mobile filter sheet while preserving URL context', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
   get(directory);
@@ -1573,11 +1573,9 @@ it('supports sorting and date presets or custom date ranges while preserving URL
     '/rastrear/' + alv + '?stage=transit&sort=oldest&from=2026-12-01&to=2026-12-10',
   );
 
-  const toggle = screen.getByRole('button', { name: /Orden y fecha/ });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(toggle.textContent).toContain('2');
-  fireEvent.click(toggle);
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
+    '/rastrear',
+  );
 
   const sortSelect = screen.getByLabelText('Ordenar solicitudes por fecha') as HTMLSelectElement;
   expect(sortSelect.value).toBe('oldest');
@@ -1587,29 +1585,50 @@ it('supports sorting and date presets or custom date ranges while preserving URL
     false,
   );
 
-  const dateSelect = screen.getByLabelText('Filtrar solicitudes por fecha') as HTMLSelectElement;
-  expect(dateSelect.value).toBe('custom');
-  expect((screen.getByLabelText('Desde') as HTMLInputElement).value).toBe('2026-12-01');
-  expect((screen.getByLabelText('Hasta') as HTMLInputElement).value).toBe('2026-12-10');
+  // Desktop floating Fecha popover opens without inline range shifting layout.
+  const dateBtn = screen.getByRole('button', { name: 'Filtrar solicitudes por fecha' });
+  expect(dateBtn.getAttribute('aria-expanded')).toBe('false');
+  expect(dateBtn.textContent).toMatch(/1 dic.*10 dic/);
+  expect(screen.queryByLabelText('Desde')).toBeNull();
 
-  fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-05' } });
+  fireEvent.click(dateBtn);
+  expect(dateBtn.getAttribute('aria-expanded')).toBe('true');
+  const popover = screen.getByRole('group', { name: 'Opciones de fecha' });
+  expect((within(popover).getByLabelText('Desde') as HTMLInputElement).value).toBe('2026-12-01');
+  expect((within(popover).getByLabelText('Hasta') as HTMLInputElement).value).toBe('2026-12-10');
+
+  fireEvent.change(within(popover).getByLabelText('Desde'), { target: { value: '2026-12-05' } });
   expect(go).toHaveBeenLastCalledWith(
     '/rastrear?stage=transit&sort=oldest&from=2026-12-05&to=2026-12-10',
     false,
   );
 
-  expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
-    '/rastrear',
-  );
-
-  fireEvent.change(dateSelect, { target: { value: 'all' } });
+  fireEvent.click(within(popover).getByRole('button', { name: 'Cualquier fecha' }));
   expect(go).toHaveBeenLastCalledWith('/rastrear?stage=transit&sort=oldest', false);
+  expect(dateBtn.getAttribute('aria-expanded')).toBe('false');
 
-  fireEvent.change(dateSelect, { target: { value: '7d' } });
+  fireEvent.click(dateBtn);
+  fireEvent.click(screen.getByRole('button', { name: 'Últimos 7 días' }));
   expect(go).toHaveBeenLastCalledWith(
     `/rastrear?stage=transit&sort=oldest&from=${presetFromDate('7d')}`,
     false,
   );
+
+  // Mobile floating bottom sheet opens via Orden y fecha and closes with Escape or Listo.
+  const toggle = screen.getByRole('button', { name: /Orden y fecha/ });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(toggle.textContent).toContain('2');
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const dialog = screen.getByRole('dialog', { name: 'Ordenar y filtrar por fecha' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Última actividad' }));
+  expect(go).toHaveBeenLastCalledWith(
+    '/rastrear?stage=transit&sort=updated&from=2026-12-01&to=2026-12-10',
+    false,
+  );
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Listo' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+
   expect(presetFromDate('7d')).toBe('2026-12-09');
   expect(detectDatePreset('2026-12-09', '')).toBe('7d');
   expect(detectDatePreset('2026-12-01', '2026-12-10')).toBe('custom');
@@ -1624,11 +1643,6 @@ it('supports sorting and date presets or custom date ranges while preserving URL
   await tick(0);
   expect(screen.queryByRole('link', { name: 'Reiniciar filtros' })).toBeNull();
   expect(screen.queryByLabelText('Desde')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Filtrar solicitudes por fecha'), {
-    target: { value: 'custom' },
-  });
-  expect(screen.getByLabelText('Desde')).toBeTruthy();
-  expect(screen.getByLabelText('Hasta')).toBeTruthy();
 
   // Invalid date parameters are safely dropped from parsed filters.
   const sanitized = directoryFilters('?sort=bogus&from=2026-02-31&to=not-a-date');
@@ -1636,4 +1650,41 @@ it('supports sorting and date presets or custom date ranges while preserving URL
   expect(sanitized.from).toBe('');
   expect(sanitized.to).toBe('');
   expect(suffix(sanitized)).toBe('');
+});
+
+it('keeps directory mounted and shows previous items without white flash while switching filters', async () => {
+  let resolveSecond!: (response: Response) => void;
+  const second = new Promise<Response>((resolve) => {
+    resolveSecond = resolve;
+  });
+  const fetchSpy = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(directory))
+    .mockReturnValueOnce(second);
+  vi.stubGlobal('fetch', fetchSpy);
+
+  const { rerender } = render(<PublicTracking search="" />);
+  const initialHeading = await screen.findByRole('heading', { name: 'Solicitudes (1)' });
+  const initialSearch = screen.getByRole('searchbox') as HTMLInputElement;
+
+  rerender(<PublicTracking search="?stage=open" />);
+
+  // Directory stays mounted (same DOM nodes) and previous row stays visible while pending.
+  expect(screen.getByRole('searchbox')).toBe(initialSearch);
+  expect(screen.getByRole('heading', { name: 'Solicitudes (1)' })).toBe(initialHeading);
+  expect(screen.getByRole('link', { name: /Distrito de Castilla/ })).toBeTruthy();
+  expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBe('true');
+
+  await act(async () => {
+    resolveSecond(
+      Response.json({
+        ...directory,
+        items: [{ ...directory.items[0], code: 'ALV-888888', communityName: 'Comunidad Nueva' }],
+      }),
+    );
+    await second;
+  });
+
+  expect(await screen.findByRole('link', { name: /Comunidad Nueva/ })).toBeTruthy();
+  expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBeNull();
 });
