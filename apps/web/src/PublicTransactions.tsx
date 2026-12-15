@@ -265,11 +265,13 @@ function MovementDetail({ item }: { item: MovementRow }) {
   }
 
   return (
-    <p className="mv-product-line">
-      <strong className="mv-qty">{num(qty)}</strong>{' '}
-      <span className="mv-product-name">{item.productName}</span>
-      {unit && <span className="mv-unit"> · {unit}</span>}
-    </p>
+    <div className="mv-product-block">
+      <p className="mv-product-line">
+        <strong className="mv-qty">{num(qty)}</strong>{' '}
+        <span className="mv-product-name">{item.productName}</span>
+      </p>
+      {unit && <p className="mv-unit-line">{unit}</p>}
+    </div>
   );
 }
 
@@ -292,17 +294,14 @@ function MovementItem({
   return (
     <li className="tx-row">
       <article className="mv-entry">
-        <div className="mv-what">
-          <div className="mv-head-row">
-            <span className="mv-cat" data-cat={item.category}>
-              {item.categoryLabel}
-            </span>
-            <h3>{item.actionLabel}</h3>
-          </div>
-          <div className="mv-place">
-            <span className="mv-community">{placeTitle}</span>
-            {territory && <span className="rt-meta">{territory}</span>}
-          </div>
+        <span className="mv-cat" data-cat={item.category}>
+          {item.categoryLabel}
+        </span>
+        <h3 className="mv-action">{item.actionLabel}</h3>
+
+        <div className="mv-place">
+          <span className="mv-community">{placeTitle}</span>
+          {territory && <span className="rt-meta">{territory}</span>}
         </div>
 
         <div className="mv-detail">
@@ -310,23 +309,28 @@ function MovementItem({
         </div>
 
         {item.code && (
-          <div className="mv-code-row">
-            <code className="mv-code" title={item.code}>
-              {shortCode(item.code)}
-            </code>
+          <div className="mv-code-cell">
             <button
               type="button"
-              className="mv-copy-btn"
+              className="mv-code-chip"
+              title={copied ? 'Código copiado' : `Copiar código ${item.code}`}
               aria-label={copied ? `Código ${item.code} copiado` : `Copiar código ${item.code}`}
               data-copied={copied ? '' : undefined}
               onClick={() => onCopy(item.id, item.code!)}
             >
               {copied ? (
-                <Check size={13} aria-hidden="true" />
+                <span className="mv-chip-done">
+                  <Check size={14} aria-hidden="true" />
+                  <span>Copiado</span>
+                </span>
               ) : (
-                <Copy size={13} aria-hidden="true" />
+                <>
+                  <code className="mv-code-text">{shortCode(item.code)}</code>
+                  <span className="mv-chip-icon" aria-hidden="true">
+                    <Copy size={13} />
+                  </span>
+                </>
               )}
-              <span>{copied ? 'Copiado' : 'Copiar'}</span>
             </button>
           </div>
         )}
@@ -531,8 +535,8 @@ export default function PublicTransactions({ search }: { search: string }) {
                 </span>
               </h1>
               <p className="rt-intro-text">
-                Bitácora pública paso a paso: cada producto solicitado, reservado, trasladado y
-                entregado.
+                Bitácora pública paso a paso. Copia un código ALV (solicitud) o ENV (envío) para
+                buscarlo en Solicitudes.
               </p>
             </div>
             <a
@@ -776,8 +780,9 @@ export default function PublicTransactions({ search }: { search: string }) {
                     aria-busy={isUpdating || undefined}
                   >
                     <div className="mv-head" aria-hidden="true">
-                      <span>Movimiento y comunidad</span>
-                      <span>Detalle</span>
+                      <span>Movimiento</span>
+                      <span>Comunidad</span>
+                      <span>Producto</span>
                       <span>Código</span>
                       <span className="mv-head-when">Fecha (Perú)</span>
                     </div>

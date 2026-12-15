@@ -28,11 +28,11 @@ const INCIDENT_ACTION_LABELS: Record<string, string> = {
 };
 
 const AUDIT_PUBLIC_MAP: Record<string, { category: string; label: string }> = {
-  SOLICITUD_PRESENTADA: { category: 'solicitudes', label: 'Nueva solicitud' },
-  SOLICITUD_CORREGIDA: { category: 'solicitudes', label: 'Solicitud actualizada' },
+  SOLICITUD_PRESENTADA: { category: 'solicitudes', label: 'Pedido registrado' },
+  SOLICITUD_CORREGIDA: { category: 'solicitudes', label: 'Pedido actualizado' },
   PROPUESTA_APROBADA_Y_RESERVADA: { category: 'aportes', label: 'Ayuda reservada' },
   APORTE_ELEGIDO_Y_RESERVADO: { category: 'aportes', label: 'Ayuda reservada' },
-  APORTE_PREPARADO: { category: 'aportes', label: 'Ayuda lista para recojo' },
+  APORTE_PREPARADO: { category: 'aportes', label: 'Lista para recojo' },
   RESERVA_LIBERADA: { category: 'incidencias', label: 'Reserva cancelada' },
   ENTREGA_ASUMIDA: { category: 'traslados', label: 'Brigada asignada' },
   ASIGNACION_ANTERIOR_ACEPTADA: { category: 'traslados', label: 'Brigada asignada' },
@@ -41,13 +41,13 @@ const AUDIT_PUBLIC_MAP: Record<string, { category: string; label: string }> = {
   RETIRO_IMPOSIBLE: { category: 'incidencias', label: 'No se pudo recoger la ayuda' },
   LLEGADA_REGISTRADA: { category: 'traslados', label: 'Llegó a la comunidad' },
   ACCEPT_HANDOFF: { category: 'traslados', label: 'Cambio de brigada en ruta' },
-  RESUME_DISPATCH: { category: 'traslados', label: 'Traslado reanudado' },
-  RECEPCION_CONFORME: { category: 'entregas', label: 'Entrega confirmada' },
+  RESUME_DISPATCH: { category: 'traslados', label: 'En camino nuevamente' },
+  RECEPCION_CONFORME: { category: 'entregas', label: 'Recibida conforme' },
   RECEPCION_CON_OBSERVACIONES: {
     category: 'entregas',
-    label: 'Entrega con observaciones',
+    label: 'Con observaciones',
   },
-  RECEPCION_PARCIAL: { category: 'entregas', label: 'Entrega en verificación' },
+  RECEPCION_PARCIAL: { category: 'entregas', label: 'En verificación' },
   DISPATCH_INCIDENT: { category: 'incidencias', label: 'Traslado detenido' },
   REQUEST_RETURN: { category: 'incidencias', label: 'Devolución en camino' },
   ACCEPT_RETURN: { category: 'incidencias', label: 'Ayuda devuelta al almacén' },

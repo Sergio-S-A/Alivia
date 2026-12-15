@@ -13,7 +13,7 @@ const sampleMovements = {
       category: 'entregas',
       categoryLabel: 'Entrega',
       type: 'RECEPCION_CON_OBSERVACIONES',
-      actionLabel: 'Entrega con observaciones',
+      actionLabel: 'Con observaciones',
       code: 'ENV-00000001',
       trackCode: 'ALV-00000001',
       communityName: 'Comunidad San Jacinto',
@@ -28,7 +28,7 @@ const sampleMovements = {
       releasedQuantity: 0,
       summary: '17 Agua potable recibidos · 3 con observaciones',
       units: 17,
-      status: 'Entrega con observaciones',
+      status: 'Con observaciones',
       hasDifference: true,
     },
     {
@@ -37,7 +37,7 @@ const sampleMovements = {
       category: 'entregas',
       categoryLabel: 'Entrega',
       type: 'RECEPCION_PARCIAL',
-      actionLabel: 'Entrega en verificación',
+      actionLabel: 'En verificación',
       code: 'ENV-00000002',
       trackCode: 'ALV-00000001',
       communityName: 'Comunidad San Jacinto',
@@ -52,7 +52,7 @@ const sampleMovements = {
       releasedQuantity: 0,
       summary: '12 de 20 Agua potable verificados',
       units: 12,
-      status: 'Entrega en verificación',
+      status: 'En verificación',
       hasDifference: false,
     },
     {
@@ -61,7 +61,7 @@ const sampleMovements = {
       category: 'solicitudes',
       categoryLabel: 'Solicitud',
       type: 'SOLICITUD_PRESENTADA',
-      actionLabel: 'Nueva solicitud',
+      actionLabel: 'Pedido registrado',
       code: 'ALV-00000001',
       trackCode: 'ALV-00000001',
       communityName: 'Comunidad San José',
@@ -76,7 +76,7 @@ const sampleMovements = {
       releasedQuantity: 0,
       summary: '40 Kit alimentario',
       units: 40,
-      status: 'Nueva solicitud',
+      status: 'Pedido registrado',
       hasDifference: false,
     },
   ],
@@ -126,8 +126,13 @@ it('renders 1-row-per-product read-only movement log with Peru timestamp, Reserv
   const list = screen.getByRole('list', { name: /Movimientos/ });
   expect(within(list).queryAllByRole('link')).toHaveLength(0);
 
+  const headCols = Array.from(document.querySelectorAll('.mv-head span')).map((el) =>
+    el.textContent?.trim(),
+  );
+  expect(headCols).toEqual(['Movimiento', 'Comunidad', 'Producto', 'Código', 'Fecha (Perú)']);
+
   const [deliveryRow, partialRow, requestRow] = within(list).getAllByRole('article');
-  expect(deliveryRow.textContent).toContain('Entrega con observaciones');
+  expect(deliveryRow.textContent).toContain('Con observaciones');
   expect(deliveryRow.textContent).toContain('Comunidad San Jacinto');
   expect(deliveryRow.textContent).toContain('La Union, Piura');
   expect(deliveryRow.textContent).toContain('Agua potable');
@@ -137,10 +142,10 @@ it('renders 1-row-per-product read-only movement log with Peru timestamp, Reserv
   expect(deliveryRow.textContent).toContain('ENV-00000001');
   expect(deliveryRow.textContent).toMatch(/14 dic.*21:07/);
 
-  expect(partialRow.textContent).toContain('Entrega en verificación');
+  expect(partialRow.textContent).toContain('En verificación');
   expect(partialRow.textContent).toContain('12 de 20 verificados');
 
-  expect(requestRow.textContent).toContain('Nueva solicitud');
+  expect(requestRow.textContent).toContain('Pedido registrado');
   expect(requestRow.textContent).toContain('Chulucanas, Morropon · Piura');
   expect(requestRow.textContent).toContain('40 Kit alimentario');
   expect(requestRow.textContent).not.toContain('· kit');
