@@ -12,6 +12,12 @@ test('negocia br y gzip respetando pesos q=0', () => {
   assert.equal(acceptsBrotli('gzip, deflate'), false);
   assert.equal(acceptsGzip('gzip;q=0.8, br;q=1'), true);
   assert.equal(acceptsGzip('gzip;q=0'), false);
+
+  const started = performance.now();
+  const hostile = `br;q=0.${'1'.repeat(10000)}x`;
+  assert.equal(acceptsBrotli(hostile), false);
+  assert.equal(acceptsGzip(hostile), false);
+  assert.ok(performance.now() - started < 25, 'Accept-Encoding parsing must be linear time');
 });
 
 test('genera Brotli, Gzip e inyecta precarga del hero solo en portada /', () => {

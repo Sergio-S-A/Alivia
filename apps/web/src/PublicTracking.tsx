@@ -1669,11 +1669,20 @@ function Detail({
   const areaLabel = formatTerritory(district, province, department, Boolean(community));
   const start = [data.createdAt, data.steps[0]?.at].find(isValidIso) ?? null;
   const tracks = buildProductTracks(data);
+  const openActiveDispatches = data.dispatches.filter(
+    (d) => !closedWithoutReceipt(d) && !d.confirmedAt,
+  );
   const allComplete =
     tracks.length > 0 &&
-    tracks.every((t) => t.receivedCount >= t.item.requested && t.progressPercent === 100) &&
-    data.dispatches.length > 0 &&
-    data.dispatches.every((d) => Boolean(d.confirmedAt) && d.receiptState === 'CONFORME');
+    tracks.every(
+      (t) =>
+        t.receivedCount >= t.item.requested &&
+        t.item.differences === 0 &&
+        t.progressPercent === 100,
+    ) &&
+    openActiveDispatches.length === 0 &&
+    (data.commitments?.length ?? 0) === 0 &&
+    data.dispatches.some((d) => Boolean(d.confirmedAt));
   const rawDeliveredAt = allComplete ? latestIso(data.dispatches.map((d) => d.confirmedAt)) : null;
   const deliveredAt =
     rawDeliveredAt && (!start || Date.parse(rawDeliveredAt) >= Date.parse(start))

@@ -1139,24 +1139,26 @@ export default function App() {
           </div>
         )}
         {isLoginRoute(path) ? (
-          <Suspense fallback={<PageLoading />}>
-            <Login
-              search={search}
-              pathname={path}
-              onLogin={async (user) => {
-                clearReadCache();
-                setSessionNotice(false);
-                setError(null);
-                setLoading(true);
-                if (user) {
-                  refreshVersion.current++;
-                  navigate(homePathFor(user), true);
-                  return;
-                }
-                await refresh();
-              }}
-            />
-          </Suspense>
+          <PageBoundary path={path}>
+            <Suspense fallback={<PageLoading />}>
+              <Login
+                search={search}
+                pathname={path}
+                onLogin={async (user) => {
+                  clearReadCache();
+                  setSessionNotice(false);
+                  setError(null);
+                  setLoading(true);
+                  if (user) {
+                    refreshVersion.current++;
+                    navigate(homePathFor(user), true);
+                    return;
+                  }
+                  await refresh();
+                }}
+              />
+            </Suspense>
+          </PageBoundary>
         ) : onProtectedRoute ? null : (
           <main className="public-missing">
             <Brand />

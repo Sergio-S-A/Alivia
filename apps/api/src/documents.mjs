@@ -8,7 +8,11 @@ const context = (d) =>
       ? 'Emergencia Piura 2017'
       : 'Registro de despacho';
 const safeCell = (value) =>
-  typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  typeof value === 'string' &&
+  value.length > 0 &&
+  (value.charCodeAt(0) < 0x20 || /^\s*[=+\-@|]/.test(value))
+    ? `'${value}`
+    : value;
 export async function manifest(d, dispatch, receipt) {
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();

@@ -720,9 +720,12 @@ export function buildProductTracks(data: Tracking): ProductTrack[] {
         const line = dispatch.lines.find((l) => l.productId === item.productId);
         if (!line || line.quantity <= 0) continue;
         const closed = closedWithoutReceipt(dispatch);
-        if (!closed) activeCovered += line.quantity;
-        if (dispatch.state === 'INTERRUMPIDO' && !closed) interruptedUnits += line.quantity;
-        if (dispatch.confirmedAt && dispatch.receiptState !== 'PARCIAL') hasFinalReceipt = true;
+        const isFinal = Boolean(dispatch.confirmedAt && dispatch.receiptState !== 'PARCIAL');
+        if (!closed && !isFinal) activeCovered += line.quantity;
+        if (dispatch.state === 'INTERRUMPIDO' && !closed && !isFinal) {
+          interruptedUnits += line.quantity;
+        }
+        if (isFinal) hasFinalReceipt = true;
         if (dispatch.receiptState === 'PARCIAL' && !closed) {
           partialLineTotal += line.quantity;
           if (line.confirmed !== undefined) {
@@ -776,8 +779,6 @@ export function buildProductTracks(data: Tracking): ProductTrack[] {
 
       entries.sort((a, b) => a.priority - b.priority);
 
-      activeCovered = Math.max(activeCovered, item.confirmed + item.differences);
-      const waiting = Math.max(0, item.requested - activeCovered);
       const counting = productDispatches.some((s) => s.receiptState === 'PARCIAL');
       const awaiting = productDispatches.some(
         (s) => s.withdrawnAt && !s.confirmedAt && !closedWithoutReceipt(s),
@@ -796,12 +797,18 @@ export function buildProductTracks(data: Tracking): ProductTrack[] {
             : item.confirmed
         : 0;
       const finalConfirmed = Math.max(0, item.confirmed - partialVerified);
+      const finalDiff = hasFinalReceipt ? Math.max(0, item.differences - partialLineDiff) : 0;
       const partialPending = counting
         ? Math.max(0, partialLineTotal - partialVerified - partialLineDiff)
         : 0;
+      const totalCovered = Math.max(
+        finalConfirmed + finalDiff + Math.max(activeCovered, partialVerified + partialLineDiff),
+        item.confirmed + item.differences,
+      );
+      const waiting = Math.max(0, item.requested - totalCovered);
       const inAttention = Math.max(
         0,
-        activeCovered -
+        totalCovered -
           finalConfirmed -
           partialVerified -
           partialPending -

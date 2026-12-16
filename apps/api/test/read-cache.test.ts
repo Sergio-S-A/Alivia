@@ -140,3 +140,85 @@ test('/api/live touches zero DB queries and /api/territory/* serves cacheable re
     await app.close();
   }
 });
+
+test('createPublicCache prevents stale cache poisoning across concurrent invalidation and supports RFC 9110 ETag lists', async () => {
+  let stamp = { revision: '10', installation: 'inst-1' };
+  const db = fakePool(() => stamp);
+  const cache = createPublicCache({ ttlMs: 5_000, maxEntries: 8 });
+
+  let resolveOld!: () => void;
+  const oldStarted = new Promise<void>((resolve) => {
+    setTimeout(resolve, 10);
+  });
+  const oldGate = new Promise<void>((resolve) => {
+    resolveOld = resolve;
+  });
+
+  // Request A begins computing on stamp rev=10
+  const reqA = cache.serve('summary', undefined, db.pool, async () => {
+    const captured = { ...stamp };
+    await oldGate;
+    return { payload: { rev: captured.revision }, stamp: captured };
+  });
+  await oldStarted;
+
+  // Mutation commits rev=11 and invalidates cache while Request A is still running
+  stamp = { revision: '11', installation: 'inst-1' };
+  cache.invalidate();
+
+  // Request A finishes late with stale rev=10
+  resolveOld();
+  const resA = await reqA;
+  assert.equal(resA.status, 'ok');
+  assert.equal(JSON.parse(resA.body).rev, '10');
+
+  // Next read within TTL must NOT see poisoned rev=10; must compute and serve rev=11
+  const resB = await cache.serve('summary', undefined, db.pool, async () => ({
+    payload: { rev: stamp.revision },
+    stamp: { ...stamp },
+  }));
+  assert.equal(resB.status, 'ok');
+  assert.equal(JSON.parse(resB.body).rev, '11');
+
+  // Multi-ETag If-None-Match list matches cleanly per RFC 9110
+  const list304 = await cache.serve(
+    'summary',
+    `"unrelated-tag", ${resB.etag}, W/"another"`,
+    db.pool,
+    async () => {
+      throw new Error('Should short-circuit 304');
+    },
+  );
+  assert.equal(list304.status, 'not_modified');
+  assert.equal(list304.etag, resB.etag);
+});
+
+test('/api/public/* rejects invalid enum/date query params to prevent cache-key eviction DoS', async () => {
+  const mockPool = {
+    async query() {
+      throw new Error('DB should not be queried for invalid query params');
+    },
+  } as unknown as Pool;
+
+  const app = await buildApp({
+    pool: mockPool,
+    origin: 'http://127.0.0.1:4191',
+    invitationSecret: 'test-invitation-secret-at-least-32-chars',
+  });
+
+  try {
+    for (const url of [
+      '/api/public/cases?stage=bogus',
+      '/api/public/cases?pageSize=99',
+      '/api/public/cases?from=2026-02-31',
+      '/api/public/transactions?category=unknown',
+      '/api/public/transactions?sort=updated',
+      '/api/public/transactions?to=2026-13-01',
+    ]) {
+      const res = await app.inject({ method: 'GET', url });
+      assert.equal(res.statusCode, 422, `Expected 422 for ${url}`);
+    }
+  } finally {
+    await app.close();
+  }
+});

@@ -248,6 +248,11 @@ export async function reportIncident(
 ) {
   const { row, assignment } = await brigadeDispatch(db, actor, id, input.version);
   if (closed.includes(row.state)) fail(409, 'El traslado ya está cerrado.');
+  const { rows: finalReceipt } = await db.query(
+    'SELECT 1 FROM logistics.receipts WHERE dispatch_id=$1 AND final LIMIT 1',
+    [id],
+  );
+  if (finalReceipt.length) fail(409, 'El traslado ya tiene recepción final confirmada.');
   const pause = ['EN_TRANSITO', 'AUTORIZADO'].includes(row.state);
   await db.query(
     `UPDATE logistics.dispatches SET state=CASE WHEN $2 THEN 'INTERRUMPIDO' ELSE state END,

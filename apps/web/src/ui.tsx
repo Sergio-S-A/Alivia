@@ -11,18 +11,17 @@ import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Info, Loader2, X } fr
 import type { Data, Line, Dispatch, Receipt, Audit } from './types';
 import { ApiError } from './api';
 import { lockScroll } from './scroll-lock';
-import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
 import { configureNavigation, navigate, Link } from './navigation';
 export { configureNavigation, navigate, Link };
 
 export function shortCode(
   code: string | undefined,
-  kind: 'request' | 'dispatch' = 'request',
-  id?: string,
+  _kind: 'request' | 'dispatch' = 'request',
+  _id?: string,
 ) {
   if (!code) return '';
-  if (code.length > 16 && /^(?:ALV|ENV)-[A-F0-9]{16,}$/i.test(code)) {
-    return id ? publicTrackingCode(kind, id) : code.slice(0, 10);
+  if (code.length > 16) {
+    return code.slice(0, 8) + '…' + code.slice(-4);
   }
   return code;
 }

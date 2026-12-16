@@ -26,6 +26,7 @@ import {
   withdrawDispatch,
 } from '../src/modules/dispatch/repository.ts';
 import { authorizeReplacement, receiveDispatch } from '../src/modules/receipts/repository.ts';
+import { receiptDocument } from '../src/modules/transparency/read.ts';
 import {
   publicTransactionsToCsv,
   queryPublicCasesSql,
@@ -688,6 +689,253 @@ test(
 
       const incidentsText = JSON.stringify(incidents);
       assert.ok(!/confidencial|secreto/.test(incidentsText));
+
+      // Lote 1 regressions:
+      // 1) Receipt document export uses ENV-00000001 public_code (not raw dispatch UUID)
+      const doc = await receiptDocument(pool, com, receipt1.id, false);
+      assert.equal(doc.code, dispatch1Code);
+
+      // 2) reportIncident is rejected with 409 after a final receipt exists
+      const {
+        rows: [disp1Latest],
+      } = await pool.query<{ version: number }>(
+        'SELECT version FROM logistics.dispatches WHERE id=$1',
+        [disp1.id],
+      );
+      await assert.rejects(
+        () =>
+          transaction(pool, (db) =>
+            reportIncident(db, bri, disp1.id, {
+              version: disp1Latest.version,
+              kind: 'INTERRUPCION',
+              location: 'Ruta',
+              reason: 'Post-final',
+            }),
+          ),
+        (err: unknown) => {
+          const apiErr = err as { statusCode?: number; message?: string };
+          return (
+            apiErr?.statusCode === 409 &&
+            Boolean(apiErr.message?.includes('recepción final confirmada'))
+          );
+        },
+      );
+
+      // 3) RETIRO_IMPOSIBLE dispatch keeps its planned lines in /api/public/track/:code
+      const trackReq2 = await queryPublicTrackingSql(pool, req2.code);
+      assert.ok(trackReq2);
+      const impossibleDisp = trackReq2.dispatches.find((d) => d.code === dispImp.code);
+      assert.ok(impossibleDisp);
+      assert.equal(impossibleDisp.lines.length, 1);
+      assert.equal(impossibleDisp.lines[0].quantity, 10);
+
+      // 4) Authorized replacement frees waiting units and, once delivered conformingly, promotes req1 to 'delivered' with receiptConfirmedAt
+      const req1WaitingCase = (await queryPublicCasesSql(pool, { q: req1.code })).items.find(
+        (item) => item.code === req1.code,
+      );
+      assert.ok(req1WaitingCase);
+      assert.equal(req1WaitingCase.unitsConfirmed, 18);
+      assert.equal(req1WaitingCase.unitsDifferences, 0);
+      assert.equal(req1WaitingCase.unitsWaiting, 2);
+      assert.equal(req1WaitingCase.stageBucket, 'transit');
+
+      const assignRep = await transaction(pool, (db) =>
+        commit(db, ngo, req1.id, {
+          warehouseId: wh.id,
+          version: req1.version,
+          lines: [{ productId: 'agua', quantity: 2 }],
+        }),
+      );
+      const prepRep = await transaction(pool, (db) =>
+        prepareAssignment(db, ngo, assignRep.id, { version: assignRep.version, confirmed: true }),
+      );
+      const dispRep = await transaction(pool, (db) =>
+        claimDispatch(db, bri, assignRep.id, { version: prepRep.version, capacityConfirmed: true }),
+      );
+      const verRep = await transaction(pool, (db) =>
+        verifyDispatchRoute(db, bri, dispRep.id, {
+          version: dispRep.version,
+          available: true,
+          source: 'Campo',
+          location: 'Vía',
+        }),
+      );
+      const withRep = await transaction(pool, (db) =>
+        withdrawDispatch(db, bri, dispRep.id, { version: verRep.version, complete: true }),
+      );
+      await transaction(pool, (db) =>
+        registerArrival(db, bri, dispRep.id, { version: withRep.version, location: 'Comunidad' }),
+      );
+      await tick();
+      await transaction(pool, (db) =>
+        receiveDispatch(db, com, dispRep.id, {
+          version: 0,
+          final: true,
+          observation: 'Reposición completa',
+          evidenceIds: [],
+          lines: [{ productId: 'agua', conforming: 2, damaged: 0, wrong: 0, missing: 0 }],
+        }),
+      );
+      const req1Done = (
+        await queryPublicCasesSql(pool, { q: req1.code, stage: 'delivered' })
+      ).items.find((item) => item.code === req1.code);
+      assert.ok(req1Done, 'req1 should transition to delivered once replacement is confirmed');
+      assert.equal(req1Done.state, 'ENTREGADA');
+      assert.equal(req1Done.unitsConfirmed, 20);
+      assert.equal(req1Done.unitsDifferences, 0);
+      assert.equal(req1Done.unitsWaiting, 0);
+      assert.ok(
+        req1Done.receiptConfirmedAt,
+        'receiptConfirmedAt should be populated after replacement',
+      );
+
+      // 5) Partial return (10 sent, 4 returned -> 6 active) reports 6 in attention (no phantom 4) before AND after final receipt
+      const reqMultiBeforeReceipt = (
+        await queryPublicCasesSql(pool, { q: reqMulti.code })
+      ).items.find((item) => item.code === reqMulti.code);
+      assert.ok(reqMultiBeforeReceipt);
+      assert.equal(reqMultiBeforeReceipt.unitsInAttention, 6);
+      assert.equal(reqMultiBeforeReceipt.unitsWaiting, 31); // 25 agua + (12 - 6) frazada
+
+      await transaction(pool, (db) =>
+        registerArrival(db, bri, dispRet.id, {
+          version: askedRet.version + 1,
+          location: 'Comunidad',
+        }),
+      );
+      // Partial receipt with damage (3 conforming + 1 damaged), followed by final receipt with 0 new damage (2 conforming)
+      const partRet = await transaction(pool, (db) =>
+        receiveDispatch(db, com, dispRet.id, {
+          version: 0,
+          final: false,
+          observation: 'Conteo parcial',
+          evidenceIds: [],
+          lines: [
+            {
+              productId: 'frazada',
+              conforming: 3,
+              damaged: 1,
+              wrong: 0,
+              missing: 0,
+              reason: '1 dañada',
+            },
+          ],
+        }),
+      );
+      await tick();
+      await transaction(pool, (db) =>
+        receiveDispatch(db, com, dispRet.id, {
+          version: partRet.version,
+          final: true,
+          observation: 'Cierre sin nuevos daños',
+          evidenceIds: [],
+          lines: [{ productId: 'frazada', conforming: 2, damaged: 0, wrong: 0, missing: 0 }],
+        }),
+      );
+
+      const reqMultiAfterReceipt = (
+        await queryPublicCasesSql(pool, { q: reqMulti.code })
+      ).items.find((item) => item.code === reqMulti.code);
+      assert.ok(reqMultiAfterReceipt);
+      assert.equal(reqMultiAfterReceipt.unitsConfirmed, 5);
+      assert.equal(reqMultiAfterReceipt.unitsDifferences, 1);
+      assert.equal(reqMultiAfterReceipt.unitsInAttention, 0);
+      assert.equal(reqMultiAfterReceipt.unitsWaiting, 31);
+
+      const retDeliveryMovements = await queryPublicTransactionsSql(pool, {
+        q: dispRet.code,
+        category: 'entregas',
+        pageSize: 10,
+      });
+      const finalRetMove = retDeliveryMovements.items.find(
+        (m) => m.type === 'RECEPCION_CON_OBSERVACIONES',
+      );
+      assert.ok(finalRetMove);
+      assert.equal(finalRetMove.actionLabel, 'Con observaciones');
+      assert.equal(finalRetMove.quantity, 5);
+      assert.equal(finalRetMove.observations, 1);
+      assert.equal(finalRetMove.productName, 'Frazada');
+      const partialRetMove = retDeliveryMovements.items.find((m) => m.type === 'RECEPCION_PARCIAL');
+      assert.ok(partialRetMove);
+      assert.match(partialRetMove.summary, /3 de 6 Frazada verificados · 1 con observaciones/);
+
+      // 6) 100%-damaged delivery stays in 'transit' (not 'open') and is not counted in requestsAttended
+      const reqDamaged = await transaction(pool, (db) =>
+        submitRequest(db, com, {
+          centerId: center.id,
+          destinationVersion: center.version,
+          destinationConfirmed: true,
+          situation: 'Lote dañado prueba',
+          justification: 'Prueba 100% dañado',
+          duplicateReason: 'Sector prueba',
+          population: 40,
+          lines: [{ productId: 'agua', quantity: 5 }],
+        }),
+      );
+      const assignDam = await transaction(pool, (db) =>
+        commit(db, ngo, reqDamaged.id, {
+          warehouseId: wh.id,
+          version: reqDamaged.version,
+          lines: [{ productId: 'agua', quantity: 5 }],
+        }),
+      );
+      const prepDam = await transaction(pool, (db) =>
+        prepareAssignment(db, ngo, assignDam.id, { version: assignDam.version, confirmed: true }),
+      );
+      const dispDam = await transaction(pool, (db) =>
+        claimDispatch(db, bri, assignDam.id, { version: prepDam.version, capacityConfirmed: true }),
+      );
+      const verDam = await transaction(pool, (db) =>
+        verifyDispatchRoute(db, bri, dispDam.id, {
+          version: dispDam.version,
+          available: true,
+          source: 'Campo',
+          location: 'Vía',
+        }),
+      );
+      const withDam = await transaction(pool, (db) =>
+        withdrawDispatch(db, bri, dispDam.id, { version: verDam.version, complete: true }),
+      );
+      await transaction(pool, (db) =>
+        registerArrival(db, bri, dispDam.id, { version: withDam.version, location: 'Comunidad' }),
+      );
+      await transaction(pool, (db) =>
+        receiveDispatch(db, com, dispDam.id, {
+          version: 0,
+          final: true,
+          observation: 'Todo dañado',
+          evidenceIds: [],
+          lines: [
+            {
+              productId: 'agua',
+              conforming: 0,
+              damaged: 5,
+              wrong: 0,
+              missing: 0,
+              reason: 'Contaminado',
+            },
+          ],
+        }),
+      );
+      const damCase = (await queryPublicCasesSql(pool, { q: reqDamaged.code })).items.find(
+        (item) => item.code === reqDamaged.code,
+      );
+      assert.ok(damCase);
+      assert.equal(damCase.stageBucket, 'transit');
+      assert.equal(damCase.unitsDifferences, 5);
+      assert.equal(damCase.unitsConfirmed, 0);
+
+      // 7) Case-insensitive /api/public/track/:code resolves and shares canonical cache key
+      const lowerTrackRes = await app.inject({
+        method: 'GET',
+        url: `/api/public/track/${req1.code.toLowerCase()}`,
+      });
+      const upperTrackRes = await app.inject({
+        method: 'GET',
+        url: `/api/public/track/${req1.code}`,
+      });
+      assert.equal(lowerTrackRes.statusCode, 200);
+      assert.equal(lowerTrackRes.headers.etag, upperTrackRes.headers.etag);
     } finally {
       await app.close();
       await pool.end();

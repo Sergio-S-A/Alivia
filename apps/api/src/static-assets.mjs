@@ -8,11 +8,14 @@ const HOME_HERO_PRELOAD =
 const files = new Map();
 let bytes = 0;
 
+const ENCODING_PATTERNS = {
+  br: /^br(?:\s*;\s*q\s*=\s*(?:1(?:\.0{0,3})?|0\.(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])))?$/i,
+  gzip: /^gzip(?:\s*;\s*q\s*=\s*(?:1(?:\.0{0,3})?|0\.(?:[1-9]\d{0,2}|0[1-9]\d?|00[1-9])))?$/i,
+};
+
 function acceptsEncoding(header = '', encoding) {
-  const pattern = new RegExp(
-    `^${encoding}\\s*(?:;\\s*q\\s*=\\s*(?:1(?:\\.0*)?|0\\.\\d*[1-9]\\d*))?\\s*$`,
-    'i',
-  );
+  const pattern = ENCODING_PATTERNS[encoding];
+  if (!pattern || typeof header !== 'string' || header.length > 512) return false;
   return header.split(',').some((part) => pattern.test(part.trim()));
 }
 

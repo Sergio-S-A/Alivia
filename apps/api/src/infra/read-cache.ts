@@ -24,10 +24,27 @@ export function weakEtag(value: string) {
   return `W/"${createHash('sha256').update(value).digest('base64url').slice(0, 24)}"`;
 }
 
+function stripWeakPrefix(tag: string) {
+  return tag.startsWith('W/') || tag.startsWith('w/') ? tag.slice(2).trim() : tag;
+}
+
+export function etagMatches(ifNoneMatch: string | string[] | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  const header = Array.isArray(ifNoneMatch) ? ifNoneMatch.join(',') : ifNoneMatch;
+  const target = stripWeakPrefix(etag.trim());
+  for (const raw of header.split(',')) {
+    const token = raw.trim();
+    if (!token) continue;
+    if (token === '*') return true;
+    if (stripWeakPrefix(token) === target) return true;
+  }
+  return false;
+}
+
 export async function readPublicStamp(db: Queryable): Promise<PublicStamp> {
   const { rows } = await db.query<PublicStamp>(
     `SELECT
-      coalesce((SELECT max(seq) FROM audit.events), 0)::text AS revision,
+      coalesce((SELECT max(seq) FROM audit.events WHERE event_type <> 'EVIDENCIA_CONSULTADA'), 0)::text AS revision,
       coalesce((SELECT id::text FROM identity.installation LIMIT 1), '') AS installation`,
   );
   return rows[0] ?? { revision: '0', installation: '' };
@@ -56,25 +73,50 @@ export interface PublicReadCache {
   ): Promise<PublicCacheResult>;
 }
 
+interface ParsedStamp {
+  key: string;
+  revision: bigint;
+  installation: string;
+}
+
+function parseStamp(stamp: PublicStamp): ParsedStamp {
+  let revision: bigint;
+  try {
+    revision = BigInt(stamp.revision);
+  } catch {
+    revision = 0n;
+  }
+  return {
+    key: `${stamp.revision}:${stamp.installation}`,
+    revision,
+    installation: stamp.installation,
+  };
+}
+
+function isNewerStamp(candidate: ParsedStamp, current: ParsedStamp): boolean {
+  if (candidate.installation !== current.installation) return true;
+  return candidate.revision > current.revision;
+}
+
 export function createPublicCache(options?: {
   ttlMs?: number;
   maxEntries?: number;
 }): PublicReadCache {
   const ttlMs = options?.ttlMs ?? 0;
   const maxEntries = options?.maxEntries ?? 64;
-  let currentStamp: string | null = null;
+  let epoch = 0;
+  let current: ParsedStamp | null = null;
   let stampCheckedAt = 0;
   const entries = new Map<string, CachedJsonEntry>();
   const inflight = new Map<string, Promise<CachedJsonEntry | null>>();
 
-  const formatStamp = (stamp: PublicStamp) => `${stamp.revision}:${stamp.installation}`;
   const cacheVersion = process.env.ALIVIA_RELEASE_ID
-    ? `pub:v6:${process.env.ALIVIA_RELEASE_ID}`
-    : 'pub:v6';
+    ? `pub:v7:${process.env.ALIVIA_RELEASE_ID}`
+    : 'pub:v7';
   const tagFor = (stampKey: string, key: string) => weakEtag(`${cacheVersion}|${stampKey}|${key}`);
 
   function store(key: string, stampKey: string, entry: CachedJsonEntry) {
-    if (currentStamp !== null && currentStamp !== stampKey) return;
+    if (current !== null && current.key !== stampKey) return;
     if (Buffer.byteLength(entry.body, 'utf8') > MAX_CACHED_BYTES) return;
     if (entries.has(key)) entries.delete(key);
     while (entries.size >= maxEntries) {
@@ -87,47 +129,63 @@ export function createPublicCache(options?: {
 
   return {
     invalidate() {
-      currentStamp = null;
+      epoch++;
+      current = null;
       stampCheckedAt = 0;
       entries.clear();
     },
 
     async serve(key, ifNoneMatch, pool, compute) {
       const now = Date.now();
-      let stampKey = currentStamp;
-      if (stampKey === null || ttlMs <= 0 || now - stampCheckedAt >= ttlMs) {
-        const latest = formatStamp(await readPublicStamp(pool));
-        if (latest !== currentStamp) {
-          currentStamp = latest;
-          entries.clear();
+      let activeStamp = current;
+      if (activeStamp === null || ttlMs <= 0 || now - stampCheckedAt >= ttlMs) {
+        const readEpoch = epoch;
+        const latest = parseStamp(await readPublicStamp(pool));
+        if (epoch === readEpoch) {
+          if (current === null || isNewerStamp(latest, current)) {
+            if (current !== null && current.key !== latest.key) entries.clear();
+            current = latest;
+          }
+          stampCheckedAt = Date.now();
+          activeStamp = current;
+        } else {
+          activeStamp = latest;
         }
-        stampCheckedAt = Date.now();
-        stampKey = latest;
       }
 
-      const expectedTag = tagFor(stampKey, key);
-      if (ifNoneMatch && ifNoneMatch === expectedTag) {
+      const expectedTag = tagFor(activeStamp.key, key);
+      if (etagMatches(ifNoneMatch, expectedTag)) {
         return { status: 'not_modified', etag: expectedTag };
       }
 
-      const cached = entries.get(key);
+      const cached = current?.key === activeStamp.key ? entries.get(key) : undefined;
       if (cached) return { status: 'ok', body: cached.body, etag: cached.etag };
 
-      const flightKey = `${stampKey}|${key}`;
+      const startEpoch = epoch;
+      const flightKey = `${startEpoch}|${activeStamp.key}|${key}`;
       let work = inflight.get(flightKey);
       if (!work) {
         work = (async () => {
           const computed = await compute();
           if (!computed) return null;
-          const computedStampKey = formatStamp(computed.stamp);
+          const computedStamp = parseStamp(computed.stamp);
           const entry: CachedJsonEntry = {
             body: JSON.stringify(computed.payload),
-            etag: tagFor(computedStampKey, key),
+            etag: tagFor(computedStamp.key, key),
           };
-          if (currentStamp === null || currentStamp === computedStampKey) {
-            currentStamp = computedStampKey;
-            stampCheckedAt = Date.now();
-            store(key, computedStampKey, entry);
+          if (epoch === startEpoch) {
+            if (current === null) {
+              current = computedStamp;
+              stampCheckedAt = Date.now();
+              store(key, computedStamp.key, entry);
+            } else if (current.key === computedStamp.key) {
+              store(key, computedStamp.key, entry);
+            } else if (isNewerStamp(computedStamp, current)) {
+              current = computedStamp;
+              entries.clear();
+              stampCheckedAt = Date.now();
+              store(key, computedStamp.key, entry);
+            }
           }
           return entry;
         })();
@@ -141,7 +199,7 @@ export function createPublicCache(options?: {
         if (inflight.get(flightKey) === work) inflight.delete(flightKey);
       }
       if (!entry) return { status: 'not_found' };
-      if (ifNoneMatch && ifNoneMatch === entry.etag) {
+      if (etagMatches(ifNoneMatch, entry.etag)) {
         return { status: 'not_modified', etag: entry.etag };
       }
       return { status: 'ok', body: entry.body, etag: entry.etag };

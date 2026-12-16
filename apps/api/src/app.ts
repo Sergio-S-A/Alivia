@@ -53,7 +53,7 @@ export async function buildApp(options: Options) {
       .header('X-Content-Type-Options', 'nosniff')
       .header('Referrer-Policy', 'no-referrer')
       .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
-    if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https') {
+    if (isHttpsOrigin || req.protocol === 'https') {
       reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     if (req.url.startsWith('/api/')) {

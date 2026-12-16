@@ -252,7 +252,7 @@ function MovementDetail({ item }: { item: MovementRow }) {
               {released > 0 && (
                 <>
                   <span className="rt-sep"> · </span>
-                  <span className="mv-warn">{num(released)} vuelven a falta</span>
+                  <span className="mv-warn">{num(released)} vuelven a faltar</span>
                 </>
               )}
             </>

@@ -7,6 +7,7 @@ import { manifest, deliveryAct } from '../../documents.mjs';
 interface ExportRow {
   id: string;
   dispatch_id: string;
+  dispatch_code: string;
   request_id: string;
   code: string;
   ngo_id: string;
@@ -44,7 +45,7 @@ export async function receiptDocument(db: Queryable, actor: Actor, id: string, e
   const communityId = need(actor, 'COM', 'receipts');
   const row = await required<ExportRow>(
     db,
-    `SELECT x.id,x.dispatch_id,r.id AS request_id,r.public_code AS code,x.confirmed_at,x.observation,
+    `SELECT x.id,x.dispatch_id,d.public_code AS dispatch_code,r.id AS request_id,r.public_code AS code,x.confirmed_at,x.observation,
      u.name AS confirmed_by,d.brigade_id,b.name AS brigade_name,d.withdrawn_at,a.ngo_id,n.name AS ngo_name,a.warehouse_id,a.origin_name,
      r.community_id,r.destination_name,r.destination_reference,r.destination_latitude,r.destination_longitude,
      (SELECT file_name FROM logistics.evidence_files WHERE receipt_id=x.id ORDER BY created_at LIMIT 1) AS evidence_name
@@ -71,7 +72,7 @@ export async function receiptDocument(db: Queryable, actor: Actor, id: string, e
     communes: [],
   };
   const dispatch = {
-    code: row.dispatch_id,
+    code: row.dispatch_code || row.dispatch_id,
     requestId: row.request_id,
     ngoId: row.ngo_id,
     warehouseId: row.warehouse_id,

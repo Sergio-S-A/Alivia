@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { etagMatches } from '../infra/read-cache.ts';
 // @ts-expect-error Both deployments share static asset compression and ETags.
 import { acceptsBrotli, acceptsGzip, staticAsset } from '../static-assets.mjs';
 
@@ -66,14 +67,14 @@ export function browserAssets(directory: string, origin: string) {
                   ? 'public, max-age=86400'
                   : 'no-cache',
           );
-        if (isHttpsOrigin || req.headers['x-forwarded-proto'] === 'https')
+        if (isHttpsOrigin || req.protocol === 'https')
           reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         if (type.startsWith('text/html'))
           reply.header(
             'Content-Security-Policy',
             `default-src 'self'; img-src 'self' data: blob: ${tileOrigin}; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
           );
-        if (req.headers['if-none-match'] === activeEtag) return reply.code(304).send();
+        if (etagMatches(req.headers['if-none-match'], activeEtag)) return reply.code(304).send();
         if (useBrotli) return reply.header('Content-Encoding', 'br').send(brotli);
         if (useGzip) return reply.header('Content-Encoding', 'gzip').send(gzip);
         return reply.send(body);

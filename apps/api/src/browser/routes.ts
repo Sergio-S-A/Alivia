@@ -5,6 +5,7 @@ import * as c from '@alivia/contracts/api';
 import { fail, required, transaction, type Pool, type PoolClient } from '../infra/database.ts';
 import {
   createPublicCache,
+  etagMatches,
   readPublicStamp,
   readWorkspaceStamp,
   weakEtag,
@@ -80,27 +81,43 @@ const rate = (
 const PUBLIC_JSON_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=30';
 const TERRITORY_CACHE_CONTROL = 'public, max-age=86400';
 const TERRITORY_LOCATE_CACHE_CONTROL = 'public, max-age=3600';
-const queryShape = z.object({
+const isoDateParam = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const [y, m, d] = value.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  }, 'Fecha inválida.')
+  .optional();
+
+const casesQueryShape = z.object({
+  page: c.pagination.shape.page,
+  pageSize: z.coerce.number().int().min(1).max(48).optional(),
+  q: z.string().trim().max(60).optional(),
+  stage: z.enum(['all', 'open', 'transit', 'delivered']).optional(),
+  sort: z.enum(['recent', 'oldest', 'updated']).optional(),
+  from: isoDateParam,
+  to: isoDateParam,
+});
+
+const transactionsQueryShape = z.object({
   page: c.pagination.shape.page,
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   q: z.string().trim().max(60).optional(),
-  category: z.string().max(30).optional(),
-  stage: z.string().max(30).optional(),
-  sort: z.enum(['recent', 'oldest', 'updated']).optional(),
-  from: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
+  category: z
+    .enum(['all', 'solicitudes', 'aportes', 'reservas', 'traslados', 'entregas', 'incidencias'])
     .optional(),
-  to: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
+  sort: z.enum(['recent', 'oldest']).optional(),
+  from: isoDateParam,
+  to: isoDateParam,
   format: z.literal('csv').optional(),
 });
 
-const movementQuery = queryShape
-  .pick({ page: true, pageSize: true })
-  .extend({
+const movementQuery = z
+  .object({
+    page: c.pagination.shape.page,
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
     dispatch: z
       .string()
       .toUpperCase()
@@ -108,6 +125,11 @@ const movementQuery = queryShape
       .optional(),
   })
   .strict();
+
+function normalizeDateRange(from?: string, to?: string) {
+  if (from && to && from > to) return { from: to, to: from };
+  return { from: from ?? '', to: to ?? '' };
+}
 
 export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   const { pool, origin, invitationSecret: secret, storage, setupToken } = options;
@@ -169,7 +191,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       .type('application/json; charset=utf-8')
       .header('Cache-Control', cacheControl)
       .header('ETag', etag);
-    if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+    if (etagMatches(request.headers['if-none-match'], etag)) return reply.code(304).send();
     return reply.send(body);
   };
   const workspaceEtag = (
@@ -211,43 +233,68 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     sendPublicJson(request, reply, 'summary', queryPublicSummarySql),
   );
   app.get('/api/public/cases', rate(90), (request, reply) => {
-    const query = browserInput(queryShape, request.query);
+    const query = browserInput(casesQueryShape, request.query);
+    const { from, to } = normalizeDateRange(query.from, query.to);
     const key = `cases:${JSON.stringify({
       page: query.page,
-      pageSize: query.pageSize ?? null,
-      q: query.q ?? '',
-      stage: query.stage ?? '',
-      sort: query.sort ?? '',
-      from: query.from ?? '',
-      to: query.to ?? '',
+      pageSize: query.pageSize ?? 12,
+      q: (query.q ?? '').toLowerCase(),
+      stage: query.stage && query.stage !== 'all' ? query.stage : '',
+      sort: query.sort && query.sort !== 'recent' ? query.sort : '',
+      from,
+      to,
     })}`;
     return sendPublicJson(request, reply, key, (db) => queryPublicCasesSql(db, query));
   });
-  app.get('/api/public/transactions', rate(60), async (request, reply) => {
-    const query = browserInput(queryShape, request.query);
-    if (query.format === 'csv') {
-      const { csvRows } = await readOnly(pool, (db) =>
-        queryPublicTransactionsSql(db, { ...query, csv: true }),
-      );
-      return reply
-        .type('text/csv; charset=utf-8')
-        .header('Content-Disposition', 'attachment; filename="alivia-movimientos.csv"')
-        .send(publicTransactionsToCsv(csvRows));
-    }
-    const key = `tx:${JSON.stringify({
-      page: query.page,
-      pageSize: query.pageSize ?? null,
-      q: query.q ?? '',
-      category: query.category ?? '',
-      sort: query.sort ?? '',
-      from: query.from ?? '',
-      to: query.to ?? '',
-    })}`;
-    return sendPublicJson(request, reply, key, async (db) => {
-      const { csvRows: _csvRows, ...payload } = await queryPublicTransactionsSql(db, query);
-      return payload;
-    });
-  });
+  app.get(
+    '/api/public/transactions',
+    {
+      config: {
+        rateLimit: {
+          max: (req: FastifyRequest) =>
+            (req.query as { format?: string } | undefined)?.format === 'csv' ? 15 : 60,
+          timeWindow: '1 minute',
+        },
+      },
+    },
+    async (request, reply) => {
+      const query = browserInput(transactionsQueryShape, request.query);
+      if (query.format === 'csv') {
+        const { csvRows, csvTruncated } = await readOnly(pool, (db) =>
+          queryPublicTransactionsSql(db, { ...query, csv: true }),
+        );
+        if (csvTruncated) reply.header('X-Truncated', 'true');
+        return reply
+          .type('text/csv; charset=utf-8')
+          .header('Content-Disposition', 'attachment; filename="alivia-movimientos.csv"')
+          .send(publicTransactionsToCsv(csvRows));
+      }
+      const { from, to } = normalizeDateRange(query.from, query.to);
+      const normalizedCategory =
+        query.category === 'reservas'
+          ? 'aportes'
+          : query.category && query.category !== 'all'
+            ? query.category
+            : '';
+      const key = `tx:${JSON.stringify({
+        page: query.page,
+        pageSize: query.pageSize ?? 20,
+        q: (query.q ?? '').toLowerCase(),
+        category: normalizedCategory,
+        sort: query.sort && query.sort !== 'recent' ? query.sort : '',
+        from,
+        to,
+      })}`;
+      return sendPublicJson(request, reply, key, async (db) => {
+        const {
+          csvRows: _csvRows,
+          csvTruncated: _csvTruncated,
+          ...payload
+        } = await queryPublicTransactionsSql(db, query);
+        return payload;
+      });
+    },
+  );
   app.get('/api/public/track/:code/movements', rate(60), (request, reply) => {
     const { code } = browserInput(c.publicCode, request.params);
     const query = browserInput(movementQuery, request.query);
@@ -256,18 +303,23 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     return sendPublicJson(
       request,
       reply,
-      `movements:${requestCode}:${JSON.stringify(query)}`,
+      `movements:${requestCode}:${JSON.stringify({
+        page: query.page,
+        pageSize: query.pageSize ?? 10,
+        dispatch: query.dispatch ?? '',
+      })}`,
       (db) => queryPublicMovementsSql(db, requestCode, query),
       'No encontramos la solicitud o el envío indicado.',
     );
   });
   app.get('/api/public/track/:code', rate(30), async (request, reply) => {
     const { code } = browserInput(c.publicCode, request.params);
+    const normalizedCode = code.toUpperCase();
     return sendPublicJson(
       request,
       reply,
-      `track:${code}`,
-      (db) => queryPublicTrackingSql(db, code),
+      `track:${normalizedCode}`,
+      (db) => queryPublicTrackingSql(db, normalizedCode),
       'No encontramos una solicitud o entrega con ese código.',
     );
   });

@@ -43,22 +43,32 @@ export default function Login({
 
   useEffect(() => {
     const controller = new AbortController();
-    const options = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]) };
-    void api<LoginAccess>('/public-status', options)
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 25_000);
+    void api<LoginAccess>('/public-status', { signal: controller.signal })
       .then((status) => {
         if (controller.signal.aborted) return;
         setAccess(status);
         setAccessReady(true);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted || timedOut) {
           setAccessReady(false);
           setError(
             new Error('No pudimos cargar el acceso. Revisa tu conexión e inténtalo de nuevo.'),
           );
         }
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
       });
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [accessAttempt]);
 
   useEffect(() => {

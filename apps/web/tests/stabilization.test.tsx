@@ -8,11 +8,27 @@ import { OngNeedsMap } from '../src/OperationalMaps';
 import { communityRequestStages } from '../src/request-progress';
 import RequestPopulation from '../src/RequestPopulation';
 import RequestOverview from '../src/RequestOverview';
+import ShareTrackingBar from '../src/ShareTrackingBar';
+import OperationCase from '../src/OperationCase';
+import { shortCode } from '../src/ui';
+import { buildProductTracks, type Tracking } from '../src/public-tracking';
 import { isWeakPassword, maxAllowedContribution } from '@alivia/contracts/api';
 import type { Data, Request } from '../src/types';
 
 vi.mock('../src/RouteScenarioMap', () => ({
   default: () => <div data-testid="mock-map" />,
+}));
+vi.mock('../src/BrigadaPages', () => ({
+  BrigadeDispatchDetail: ({ headerAction }: { headerAction?: React.ReactNode }) => (
+    <div>
+      <span>Mock Brigade Detail</span>
+      {headerAction}
+    </div>
+  ),
+}));
+vi.mock('../src/ComunaPages', () => ({
+  ReceiptDetail: () => <div>Mock Receipt Detail</div>,
+  RequestDetail: () => <div>Mock Request Detail</div>,
 }));
 
 afterEach(() => {
@@ -378,5 +394,163 @@ describe('estabilización web y resiliencia offline', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Información/i }));
     expect(screen.getByText('Panel información')).toBeTruthy();
+  });
+
+  it('ShareTrackingBar y shortCode nunca fabrican códigos hash de 6 caracteres', () => {
+    const { container } = render(
+      <ShareTrackingBar requestId="req-missing-code" publicCode={null} communeName="Catacaos" />,
+    );
+    expect(container.firstChild).toBeNull();
+    expect(shortCode('ALV-00000001', 'request', 'req-1')).toBe('ALV-00000001');
+    expect(shortCode('ENV-00000001', 'dispatch', 'disp-1')).toBe('ENV-00000001');
+    expect(shortCode('ALV-0123456789ABCDEF0123456789ABCDEF', 'request', 'req-1')).toBe(
+      'ALV-0123…CDEF',
+    );
+  });
+
+  it('OperationCase no filtra el nombre privado del punto de entrega al compartir por WhatsApp', async () => {
+    const dialogProto = HTMLDialogElement.prototype as HTMLDialogElement & {
+      showModal?: () => void;
+      close?: () => void;
+    };
+    const origShowModal = dialogProto.showModal;
+    const origClose = dialogProto.close;
+    dialogProto.showModal = function showModal() {
+      this.setAttribute('open', '');
+    };
+    dialogProto.close = function close() {
+      this.removeAttribute('open');
+    };
+    try {
+      const baseData = {
+        products: [{ id: 'agua', name: 'Agua', unit: 'bidón', category: 'Agua', expires: false }],
+        communes: [{ id: 'com-1', name: 'Catacaos', zone: 'Piura', position: [-5.27, -80.68] }],
+        ngos: [{ id: 'ngo-1', name: 'ONG Aliada', short: 'ONG' }],
+        brigades: [{ id: 'bri-1', name: 'Brigada Uno' }],
+        warehouses: [],
+        requests: [
+          {
+            id: 'req-1',
+            code: 'ALV-00000001',
+            publicCode: 'ALV-00000001',
+            communeId: 'com-1',
+            lines: [{ productId: 'agua', quantity: 10 }],
+            balance: [],
+            state: 'EN_TRANSITO',
+            createdAt: '2026-12-01T10:00:00Z',
+          },
+        ],
+        assignments: [],
+        dispatches: [
+          {
+            id: 'disp-1',
+            code: 'ALV-00000001',
+            publicCode: 'ENV-00000001',
+            requestId: 'req-1',
+            communeId: 'com-1',
+            ngoId: 'ngo-1',
+            brigadeId: 'bri-1',
+            state: 'EN_TRANSITO',
+            destination: { name: 'Almacén Secreto Casa 42', reference: 'Calle Privada' },
+            lines: [{ productId: 'agua', quantity: 10 }],
+          },
+        ],
+        receipts: [],
+      };
+
+      // BRI view
+      render(
+        <OperationCase
+          kind="despachos"
+          id="disp-1"
+          data={
+            { ...baseData, user: { id: 'u-b', role: 'BRI', entityId: 'bri-1' } } as unknown as Data
+          }
+          command={vi.fn()}
+          busy={false}
+        />,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: /Compartir/i }));
+      const briWa = screen.getByRole('link', { name: /WhatsApp/i }).getAttribute('href') ?? '';
+      expect(decodeURIComponent(briWa)).toContain('Catacaos');
+      expect(decodeURIComponent(briWa)).not.toContain('Almacén Secreto Casa 42');
+      cleanup();
+
+      // COM recepciones view
+      render(
+        <OperationCase
+          kind="recepciones"
+          id="disp-1"
+          data={
+            { ...baseData, user: { id: 'u-c', role: 'COM', entityId: 'com-1' } } as unknown as Data
+          }
+          command={vi.fn()}
+          busy={false}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Compartir/i }));
+      const comWa = screen.getByRole('link', { name: /WhatsApp/i }).getAttribute('href') ?? '';
+      expect(decodeURIComponent(comWa)).toContain('Catacaos');
+      expect(decodeURIComponent(comWa)).not.toContain('Almacén Secreto Casa 42');
+    } finally {
+      if (origShowModal) dialogProto.showModal = origShowModal;
+      else Reflect.deleteProperty(dialogProto, 'showModal');
+      if (origClose) dialogProto.close = origClose;
+      else Reflect.deleteProperty(dialogProto, 'close');
+    }
+  });
+
+  it('buildProductTracks libera unidades repuestas hacia espera sin fantasmas en atención', () => {
+    const tracking: Tracking = {
+      code: 'ALV-00000001',
+      queriedCode: 'ALV-00000001',
+      focusedDispatchCode: null,
+      communeName: 'Catacaos',
+      zone: 'Piura',
+      state: 'PARCIAL',
+      stageLabel: 'Recepción final de parte de la ayuda',
+      updatedAt: '2026-12-14T18:00:00.000Z',
+      steps: [],
+      items: [
+        {
+          productId: 'agua',
+          name: 'Agua potable',
+          unit: 'bidón de 20 L',
+          requested: 20,
+          committed: 18,
+          withdrawn: 20,
+          confirmed: 18,
+          differences: 0, // 2 damaged were authorized for replacement
+        },
+      ],
+      dispatches: [
+        {
+          code: 'ENV-00000001',
+          state: 'LLEGADA_REGISTRADA',
+          stateLabel: 'Recibido con observaciones',
+          acceptedAt: '2026-12-14T10:00:00.000Z',
+          withdrawnAt: '2026-12-14T11:00:00.000Z',
+          arrivedAt: '2026-12-14T12:00:00.000Z',
+          confirmedAt: '2026-12-14T13:00:00.000Z',
+          receiptState: 'CON_OBSERVACIONES',
+          lines: [
+            {
+              productId: 'agua',
+              name: 'Agua potable',
+              unit: 'bidón de 20 L',
+              quantity: 20,
+              confirmed: 18,
+              differences: 2,
+            },
+          ],
+        },
+      ],
+      commitments: [],
+    };
+    const [track] = buildProductTracks(tracking);
+    expect(track.receivedCount).toBe(18);
+    expect(track.waiting).toBe(2);
+    expect(track.summaryParts.some((p) => p.text.includes('en curso'))).toBe(false);
+    expect(track.summaryParts.some((p) => p.text.includes('2'))).toBe(true);
   });
 });

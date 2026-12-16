@@ -94,7 +94,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
         : '/brigada/despachos';
 
   if (data.user.role === 'BRI' && dispatch) {
-    const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
+    const publicCommuneLabel = communeName(data, dispatch.communeId);
     return (
       <div className="brigade-shell">
         <Suspense fallback={<p role="status">Cargando traslado…</p>}>
@@ -117,8 +117,8 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
             <ShareTrackingBar
               requestId={requestId}
-              publicCode={request?.publicCode ?? request?.code}
-              communeName={destinationLabel}
+              publicCode={request?.publicCode ?? request?.code ?? dispatch.code}
+              communeName={publicCommuneLabel}
             />
           </NgoDialog>
         )}
@@ -129,6 +129,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   if (data.user.role === 'COM' && kind === 'recepciones' && dispatch) {
     const dispatchLabel = shortCode(dispatch.publicCode ?? dispatch.code, 'dispatch', dispatch.id);
     const destinationLabel = dispatch.destination?.name ?? communeName(data, dispatch.communeId);
+    const publicCommuneLabel = communeName(data, dispatch.communeId);
     const senderLabel = ngoName(data, dispatch.ngoId);
     return (
       <div className="community-case-shell">
@@ -167,8 +168,8 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
           <NgoDialog title="Seguimiento público" close={() => setShareOpen(false)}>
             <ShareTrackingBar
               requestId={requestId}
-              publicCode={request?.publicCode ?? request?.code}
-              communeName={destinationLabel}
+              publicCode={request?.publicCode ?? request?.code ?? dispatch.code}
+              communeName={publicCommuneLabel}
             />
           </NgoDialog>
         )}
@@ -177,7 +178,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
   }
 
   if (data.user.role === 'COM' && kind === 'solicitudes' && request) {
-    const requestLabel = shortCode(request.code, 'request', request.id);
+    const requestLabel = shortCode(request.publicCode ?? request.code, 'request', request.id);
     const communeLabel = communeName(data, request.communeId);
     const requestHeading = request.situation?.trim() || 'Solicitud de ayuda';
     const arrivedPending = deliveries.find(
@@ -350,7 +351,7 @@ export default function OperationCase(p: PageProps & { id: string; kind: string 
               : assignment?.state) ??
             request.state),
     );
-    const requestRef = `Solicitud ${shortCode(request.code, 'request', request.id)}`;
+    const requestRef = `Solicitud ${shortCode(request.publicCode ?? request.code, 'request', request.id)}`;
     const ngoDescription = request.situation?.trim()
       ? `${request.situation.trim()} · ${requestRef}`
       : requestRef;
