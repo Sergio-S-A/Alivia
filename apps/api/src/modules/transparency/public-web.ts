@@ -675,28 +675,30 @@ export async function queryPublicCasesSql(
   const pageSize = Math.min(48, Math.max(1, requestedSize));
   const requestedPage = Math.max(1, Number.parseInt(String(params.page ?? 1), 10) || 1);
 
-  const {
-    rows: [countsRow],
-  } = await db.query<{ all: number; open: number; transit: number; delivered: number }>(
-    `${CASES_BASE_CTE},
-    bucketed AS (SELECT ${STAGE_BUCKET_SQL} AS bucket FROM case_rows)
-    SELECT
-      count(*)::int AS all,
-      count(*) FILTER (WHERE bucket = 'open')::int AS open,
-      count(*) FILTER (WHERE bucket = 'transit')::int AS transit,
-      count(*) FILTER (WHERE bucket = 'delivered')::int AS delivered
-    FROM bucketed`,
-  );
-
   const pattern = q ? `%${q.replace(/[%_\\]/g, '\\$&')}%` : null;
-  const { rows } = await db.query<
-    CaseRow & { total_count: number; receipt_confirmed_at: Date | null }
-  >(
+  type PageRow = Omit<CaseRow, 'id'> & {
+    id: string | null;
+    total_count: number;
+    all_count: number;
+    open_count: number;
+    transit_count: number;
+    delivered_count: number;
+    receipt_confirmed_at: Date | null;
+  };
+  const { rows } = await db.query<PageRow>(
     `${CASES_BASE_CTE},
+    bucketed AS (SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket FROM case_rows),
+    global_counts AS (
+      SELECT count(*)::int AS all_count,
+        count(*) FILTER (WHERE stage_bucket = 'open')::int AS open_count,
+        count(*) FILTER (WHERE stage_bucket = 'transit')::int AS transit_count,
+        count(*) FILTER (WHERE stage_bucket = 'delivered')::int AS delivered_count
+      FROM bucketed
+    ),
     filtered AS (
-      SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket
-      FROM case_rows
-      WHERE ($1::text IS NULL OR ${STAGE_BUCKET_SQL} = $1)
+      SELECT *
+      FROM bucketed
+      WHERE ($1::text IS NULL OR stage_bucket = $1)
         AND (
           $2::text IS NULL
           OR lower(code) LIKE $2 ESCAPE '\\'
@@ -708,7 +710,7 @@ export async function queryPublicCasesSql(
           OR EXISTS (
             SELECT 1 FROM logistics.dispatches d
             JOIN logistics.assignments a ON a.id = d.assignment_id
-            WHERE a.request_id = case_rows.id
+            WHERE a.request_id = bucketed.id
               AND d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE')
               AND lower(d.public_code) LIKE $2 ESCAPE '\\'
           )
@@ -723,9 +725,8 @@ export async function queryPublicCasesSql(
       FROM counted
     ),
     selected AS (
-      SELECT f.*, b.total_count
+      SELECT f.*
       FROM filtered f
-      CROSS JOIN bounds b
       ORDER BY ${orderSql.inner}
       LIMIT $3 OFFSET (SELECT (effective_page - 1) * $3 FROM bounds)
     ),
@@ -752,8 +753,9 @@ export async function queryPublicCasesSql(
       GROUP BY s.id
       HAVING bool_and(d.arrived_at IS NOT NULL AND x.confirmed_at >= d.arrived_at)
     )
-    SELECT s.*, r.confirmed_at AS receipt_confirmed_at
-    FROM selected s
+    SELECT s.*, b.total_count, g.*, r.confirmed_at AS receipt_confirmed_at
+    FROM global_counts g CROSS JOIN bounds b
+    LEFT JOIN selected s ON true
     LEFT JOIN fully_received r ON r.id = s.id AND NOT EXISTS (
       SELECT 1 FROM logistics.request_revisions rev
       WHERE rev.request_id = s.id AND rev.changed_at > r.confirmed_at
@@ -762,13 +764,15 @@ export async function queryPublicCasesSql(
     [stage, pattern, pageSize, requestedPage, fromDate, toDate],
   );
 
-  const total = rows[0]?.total_count ?? 0;
+  const [counts] = rows;
+  const results = rows.filter((row): row is PageRow & CaseRow => row.id !== null);
+  const total = counts?.total_count ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(totalPages, requestedPage);
   const start = (page - 1) * pageSize;
 
   return {
-    items: rows.map((row) => ({
+    items: results.map((row) => ({
       ...classifyCase(row),
       communityName: row.community_name,
       provinceName: row.province_name,
@@ -782,14 +786,14 @@ export async function queryPublicCasesSql(
       total,
       totalPages,
       from: total === 0 ? 0 : start + 1,
-      to: start + rows.length,
+      to: start + results.length,
     },
     facets: {
       countsByStage: {
-        all: countsRow?.all ?? 0,
-        open: countsRow?.open ?? 0,
-        transit: countsRow?.transit ?? 0,
-        delivered: countsRow?.delivered ?? 0,
+        all: counts?.all_count ?? 0,
+        open: counts?.open_count ?? 0,
+        transit: counts?.transit_count ?? 0,
+        delivered: counts?.delivered_count ?? 0,
       },
       emergencies: [],
     },

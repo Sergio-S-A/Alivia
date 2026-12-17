@@ -325,6 +325,20 @@ test(
         stage: 'delivered',
       });
       assert.equal(deliveredCases.items.length, 0);
+      assert.deepEqual(deliveredCases.facets.countsByStage, {
+        all: 2,
+        open: 1,
+        transit: 1,
+        delivered: 0,
+      });
+      assert.deepEqual(deliveredCases.pagination, {
+        page: 1,
+        pageSize: 12,
+        total: 0,
+        totalPages: 1,
+        from: 0,
+        to: 0,
+      });
 
       const transitCases = await queryPublicCasesSql(pool, {
         page: 1,
@@ -367,6 +381,16 @@ test(
       assert.equal(newestFirst.items.length, 2);
       assert.equal(oldestFirst.items[0].code, req1.code);
       assert.equal(newestFirst.items[0].code, req2.code);
+      const lastPage = await queryPublicCasesSql(pool, { page: 99, pageSize: 1, sort: 'oldest' });
+      assert.equal(lastPage.items[0].code, req2.code);
+      assert.deepEqual(lastPage.pagination, {
+        page: 2,
+        pageSize: 1,
+        total: 2,
+        totalPages: 2,
+        from: 2,
+        to: 2,
+      });
       const futureRange = await queryPublicCasesSql(pool, {
         from: '2099-01-01',
         to: '2099-12-31',
