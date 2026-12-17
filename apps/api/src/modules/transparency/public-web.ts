@@ -517,15 +517,14 @@ function classifyCase(row: CaseRow) {
 }
 
 export async function queryPublicSummarySql(db: Queryable) {
-  const {
-    rows: [totalsRow],
-  } = await db.query<{
+  type SummaryRow = Omit<CaseRow, 'id'> & {
+    id: string | null;
     requests_total: number;
     requests_open: number;
     requests_attended: number;
-    units_requested: number;
-    units_committed: number;
-    units_delivered: number;
+    total_units_requested: number;
+    total_units_committed: number;
+    total_units_delivered: number;
     communities_reached: number;
     dispatches_active: number;
     dispatches_in_transit: number;
@@ -535,52 +534,56 @@ export async function queryPublicSummarySql(db: Queryable) {
     transactions_total: number;
     last_tx_at: Date | null;
     last_case_at: Date | null;
-  }>(
-    `${CASES_BASE_CTE}
-    SELECT
-      (SELECT count(*)::int FROM case_rows) AS requests_total,
-      (SELECT count(*)::int FROM case_rows
-        WHERE NOT has_confirmed
-          AND NOT has_partial_receipt
-          AND units_differences = 0) AS requests_open,
-      (SELECT count(*)::int FROM case_rows
-        WHERE has_confirmed
-          AND NOT has_partial_receipt
-          AND units_requested > 0
-          AND units_confirmed > 0
-          AND units_waiting = 0
-          AND units_in_attention = 0
-          AND units_interrupted = 0
-          AND (units_confirmed >= units_requested OR units_differences > 0)) AS requests_attended,
-      (SELECT coalesce(sum(units_requested), 0)::int FROM case_rows) AS units_requested,
-      (SELECT coalesce(sum(units_committed), 0)::int FROM case_rows) AS units_committed,
-      (SELECT coalesce(sum(units_delivered), 0)::int FROM case_rows) AS units_delivered,
-      (SELECT count(DISTINCT community_id)::int FROM logistics.requests) AS communities_reached,
-      (SELECT count(*)::int FROM logistics.dispatches d
-        WHERE d.state IN ('AUTORIZADO', 'EN_TRANSITO', 'LLEGADA_REGISTRADA', 'INTERRUMPIDO')
-          AND NOT EXISTS (SELECT 1 FROM logistics.receipts x WHERE x.dispatch_id = d.id AND x.final)) AS dispatches_active,
-      (SELECT count(*)::int FROM logistics.dispatches WHERE state = 'EN_TRANSITO') AS dispatches_in_transit,
-      (SELECT count(*)::int FROM logistics.receipts WHERE final) AS deliveries_confirmed,
-      (SELECT count(*)::int FROM org.organizations WHERE kind = 'ONG') AS organizations_active,
-      (SELECT count(*)::int FROM org.organizations WHERE kind = 'BRI') AS brigades_active,
-      (SELECT count(*)::int FROM audit.events e
-        WHERE e.public_category IS NOT NULL
-          AND e.request_id IS NOT NULL
-          AND e.event_type = ANY($1::text[])) AS transactions_total,
-      (SELECT max(e.occurred_at) FROM audit.events e
-        WHERE e.public_category IS NOT NULL
-          AND e.request_id IS NOT NULL
-          AND e.event_type = ANY($1::text[])) AS last_tx_at,
-      (SELECT max(updated_at) FROM case_rows) AS last_case_at`,
+  };
+  const { rows } = await db.query<SummaryRow>(
+    `${CASES_BASE_CTE},
+    summary AS (
+      SELECT
+        count(*)::int AS requests_total,
+        count(*) FILTER (WHERE NOT has_confirmed
+            AND NOT has_partial_receipt
+            AND units_differences = 0)::int AS requests_open,
+        count(*) FILTER (WHERE has_confirmed
+            AND NOT has_partial_receipt
+            AND units_requested > 0
+            AND units_confirmed > 0
+            AND units_waiting = 0
+            AND units_in_attention = 0
+            AND units_interrupted = 0
+            AND (units_confirmed >= units_requested OR units_differences > 0))::int AS requests_attended,
+        coalesce(sum(units_requested), 0)::int AS total_units_requested,
+        coalesce(sum(units_committed), 0)::int AS total_units_committed,
+        coalesce(sum(units_delivered), 0)::int AS total_units_delivered,
+        (SELECT count(DISTINCT community_id)::int FROM logistics.requests) AS communities_reached,
+        (SELECT count(*)::int FROM logistics.dispatches d
+          WHERE d.state IN ('AUTORIZADO', 'EN_TRANSITO', 'LLEGADA_REGISTRADA', 'INTERRUMPIDO')
+            AND NOT EXISTS (SELECT 1 FROM logistics.receipts x WHERE x.dispatch_id = d.id AND x.final)) AS dispatches_active,
+        (SELECT count(*)::int FROM logistics.dispatches WHERE state = 'EN_TRANSITO') AS dispatches_in_transit,
+        (SELECT count(*)::int FROM logistics.receipts WHERE final) AS deliveries_confirmed,
+        (SELECT count(*)::int FROM org.organizations WHERE kind = 'ONG') AS organizations_active,
+        (SELECT count(*)::int FROM org.organizations WHERE kind = 'BRI') AS brigades_active,
+        max(updated_at) AS last_case_at
+      FROM case_rows
+    ),
+    movement_summary AS (
+      SELECT count(*)::int AS transactions_total, max(e.occurred_at) AS last_tx_at
+      FROM audit.events e
+      WHERE e.public_category IS NOT NULL
+        AND e.request_id IS NOT NULL
+        AND e.event_type = ANY($1::text[])
+    ),
+    recent AS (SELECT * FROM case_rows ORDER BY updated_at DESC, id ASC LIMIT 12)
+    SELECT s.*, m.*, r.*
+    FROM summary s CROSS JOIN movement_summary m
+    LEFT JOIN recent r ON true
+    ORDER BY r.updated_at DESC, r.id ASC`,
     [PUBLIC_DB_EVENT_TYPES],
   );
 
-  const { rows: recentRows } = await db.query<CaseRow>(
-    `${CASES_BASE_CTE}
-    SELECT * FROM case_rows ORDER BY updated_at DESC, id ASC LIMIT 12`,
-  );
-
-  const recentCases = recentRows.map(classifyCase);
+  const [totalsRow] = rows;
+  const recentCases = rows
+    .filter((row): row is SummaryRow & CaseRow => row.id !== null)
+    .map(classifyCase);
   return {
     updatedAt:
       iso(totalsRow?.last_tx_at) ?? iso(totalsRow?.last_case_at) ?? new Date().toISOString(),
@@ -592,9 +595,9 @@ export async function queryPublicSummarySql(db: Queryable) {
       dispatchesActive: totalsRow?.dispatches_active ?? 0,
       dispatchesInTransit: totalsRow?.dispatches_in_transit ?? 0,
       deliveriesConfirmed: totalsRow?.deliveries_confirmed ?? 0,
-      unitsRequested: totalsRow?.units_requested ?? 0,
-      unitsCommitted: totalsRow?.units_committed ?? 0,
-      unitsDelivered: totalsRow?.units_delivered ?? 0,
+      unitsRequested: totalsRow?.total_units_requested ?? 0,
+      unitsCommitted: totalsRow?.total_units_committed ?? 0,
+      unitsDelivered: totalsRow?.total_units_delivered ?? 0,
       communitiesReached: totalsRow?.communities_reached ?? 0,
       organizationsActive: totalsRow?.organizations_active ?? 0,
       brigadesActive: totalsRow?.brigades_active ?? 0,
@@ -804,16 +807,14 @@ interface ProductLedgerRawRow {
   seq: string;
   occurred_at: Date;
   event_type: string;
-  entity_id: string;
-  request_id: string;
   public_category: string;
-  data: Record<string, unknown>;
+  partial: boolean;
+  incident_kind: string | null;
   request_code: string;
   community_name: string | null;
   district_name: string;
   province_name: string | null;
   department_name: string | null;
-  dispatch_id: string | null;
   dispatch_code: string | null;
   product_id: string | null;
   product_name: string | null;
@@ -871,11 +872,11 @@ function buildProductLedgerCte(baseWhereSql: string) {
         be.*,
         CASE
           WHEN be.event_type = 'RETIRO_REGISTRADO' AND jsonb_typeof(be.raw_data->'sent') = 'object' THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object(
+            SELECT coalesce(array_agg(jsonb_build_object(
               'productId', coalesce(al.product_id, kv.key),
               'quantity', coalesce((kv.value)::int, 0),
               'expected', coalesce(al.quantity, (kv.value)::int)
-            ) ORDER BY coalesce(al.product_id, kv.key)), '[]'::jsonb)
+            ) ORDER BY coalesce(al.product_id, kv.key)), ARRAY[]::jsonb[])
             FROM jsonb_each_text(be.raw_data->'sent') kv
             FULL OUTER JOIN (
               SELECT product_id, quantity FROM logistics.assignment_lines
@@ -891,14 +892,14 @@ function buildProductLedgerCte(baseWhereSql: string) {
                 WHERE l.receipt_id = be.entity_id
                   AND (l.conforming + l.damaged + l.wrong + l.missing) > 0
               ) THEN (
-                SELECT coalesce(jsonb_agg(jsonb_build_object(
+                SELECT coalesce(array_agg(jsonb_build_object(
                   'productId', l.product_id,
                   'conforming', l.conforming,
                   'damaged', l.damaged,
                   'wrong', l.wrong,
                   'missing', l.missing,
                   'expected', greatest(dl.sent - l.excluded_before, 0)
-                ) ORDER BY l.product_id), '[]'::jsonb)
+                ) ORDER BY l.product_id), ARRAY[]::jsonb[])
                 FROM logistics.receipt_lines l
                 LEFT JOIN logistics.dispatch_lines dl
                   ON dl.dispatch_id = l.dispatch_id AND dl.product_id = l.product_id
@@ -906,14 +907,14 @@ function buildProductLedgerCte(baseWhereSql: string) {
                   AND (l.conforming + l.damaged + l.wrong + l.missing) > 0
               )
               WHEN jsonb_typeof(be.raw_data->'lines') = 'array' AND jsonb_array_length(be.raw_data->'lines') > 0 THEN (
-                SELECT coalesce(jsonb_agg(jsonb_build_object(
+                SELECT coalesce(array_agg(jsonb_build_object(
                   'productId', el->>'productId',
                   'conforming', coalesce((el->>'conforming')::int, 0),
                   'damaged', coalesce((el->>'damaged')::int, 0),
                   'wrong', coalesce((el->>'wrong')::int, 0),
                   'missing', coalesce((el->>'missing')::int, 0),
                   'expected', greatest(dl.sent - coalesce(rl.excluded_before, 0), 0)
-                ) ORDER BY el->>'productId'), '[]'::jsonb)
+                ) ORDER BY el->>'productId'), ARRAY[]::jsonb[])
                 FROM jsonb_array_elements(be.raw_data->'lines') el
                 LEFT JOIN logistics.dispatch_lines dl
                   ON dl.dispatch_id = be.receipt_dispatch_id AND dl.product_id = el->>'productId'
@@ -924,20 +925,20 @@ function buildProductLedgerCte(baseWhereSql: string) {
                   + coalesce((el->>'wrong')::int, 0)
                   + coalesce((el->>'missing')::int, 0) > 0
               )
-              ELSE '[]'::jsonb
+              ELSE ARRAY[]::jsonb[]
             END
           )
           WHEN be.event_type = 'RECEPCION_PARCIAL' THEN (
             CASE
               WHEN jsonb_typeof(be.raw_data->'lines') = 'array' AND jsonb_array_length(be.raw_data->'lines') > 0 THEN (
-                SELECT coalesce(jsonb_agg(jsonb_build_object(
+                SELECT coalesce(array_agg(jsonb_build_object(
                   'productId', el->>'productId',
                   'conforming', coalesce((el->>'conforming')::int, 0),
                   'damaged', coalesce((el->>'damaged')::int, 0),
                   'wrong', coalesce((el->>'wrong')::int, 0),
                   'missing', coalesce((el->>'missing')::int, 0),
                   'expected', greatest(dl.sent - coalesce(rl.excluded_before, 0), 0)
-                ) ORDER BY el->>'productId'), '[]'::jsonb)
+                ) ORDER BY el->>'productId'), ARRAY[]::jsonb[])
                 FROM jsonb_array_elements(be.raw_data->'lines') el
                 LEFT JOIN logistics.dispatch_lines dl
                   ON dl.dispatch_id = be.receipt_dispatch_id AND dl.product_id = el->>'productId'
@@ -949,14 +950,14 @@ function buildProductLedgerCte(baseWhereSql: string) {
                   + coalesce((el->>'missing')::int, 0) > 0
               )
               ELSE (
-                SELECT coalesce(jsonb_agg(jsonb_build_object(
+                SELECT coalesce(array_agg(jsonb_build_object(
                   'productId', l.product_id,
                   'conforming', l.conforming,
                   'damaged', l.damaged,
                   'wrong', l.wrong,
                   'missing', l.missing,
                   'expected', greatest(dl.sent - l.excluded_before, 0)
-                ) ORDER BY l.product_id), '[]'::jsonb)
+                ) ORDER BY l.product_id), ARRAY[]::jsonb[])
                 FROM logistics.receipt_lines l
                 LEFT JOIN logistics.dispatch_lines dl
                   ON dl.dispatch_id = l.dispatch_id AND dl.product_id = l.product_id
@@ -966,10 +967,10 @@ function buildProductLedgerCte(baseWhereSql: string) {
             END
           )
           WHEN jsonb_typeof(be.raw_data->'lines') = 'array' AND jsonb_array_length(be.raw_data->'lines') > 0 THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object(
+            SELECT coalesce(array_agg(jsonb_build_object(
               'productId', el->>'productId',
               'quantity', coalesce((el->>'quantity')::int, 0)
-            ) ORDER BY el->>'productId'), '[]'::jsonb)
+            ) ORDER BY el->>'productId'), ARRAY[]::jsonb[])
             FROM jsonb_array_elements(be.raw_data->'lines') el
             WHERE coalesce((el->>'quantity')::int, 0) > 0
           )
@@ -980,59 +981,59 @@ function buildProductLedgerCte(baseWhereSql: string) {
                   SELECT 1 FROM logistics.request_revision_lines rrl
                   WHERE rrl.request_id = be.request_id AND rrl.version = (be.raw_data->>'version')::int
                 ) THEN (
-                SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+                SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
                 FROM logistics.request_revision_lines l
                 WHERE l.request_id = be.request_id AND l.version = (be.raw_data->>'version')::int AND l.quantity > 0
               )
               ELSE (
-                SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+                SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
                 FROM logistics.request_lines l
                 WHERE l.request_id = be.request_id AND l.quantity > 0
               )
             END
           )
           WHEN be.event_type = 'SOLICITUD_PRESENTADA' THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+            SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
             FROM logistics.request_lines l WHERE l.request_id = be.request_id AND l.quantity > 0
           )
           WHEN be.event_type IN ('DEVOLUCION_CONFIRMADA', 'ACCEPT_RETURN') THEN (
             CASE
               WHEN (be.raw_data->>'returnId') ~ '^[0-9a-fA-F-]{36}$' THEN (
-                SELECT coalesce(jsonb_agg(jsonb_build_object('productId', rl.product_id, 'quantity', rl.quantity) ORDER BY rl.product_id), '[]'::jsonb)
+                SELECT coalesce(array_agg(jsonb_build_object('productId', rl.product_id, 'quantity', rl.quantity) ORDER BY rl.product_id), ARRAY[]::jsonb[])
                 FROM logistics.return_lines rl
                 WHERE rl.return_id = (be.raw_data->>'returnId')::uuid AND rl.quantity > 0
               )
               ELSE (
-                SELECT coalesce(jsonb_agg(jsonb_build_object('productId', dl.product_id, 'quantity', dl.returned) ORDER BY dl.product_id), '[]'::jsonb)
+                SELECT coalesce(array_agg(jsonb_build_object('productId', dl.product_id, 'quantity', dl.returned) ORDER BY dl.product_id), ARRAY[]::jsonb[])
                 FROM logistics.dispatch_lines dl
                 WHERE dl.dispatch_id = be.dispatch_id AND dl.returned > 0
               )
             END
           )
           WHEN be.event_type = 'REPOSICION_AUTORIZADA' THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object('productId', rep.product_id, 'quantity', rep.quantity) ORDER BY rep.product_id), '[]'::jsonb)
+            SELECT coalesce(array_agg(jsonb_build_object('productId', rep.product_id, 'quantity', rep.quantity) ORDER BY rep.product_id), ARRAY[]::jsonb[])
             FROM logistics.replacements rep
             WHERE rep.receipt_id = be.entity_id AND rep.quantity > 0
           )
           WHEN be.event_type IN ('APORTE_RESERVADO', 'APORTE_ELEGIDO_Y_RESERVADO', 'PROPUESTA_APROBADA_Y_RESERVADA', 'APORTE_PREPARADO', 'RESERVA_LIBERADA') THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+            SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
             FROM logistics.assignment_lines l WHERE l.assignment_id = be.entity_id AND l.quantity > 0
           )
           WHEN be.event_type IN ('TRASLADO_ASUMIDO', 'ENTREGA_ASUMIDA', 'ASIGNACION_ANTERIOR_ACEPTADA', 'RETIRO_IMPOSIBLE') AND be.direct_assignment_id IS NOT NULL THEN (
-            SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+            SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
             FROM logistics.assignment_lines l WHERE l.assignment_id = be.direct_assignment_id AND l.quantity > 0
           )
           WHEN be.dispatch_id IS NOT NULL THEN (
             CASE WHEN be.direct_withdrawn_at IS NOT NULL THEN (
-              SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.sent) ORDER BY l.product_id), '[]'::jsonb)
+              SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.sent) ORDER BY l.product_id), ARRAY[]::jsonb[])
               FROM logistics.dispatch_lines l WHERE l.dispatch_id = be.dispatch_id AND l.sent > 0
             ) ELSE (
-              SELECT coalesce(jsonb_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), '[]'::jsonb)
+              SELECT coalesce(array_agg(jsonb_build_object('productId', l.product_id, 'quantity', l.quantity) ORDER BY l.product_id), ARRAY[]::jsonb[])
               FROM logistics.assignment_lines l WHERE l.assignment_id = be.direct_assignment_id AND l.quantity > 0
             ) END
           )
-          ELSE '[]'::jsonb
-        END AS lines_json
+          ELSE ARRAY[]::jsonb[]
+        END AS product_lines
       FROM base_events be
     ),
     product_rows AS (
@@ -1040,16 +1041,16 @@ function buildProductLedgerCte(baseWhereSql: string) {
         el.seq::text AS seq,
         el.occurred_at,
         el.event_type,
-        el.entity_id,
-        el.request_id,
         el.effective_category AS public_category,
-        el.raw_data AS data,
+        CASE WHEN el.event_type = 'RETIRO_REGISTRADO'
+          THEN coalesce((el.raw_data->>'partial')::boolean, false) ELSE false END AS partial,
+        CASE WHEN el.event_type IN ('INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')
+          THEN el.raw_data->>'kind' END AS incident_kind,
         el.request_code,
         el.community_name,
         el.district_name,
         el.province_name,
         el.department_name,
-        el.dispatch_id,
         el.dispatch_code,
         ln.item->>'productId' AS product_id,
         coalesce(prod.name, ln.item->>'productId') AS product_name,
@@ -1061,21 +1062,16 @@ function buildProductLedgerCte(baseWhereSql: string) {
         (ln.item->>'wrong')::int AS line_wrong,
         (ln.item->>'missing')::int AS line_missing
       FROM event_lines el
-      LEFT JOIN LATERAL jsonb_array_elements(
-        CASE
-          WHEN jsonb_array_length(el.lines_json) > 0 THEN el.lines_json
-          ELSE '[{}]'::jsonb
-        END
-      ) AS ln(item) ON true
+      -- LEFT JOIN preserves one row even when the event has no product lines.
+      LEFT JOIN LATERAL unnest(el.product_lines) AS ln(item) ON true
       LEFT JOIN logistics.products prod ON prod.id = ln.item->>'productId'
     )`;
 }
 
 function projectLedgerRow(row: ProductLedgerRawRow) {
-  const rawData = row.data ?? {};
   const type =
     row.event_type === 'RETIRO_REGISTRADO'
-      ? rawData.partial
+      ? row.partial
         ? 'RETIRO_PARCIAL_CONFIRMADO'
         : 'RETIRO_COMPLETO_CONFIRMADO'
       : (DB_TO_PUBLIC_EVENT[row.event_type] ?? row.event_type);
@@ -1087,7 +1083,7 @@ function projectLedgerRow(row: ProductLedgerRawRow) {
   const provinceName = row.province_name || null;
   const departmentName = row.department_name || null;
   const dispatchCode = row.dispatch_code || null;
-  const incidentKind = typeof rawData.kind === 'string' ? rawData.kind : null;
+  const incidentKind = row.incident_kind;
   const actionLabel =
     type === 'DISPATCH_INCIDENT' && incidentKind && INCIDENT_ACTION_LABELS[incidentKind]
       ? INCIDENT_ACTION_LABELS[incidentKind]
@@ -1297,6 +1293,54 @@ function matchingActionFilters(q: string) {
   };
 }
 
+const recentLedgerOrder =
+  'occurred_at DESC, seq::bigint DESC, product_name ASC NULLS LAST, product_id ASC NULLS LAST';
+
+// Expand each event just once. Matching controls the page, not the date-scoped facets.
+async function ledgerPage(
+  db: Queryable,
+  cte: string,
+  values: unknown[],
+  pageSize: number,
+  requestedPage: number,
+  orderSql: string,
+  matchSql?: string,
+) {
+  type PageRow = Omit<ProductLedgerRawRow, 'seq'> & {
+    seq: string | null;
+    total: number;
+    facets: Record<string, number> | null;
+  };
+  const limit = '$' + (values.length + 1);
+  const pageNumber = '$' + (values.length + 2);
+  const facets = matchSql
+    ? `(SELECT jsonb_object_agg(public_category, amount) FROM (
+          SELECT public_category, count(*)::int AS amount FROM eligible GROUP BY public_category
+        ) categories)`
+    : 'NULL::jsonb';
+  const { rows } = await db.query<PageRow>(
+    `${cte},
+    eligible AS (SELECT pr.*, (${matchSql ?? 'true'}) AS matched FROM product_rows pr),
+    counts AS (
+      SELECT count(*) FILTER (WHERE matched)::int AS total, ${facets} AS facets
+      FROM eligible
+    ),
+    selected AS (
+      SELECT * FROM eligible WHERE matched ORDER BY ${orderSql}
+      LIMIT ${limit}::int
+      OFFSET (SELECT least(${pageNumber}::int - 1, (greatest(total, 1) - 1) / ${limit}::int) * ${limit}::int FROM counts)
+    )
+    SELECT s.*, c.* FROM counts c LEFT JOIN selected s ON true
+    ORDER BY ${orderSql}`,
+    [...values, pageSize, requestedPage],
+  );
+  return {
+    total: rows[0].total,
+    facets: rows[0].facets,
+    items: rows.filter((row): row is PageRow & ProductLedgerRawRow => row.seq !== null),
+  };
+}
+
 export async function queryPublicMovementsSql(
   db: Queryable,
   requestCode: string,
@@ -1329,24 +1373,19 @@ export async function queryPublicMovementsSql(
      AND e.event_type = ANY($1::text[])
      AND ($3::uuid IS NULL OR coalesce(d_direct.id, d_receipt.id, d_assign.id) = $3)`,
   );
-  const values = [PUBLIC_DB_EVENT_TYPES, request.id, dispatchId];
-  const {
-    rows: [{ total }],
-  } = await db.query<{ total: number }>(
-    `${cte} SELECT count(*)::int AS total FROM product_rows`,
-    values,
-  );
   const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 10));
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const page = Math.min(totalPages, Math.max(1, params.page ?? 1));
-  const offset = (page - 1) * pageSize;
-  const { rows } = await db.query<ProductLedgerRawRow>(
-    `${cte}
-     SELECT * FROM product_rows
-     ORDER BY occurred_at DESC, seq::bigint DESC, product_name ASC NULLS LAST, product_id ASC NULLS LAST
-     LIMIT $4 OFFSET $5`,
-    [...values, pageSize, offset],
+  const requestedPage = Math.max(1, params.page ?? 1);
+  const { total, items: rows } = await ledgerPage(
+    db,
+    cte,
+    [PUBLIC_DB_EVENT_TYPES, request.id, dispatchId],
+    pageSize,
+    requestedPage,
+    recentLedgerOrder,
   );
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(totalPages, requestedPage);
+  const offset = (page - 1) * pageSize;
   const items = rows.map(projectLedgerRow).filter((row) => row !== null);
   return {
     requestCode,
@@ -1387,7 +1426,7 @@ export async function queryPublicTransactionsSql(
   const orderSql =
     params.sort === 'oldest'
       ? 'occurred_at ASC, seq::bigint ASC, product_name ASC NULLS LAST, product_id ASC NULLS LAST'
-      : 'occurred_at DESC, seq::bigint DESC, product_name ASC NULLS LAST, product_id ASC NULLS LAST';
+      : recentLedgerOrder;
   let fromDate = cleanIsoDate(params.from);
   let toDate = cleanIsoDate(params.to);
   if (fromDate && toDate && fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
@@ -1424,22 +1463,8 @@ export async function queryPublicTransactionsSql(
     entregas: 0,
     incidencias: 0,
   };
-  if (!params.csv) {
-    const { rows: facetRows } = await db.query<{ category: string; total: number }>(
-      `${cte}
-       SELECT public_category AS category, count(*)::int AS total
-       FROM product_rows
-       GROUP BY public_category`,
-      [PUBLIC_DB_EVENT_TYPES, fromDate, toDate],
-    );
-    for (const row of facetRows) {
-      if (countsByCategory[row.category] !== undefined) countsByCategory[row.category] = row.total;
-      countsByCategory.all += row.total;
-    }
-  }
-
-  const filterSql = `
-    WHERE ($4::text IS NULL OR pr.public_category = $4)
+  const matchSql = `
+    ($4::text IS NULL OR pr.public_category = $4)
       AND (
         $5::text IS NULL
         OR lower(pr.request_code) LIKE $5 ESCAPE '\\'
@@ -1454,15 +1479,15 @@ export async function queryPublicTransactionsSql(
         OR (
           pr.event_type IN ('INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')
           AND (
-            pr.data->>'kind' = ANY($7::text[])
-            OR ($10::boolean AND (pr.data->>'kind' IS NULL OR pr.data->>'kind' = 'INTERRUPCION'))
+            pr.incident_kind = ANY($7::text[])
+            OR ($10::boolean AND (pr.incident_kind IS NULL OR pr.incident_kind = 'INTERRUPCION'))
           )
         )
         OR (
           pr.event_type = 'RETIRO_REGISTRADO'
           AND (
-            ($8::boolean AND NOT coalesce((pr.data->>'partial')::boolean, false))
-            OR ($9::boolean AND coalesce((pr.data->>'partial')::boolean, false))
+            ($8::boolean AND NOT pr.partial)
+            OR ($9::boolean AND pr.partial)
           )
         )
         OR (
@@ -1490,34 +1515,37 @@ export async function queryPublicTransactionsSql(
   ];
 
   const csvCap = 5000;
-  const total = params.csv
-    ? 0
-    : !q
-      ? category
-        ? (countsByCategory[category] ?? 0)
-        : countsByCategory.all
-      : ((
-          await db.query<{ total: number }>(
-            `${cte} SELECT count(*)::int AS total FROM product_rows pr ${filterSql}`,
-            filterValues,
-          )
-        ).rows[0]?.total ?? 0);
+  let total = 0;
+  let fetchedRows: ProductLedgerRawRow[];
+  if (params.csv) {
+    const { rows } = await db.query<ProductLedgerRawRow>(
+      `${cte}
+       SELECT pr.* FROM product_rows pr WHERE ${matchSql}
+       ORDER BY ${orderSql} LIMIT $13`,
+      [...filterValues, csvCap + 1],
+    );
+    fetchedRows = rows;
+  } else {
+    const result = await ledgerPage(
+      db,
+      cte,
+      filterValues,
+      pageSize,
+      requestedPage,
+      orderSql,
+      matchSql,
+    );
+    fetchedRows = result.items;
+    total = result.total;
+    for (const [name, count] of Object.entries(result.facets ?? {})) {
+      if (Object.hasOwn(countsByCategory, name)) countsByCategory[name] = count;
+      countsByCategory.all += count;
+    }
+  }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(totalPages, requestedPage);
-  const limit = params.csv ? csvCap + 1 : pageSize;
-  const offset = params.csv ? 0 : (page - 1) * pageSize;
-
-  const { rows: fetchedRows } = await db.query<ProductLedgerRawRow>(
-    `${cte}
-     SELECT pr.*
-     FROM product_rows pr
-     ${filterSql}
-     ORDER BY ${orderSql}
-     LIMIT $13 OFFSET $14`,
-    [...filterValues, limit, offset],
-  );
-
+  const offset = (page - 1) * pageSize;
   const csvTruncated = Boolean(params.csv && fetchedRows.length > csvCap);
   const rawRows = csvTruncated ? fetchedRows.slice(0, csvCap) : fetchedRows;
   const items = rawRows
@@ -1744,7 +1772,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   const { rows: timelineRaw } = await db.query<ProductLedgerRawRow>(
     `${timelineCte}
      SELECT * FROM product_rows
-     ORDER BY occurred_at DESC, seq::bigint DESC, product_name ASC NULLS LAST, product_id ASC NULLS LAST
+     ORDER BY ${recentLedgerOrder}
      LIMIT 15`,
     [PUBLIC_DB_EVENT_TYPES, requestId],
   );

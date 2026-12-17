@@ -58,6 +58,22 @@ test(
     try {
       await migrate(pool);
 
+      const emptySummary = await queryPublicSummarySql(pool);
+      assert.equal(emptySummary.totals.requestsTotal, 0);
+      assert.equal(emptySummary.totals.unitsRequested, 0);
+      assert.deepEqual(emptySummary.recentCases, []);
+      const emptyLedger = await queryPublicTransactionsSql(pool, { page: 5, pageSize: 3 });
+      assert.deepEqual(emptyLedger.items, []);
+      assert.deepEqual(emptyLedger.pagination, {
+        page: 1,
+        pageSize: 3,
+        total: 0,
+        totalPages: 1,
+        from: 0,
+        to: 0,
+      });
+      assert.equal(emptyLedger.facets.countsByCategory.all, 0);
+
       // Verify 0010 indexes exist and 0011 removed migration schema + legacy columns
       const { rows: idxRows } = await pool.query<{ indexname: string }>(
         `SELECT indexname FROM pg_indexes WHERE indexname = ANY($1::text[])`,
@@ -404,6 +420,31 @@ test(
       assert.equal(allTx.facets.countsByCategory.incidencias, 1);
       assert.equal(allTx.facets.countsByCategory.solicitudes, 2);
 
+      const lastLedgerPage = await queryPublicTransactionsSql(pool, { page: 1000000, pageSize: 4 });
+      assert.deepEqual(lastLedgerPage.items, allTx.items.slice(8));
+      assert.deepEqual(lastLedgerPage.pagination, {
+        page: 3,
+        pageSize: 4,
+        total: 10,
+        totalPages: 3,
+        from: 9,
+        to: 10,
+      });
+      const noMatch = await queryPublicTransactionsSql(pool, {
+        category: 'entregas',
+        q: 'Sin coincidencias',
+      });
+      assert.deepEqual(noMatch.items, []);
+      assert.equal(noMatch.pagination.total, 0);
+      assert.deepEqual(noMatch.facets, allTx.facets);
+      const matching = await queryPublicTransactionsSql(pool, { category: 'entregas', q: 'Agua' });
+      assert.equal(matching.pagination.total, 1);
+      assert.deepEqual(matching.facets, allTx.facets);
+      assert.deepEqual(
+        matching.items,
+        allTx.items.filter((row) => row.category === 'entregas'),
+      );
+
       const onlyDeliveries = await queryPublicTransactionsSql(pool, {
         page: 1,
         pageSize: 5,
@@ -513,6 +554,12 @@ test(
         (await getScope(scope + '?pageSize=2&page=2')).json().items,
         expected.slice(2, 4),
       );
+      const beyondScope = (await getScope(scope + '?pageSize=2&page=1000000')).json();
+      assert.deepEqual(
+        beyondScope.items,
+        expected.slice(Math.floor((expected.length - 1) / 2) * 2),
+      );
+      assert.equal(beyondScope.pagination.page, Math.ceil(expected.length / 2));
       const byDispatch = (await getScope(scope + '?dispatch=' + dispatch1Code)).json();
       assert.deepEqual(
         byDispatch.items,
