@@ -20,8 +20,8 @@ export function subscribeLocation(listener: () => void) {
   };
 }
 
-export function getLocationPath() {
-  return typeof window === 'undefined' ? '/' : window.location.pathname;
+export function getLocationRoute() {
+  return typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search;
 }
 
 export function configureNavigation(go?: (path: string, replace: boolean) => void) {

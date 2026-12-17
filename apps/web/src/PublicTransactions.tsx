@@ -35,6 +35,7 @@ import {
   type MovementSort,
   type QuickDatePreset,
 } from './public-tracking';
+import './public-route-styles';
 import './public-tracking.css';
 
 const peruDateTime = new Intl.DateTimeFormat('es-PE', {

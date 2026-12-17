@@ -5,7 +5,7 @@ import { configureNavigation, notifyLocation } from './navigation';
 
 function RouterBridge() {
   const routerNavigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
     configureNavigation((path, replace) => {
@@ -21,7 +21,7 @@ function RouterBridge() {
 
   useEffect(() => {
     notifyLocation();
-  }, [pathname]);
+  }, [pathname, search]);
 
   return <App />;
 }

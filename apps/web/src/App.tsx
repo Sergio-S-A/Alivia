@@ -4,6 +4,8 @@ import './community.css';
 import './admin.css';
 import { PageBoundary, PageLoadError, PageRecovery } from './PageRecovery';
 import { deferredPage } from './deferred-page';
+import PublicRoute from './PublicRoute';
+import { isPublicTransparencyPath } from './public-route';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation } from 'react-router';
 import { clearOperationalAccount, flushOperationalStorage } from './operational-storage';
@@ -49,12 +51,6 @@ const LandingPage = deferredPage('LandingPage', () =>
 const Login = deferredPage('Login', () => import('./landing/Login').then((m) => m.default));
 const PublicAccess = deferredPage('PublicAccess', () =>
   import('./PublicAccess').then((m) => m.default),
-);
-const PublicTracking = deferredPage('PublicTracking', () =>
-  import('./PublicTracking').then((m) => m.default),
-);
-const PublicTransactions = deferredPage('PublicTransactions', () =>
-  import('./PublicTransactions').then((m) => m.default),
 );
 import {
   ADMIN_LOGIN_PATH,
@@ -164,18 +160,6 @@ const InvitationAcceptance = deferredPage('InvitationAcceptance', () =>
 );
 const publicAccessPaths = ['/registro', '/invitacion', '/configuracion'];
 const isHomePath = (p: string) => p === '/';
-const trackingCodeFor = (p: string) => {
-  if (p === '/rastrear') return '';
-  const match = p.match(/^\/rastrear\/([^/]+)$/);
-  if (!match) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
-};
-const isPublicTransparencyPath = (p: string) =>
-  p === '/movimientos' || p === '/transacciones' || trackingCodeFor(p) !== null;
 const ProfilePage = deferredPage('ProfilePage', () =>
   import('./ProfilePage').then((m) => m.default),
 );
@@ -651,12 +635,6 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (path === '/transacciones') {
-      navigate('/movimientos' + search, true);
-    }
-  }, [path, search]);
-
-  useEffect(() => {
     setMenu(false);
     if (previousPath.current !== path) {
       previousPath.current = path;
@@ -1073,23 +1051,7 @@ export default function App() {
         </Suspense>
       </PageBoundary>
     );
-  if (path === '/movimientos' || path === '/transacciones')
-    return (
-      <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <PublicTransactions search={search} />
-        </Suspense>
-      </PageBoundary>
-    );
-  const trackedCode = trackingCodeFor(path);
-  if (trackedCode !== null)
-    return (
-      <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <PublicTracking code={trackedCode || undefined} search={search} />
-        </Suspense>
-      </PageBoundary>
-    );
+  if (isPublicTransparencyPath(path)) return <PublicRoute path={path} search={search} />;
   if (publicAccessPaths.includes(path))
     return (
       <PageBoundary path={path}>

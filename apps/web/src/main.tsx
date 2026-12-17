@@ -5,7 +5,9 @@ import './alivia-theme.css';
 import './base.css';
 import LandingPage from './landing/LandingPage';
 import { PageBoundary, PageRecovery } from './PageRecovery';
-import { getLocationPath, subscribeLocation } from './navigation';
+import { getLocationRoute, subscribeLocation } from './navigation';
+import PublicRoute from './PublicRoute';
+import { isPublicTransparencyPath } from './public-route';
 
 const AppShell = lazy(() => import('./AppShell'));
 
@@ -76,8 +78,12 @@ function DeferredAppRoute({ pathname }: { pathname: string }) {
 }
 
 function RootRouter() {
-  const pathname = useSyncExternalStore(subscribeLocation, getLocationPath, () => '/');
+  const route = useSyncExternalStore(subscribeLocation, getLocationRoute, () => '/');
+  const query = route.indexOf('?');
+  const pathname = query === -1 ? route : route.slice(0, query);
   if (pathname === '/') return <LandingPage />;
+  if (isPublicTransparencyPath(pathname))
+    return <PublicRoute path={pathname} search={query === -1 ? '' : route.slice(query)} />;
   return <DeferredAppRoute pathname={pathname} />;
 }
 

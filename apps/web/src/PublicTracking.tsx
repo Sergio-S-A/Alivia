@@ -60,6 +60,7 @@ import {
   type TrackTone,
   type Tracking,
 } from './public-tracking';
+import './public-route-styles';
 import './public-tracking.css';
 
 type Tone = 'start' | 'moving' | 'confirmed' | 'attention';
