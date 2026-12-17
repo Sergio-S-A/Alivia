@@ -71,14 +71,6 @@
   border: 0;
   flex-shrink: 0;
 }
-.page-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 160px;
-  color: var(--muted);
-}
 .pagination {
   display: flex;
   align-items: center;
@@ -291,17 +283,6 @@
   scroll-margin-block: 180px 80px;
 }
 
-.page-recovery {
-  padding: 24px;
-  max-width: 680px;
-  margin: 28px auto;
-}
-.page-recovery p {
-  margin: 14px 0 20px;
-}
-.page-recovery > .btn {
-  margin: 0;
-}
 .ngo-operation-summary {
   margin: 0 0 20px;
 }

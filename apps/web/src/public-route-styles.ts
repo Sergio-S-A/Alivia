@@ -1,5 +1,2 @@
-// These shared styles preserve the appearance without loading the operational application.
+// Shared controls and recovery states, without private workspace CSS.
 import './styles.css';
-import './workspace.css';
-import './community.css';
-import './admin.css';
