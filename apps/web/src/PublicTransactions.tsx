@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicPagination from './PublicPagination';
+import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   datePresets,
@@ -409,36 +410,12 @@ export default function PublicTransactions({ search }: { search: string }) {
     document.title = 'Registro de movimientos · Alivía';
   }, []);
 
-  useEffect(() => {
-    if (!dateOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (!dateWrapRef.current?.contains(event.target as Node)) setDateOpen(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setDateOpen(false);
-        dateTriggerRef.current?.focus();
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [dateOpen]);
-
-  useEffect(() => {
-    if (!mobileSheetOpen) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setMobileSheetOpen(false);
-        mobileTriggerRef.current?.focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileSheetOpen]);
+  const closeDatePopover = useDatePopoverFocus(dateOpen, setDateOpen, dateTriggerRef, dateWrapRef);
+  const { sheet: mobileSheetRef, close: closeMobileSheet } = useMobileFilterFocus(
+    mobileSheetOpen,
+    setMobileSheetOpen,
+    mobileTriggerRef,
+  );
 
   function change(next: Partial<ReturnType<typeof movementFilters>>) {
     const nextSuffix = movementSuffix({ ...filters, page: 1, ...next });
@@ -471,7 +448,7 @@ export default function PublicTransactions({ search }: { search: string }) {
     } else {
       change({ from: presetFromDate(nextPreset), to: '' });
     }
-    if (closePopover) setDateOpen(false);
+    if (closePopover) closeDatePopover();
   }
 
   function handleResetClick() {
@@ -720,7 +697,7 @@ export default function PublicTransactions({ search }: { search: string }) {
                             <button
                               type="button"
                               className="rt-sheet-done"
-                              onClick={() => setDateOpen(false)}
+                              onClick={closeDatePopover}
                             >
                               Listo
                             </button>
@@ -736,6 +713,7 @@ export default function PublicTransactions({ search }: { search: string }) {
                   type="button"
                   className="rt-tools-toggle"
                   aria-expanded={mobileSheetOpen}
+                  aria-haspopup="dialog"
                   aria-controls={mobileSheetId}
                   data-active={toolsCount > 0 ? '' : undefined}
                   onClick={() => setMobileSheetOpen((open) => !open)}
@@ -843,13 +821,13 @@ export default function PublicTransactions({ search }: { search: string }) {
               className="rt-sheet-backdrop"
               onClick={(event) => {
                 if (event.target === event.currentTarget) {
-                  setMobileSheetOpen(false);
-                  mobileTriggerRef.current?.focus();
+                  closeMobileSheet();
                 }
               }}
             >
               <div
                 id={mobileSheetId}
+                ref={mobileSheetRef}
                 className="rt-mobile-sheet"
                 role="dialog"
                 aria-modal="true"
@@ -861,10 +839,7 @@ export default function PublicTransactions({ search }: { search: string }) {
                     type="button"
                     className="rt-sheet-close"
                     aria-label="Cerrar"
-                    onClick={() => {
-                      setMobileSheetOpen(false);
-                      mobileTriggerRef.current?.focus();
-                    }}
+                    onClick={closeMobileSheet}
                   >
                     <X size={18} aria-hidden="true" />
                   </button>
@@ -930,7 +905,8 @@ export default function PublicTransactions({ search }: { search: string }) {
                       type="button"
                       className="rt-sheet-reset"
                       onClick={() => {
-                        handleResetClick();
+                        setDateOpen(false);
+                        closeMobileSheet();
                         navigate('/movimientos');
                       }}
                     >
@@ -940,14 +916,7 @@ export default function PublicTransactions({ search }: { search: string }) {
                   ) : (
                     <span />
                   )}
-                  <button
-                    type="button"
-                    className="rt-sheet-done"
-                    onClick={() => {
-                      setMobileSheetOpen(false);
-                      mobileTriggerRef.current?.focus();
-                    }}
-                  >
+                  <button type="button" className="rt-sheet-done" onClick={closeMobileSheet}>
                     Listo
                   </button>
                 </div>

@@ -250,3 +250,26 @@ it('keeps previous movements visible without white flash while switching filters
   expect(await screen.findByRole('heading', { name: 'Movimientos (1)' })).toBeTruthy();
   expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBeNull();
 });
+
+it('returns focus after accepting the desktop date filters and choosing a preset', async () => {
+  stubFetch(sampleMovements);
+  render(<PublicTransactions search="" />);
+  await screen.findByRole('heading', { name: 'Movimientos (3)' });
+  const trigger = screen.getByRole('button', { name: 'Filtrar movimientos por fecha' });
+
+  fireEvent.click(trigger);
+  let group = screen.getByRole('group', { name: 'Opciones de fecha' });
+  let action = within(group).getByRole('button', { name: 'Listo' });
+  action.focus();
+  fireEvent.click(action);
+  expect(screen.queryByRole('group', { name: 'Opciones de fecha' })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+
+  fireEvent.click(trigger);
+  group = screen.getByRole('group', { name: 'Opciones de fecha' });
+  action = within(group).getAllByRole('button', { pressed: true })[0];
+  action.focus();
+  fireEvent.click(action);
+  expect(screen.queryByRole('group', { name: 'Opciones de fecha' })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

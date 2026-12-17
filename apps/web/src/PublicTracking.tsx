@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
 import PublicPagination from './PublicPagination';
+import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   buildAidSummaries,
@@ -677,36 +679,12 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
   const [dateOpen, setDateOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
-  useEffect(() => {
-    if (!dateOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (!dateWrapRef.current?.contains(event.target as Node)) setDateOpen(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setDateOpen(false);
-        dateTriggerRef.current?.focus();
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [dateOpen]);
-
-  useEffect(() => {
-    if (!mobileSheetOpen) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setMobileSheetOpen(false);
-        mobileTriggerRef.current?.focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileSheetOpen]);
+  const closeDatePopover = useDatePopoverFocus(dateOpen, setDateOpen, dateTriggerRef, dateWrapRef);
+  const { sheet: mobileSheetRef, close: closeMobileSheet } = useMobileFilterFocus(
+    mobileSheetOpen,
+    setMobileSheetOpen,
+    mobileTriggerRef,
+  );
 
   function change(next: Partial<Filters>) {
     const nextSuffix = suffix({ ...filters, page: 1, ...next });
@@ -738,7 +716,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
     } else {
       change({ from: presetFromDate(nextPreset), to: '' });
     }
-    if (closePopover) setDateOpen(false);
+    if (closePopover) closeDatePopover();
   }
 
   function handleResetClick() {
@@ -898,11 +876,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
                         </label>
                       </div>
                       <div className="rt-popover-foot">
-                        <button
-                          type="button"
-                          className="rt-sheet-done"
-                          onClick={() => setDateOpen(false)}
-                        >
+                        <button type="button" className="rt-sheet-done" onClick={closeDatePopover}>
                           Listo
                         </button>
                       </div>
@@ -917,6 +891,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
               type="button"
               className="rt-tools-toggle"
               aria-expanded={mobileSheetOpen}
+              aria-haspopup="dialog"
               aria-controls={mobileSheetId}
               data-active={toolsCount > 0 ? '' : undefined}
               onClick={() => setMobileSheetOpen((open) => !open)}
@@ -1005,13 +980,13 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
           className="rt-sheet-backdrop"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
-              setMobileSheetOpen(false);
-              mobileTriggerRef.current?.focus();
+              closeMobileSheet();
             }
           }}
         >
           <div
             id={mobileSheetId}
+            ref={mobileSheetRef}
             className="rt-mobile-sheet"
             role="dialog"
             aria-modal="true"
@@ -1023,10 +998,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
                 type="button"
                 className="rt-sheet-close"
                 aria-label="Cerrar"
-                onClick={() => {
-                  setMobileSheetOpen(false);
-                  mobileTriggerRef.current?.focus();
-                }}
+                onClick={closeMobileSheet}
               >
                 <X size={18} aria-hidden="true" />
               </button>
@@ -1092,7 +1064,8 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
                   type="button"
                   className="rt-sheet-reset"
                   onClick={() => {
-                    handleResetClick();
+                    setDateOpen(false);
+                    closeMobileSheet();
                     navigate('/rastrear');
                   }}
                 >
@@ -1102,14 +1075,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
               ) : (
                 <span />
               )}
-              <button
-                type="button"
-                className="rt-sheet-done"
-                onClick={() => {
-                  setMobileSheetOpen(false);
-                  mobileTriggerRef.current?.focus();
-                }}
-              >
+              <button type="button" className="rt-sheet-done" onClick={closeMobileSheet}>
                 Listo
               </button>
             </div>
@@ -1585,6 +1551,23 @@ function Detail({
   const aidsTabRef = useRef<HTMLButtonElement>(null);
   useReturnFocus(target, !!data);
 
+  function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const next =
+      event.key === 'Home'
+        ? 'needs'
+        : event.key === 'End'
+          ? 'aids'
+          : event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+            ? activeTab === 'needs'
+              ? 'aids'
+              : 'needs'
+            : null;
+    if (!next) return;
+    event.preventDefault();
+    setActiveTab(next);
+    (next === 'needs' ? needsTabRef : aidsTabRef).current?.focus();
+  }
+
   function scrollToTabs() {
     tabsRef.current?.scrollIntoView?.({ block: 'start' });
   }
@@ -1811,6 +1794,7 @@ function Detail({
               className="rt-detail-tabs"
               role="tablist"
               aria-label="Secciones de la solicitud"
+              onKeyDown={onTabKeyDown}
             >
               <button
                 ref={needsTabRef}
@@ -1821,13 +1805,6 @@ function Detail({
                 aria-controls="rt-panel-needs"
                 tabIndex={activeTab === 'needs' ? 0 : -1}
                 onClick={() => setActiveTab('needs')}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowRight' || e.key === 'End') {
-                    e.preventDefault();
-                    setActiveTab('aids');
-                    aidsTabRef.current?.focus();
-                  }
-                }}
               >
                 <span>Necesidades</span>
                 <span className="rt-tab-count">({data.items.length})</span>
@@ -1841,13 +1818,6 @@ function Detail({
                 aria-controls="rt-panel-aids"
                 tabIndex={activeTab === 'aids' ? 0 : -1}
                 onClick={() => setActiveTab('aids')}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowLeft' || e.key === 'Home') {
-                    e.preventDefault();
-                    setActiveTab('needs');
-                    needsTabRef.current?.focus();
-                  }
-                }}
               >
                 <span>Ayudas</span>
                 <span className="rt-tab-count">({aids.length})</span>

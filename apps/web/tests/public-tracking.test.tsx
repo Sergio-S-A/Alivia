@@ -1699,3 +1699,59 @@ it('keeps directory mounted and shows previous items without white flash while s
   expect(await screen.findByRole('link', { name: /Comunidad Nueva/ })).toBeTruthy();
   expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBeNull();
 });
+
+it('cycles the request tabs by keyboard while preserving their selection and focus', async () => {
+  get(arrival);
+  render(<PublicTracking code={alv} search="" />);
+  const needs = await screen.findByRole('tab', { name: /Necesidades/ });
+  const aids = screen.getByRole('tab', { name: /Ayudas/ });
+
+  needs.focus();
+  fireEvent.keyDown(needs, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(aids);
+  expect(aids.getAttribute('aria-selected')).toBe('true');
+
+  fireEvent.keyDown(aids, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(needs);
+  expect(needs.getAttribute('aria-selected')).toBe('true');
+
+  fireEvent.keyDown(needs, { key: 'End' });
+  expect(document.activeElement).toBe(aids);
+  fireEvent.keyDown(aids, { key: 'Home' });
+  expect(document.activeElement).toBe(needs);
+});
+
+it('keeps the mobile date filters in their dialog and returns keyboard focus on close', async () => {
+  get(directory);
+  render(<PublicTracking search="" />);
+  const trigger = await screen.findByRole('button', { name: 'Orden y fecha' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Ordenar y filtrar por fecha' });
+  const first = within(dialog).getByRole('button', { name: 'Cerrar' });
+  const last = within(dialog).getByRole('button', { name: 'Listo' });
+
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(last);
+  fireEvent.keyDown(last, { key: 'Tab' });
+  expect(document.activeElement).toBe(first);
+  fireEvent.keyDown(first, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('restores focus after resetting the mobile filters without changing the destination', async () => {
+  get(directory);
+  const go = vi.fn();
+  configureNavigation(go);
+  render(<PublicTracking search="?q=agua" />);
+  const trigger = await screen.findByRole('button', { name: 'Orden y fecha' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: 'Ordenar y filtrar por fecha' });
+  const clear = within(dialog).getByRole('button', { name: 'Limpiar todo' });
+  clear.focus();
+  fireEvent.click(clear);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(go).toHaveBeenCalledWith('/rastrear', false);
+});
