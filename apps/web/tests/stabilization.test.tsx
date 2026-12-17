@@ -413,6 +413,8 @@ describe('estabilización web y resiliencia offline', () => {
       showModal?: () => void;
       close?: () => void;
     };
+    vi.stubGlobal('scrollY', 179);
+    vi.stubGlobal('scrollTo', vi.fn());
     const origShowModal = dialogProto.showModal;
     const origClose = dialogProto.close;
     dialogProto.showModal = function showModal() {
@@ -474,7 +476,9 @@ describe('estabilización web y resiliencia offline', () => {
       const briWa = screen.getByRole('link', { name: /WhatsApp/i }).getAttribute('href') ?? '';
       expect(decodeURIComponent(briWa)).toContain('Catacaos');
       expect(decodeURIComponent(briWa)).not.toContain('Almacén Secreto Casa 42');
+      expect(decodeURIComponent(briWa)).not.toContain('Calle Privada');
       cleanup();
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 179);
 
       // COM recepciones view
       render(
@@ -492,6 +496,7 @@ describe('estabilización web y resiliencia offline', () => {
       const comWa = screen.getByRole('link', { name: /WhatsApp/i }).getAttribute('href') ?? '';
       expect(decodeURIComponent(comWa)).toContain('Catacaos');
       expect(decodeURIComponent(comWa)).not.toContain('Almacén Secreto Casa 42');
+      expect(decodeURIComponent(comWa)).not.toContain('Calle Privada');
     } finally {
       if (origShowModal) dialogProto.showModal = origShowModal;
       else Reflect.deleteProperty(dialogProto, 'showModal');
