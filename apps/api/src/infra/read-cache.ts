@@ -154,11 +154,11 @@ export function createPublicCache(options?: {
       }
 
       const expectedTag = tagFor(activeStamp.key, key);
-      if (etagMatches(ifNoneMatch, expectedTag)) {
+      const cached = current?.key === activeStamp.key ? entries.get(key) : undefined;
+      const matchAny = ifNoneMatch?.split(',').some((tag) => tag.trim() === '*');
+      if ((!matchAny || cached) && etagMatches(ifNoneMatch, expectedTag)) {
         return { status: 'not_modified', etag: expectedTag };
       }
-
-      const cached = current?.key === activeStamp.key ? entries.get(key) : undefined;
       if (cached) return { status: 'ok', body: cached.body, etag: cached.etag };
 
       const startEpoch = epoch;

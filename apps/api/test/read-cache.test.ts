@@ -85,6 +85,26 @@ test('createPublicCache caches hits, coalesces concurrent reads, skips DB within
   assert.equal(computes, 5);
 });
 
+test('If-None-Match wildcard only matches an existing public representation', async () => {
+  const stamp = { revision: '10', installation: 'inst-1' };
+  const db = fakePool(() => stamp);
+  const cache = createPublicCache({ ttlMs: 5_000 });
+
+  const missing = await cache.serve('track:missing', '*', db.pool, async () => null);
+  assert.equal(missing.status, 'not_found');
+
+  const present = await cache.serve('track:present', '*', db.pool, async () => ({
+    payload: { found: true },
+    stamp,
+  }));
+  assert.equal(present.status, 'not_modified');
+
+  const cached = await cache.serve('track:present', '*', db.pool, async () => {
+    throw new Error('Should reuse existing representation');
+  });
+  assert.equal(cached.status, 'not_modified');
+});
+
 test('/api/live touches zero DB queries and /api/territory/* serves cacheable responses with ETag 304', async () => {
   let dbCalls = 0;
   const mockPool = {

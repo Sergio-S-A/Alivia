@@ -936,6 +936,18 @@ test(
       });
       assert.equal(lowerTrackRes.statusCode, 200);
       assert.equal(lowerTrackRes.headers.etag, upperTrackRes.headers.etag);
+      const missingConditional = await app.inject({
+        method: 'GET',
+        url: '/api/public/track/ALV-ZZZZZZZZ',
+        headers: { 'if-none-match': '*' },
+      });
+      assert.equal(missingConditional.statusCode, 404);
+      const existingConditional = await app.inject({
+        method: 'GET',
+        url: `/api/public/track/${req1.code}`,
+        headers: { 'if-none-match': '*' },
+      });
+      assert.equal(existingConditional.statusCode, 304);
     } finally {
       await app.close();
       await pool.end();
