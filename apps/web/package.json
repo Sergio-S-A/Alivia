@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && vite build"
+    "build": "npm run typecheck && vite build && node ../../scripts/precompress-web.mjs"
   },
   "dependencies": {
     "@alivia/contracts": "0.6.0",

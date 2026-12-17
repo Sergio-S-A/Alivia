@@ -1,5 +1,11 @@
 import { readFileSync, statSync } from 'node:fs';
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  constants as zlibConstants,
+  gzipSync,
+  gunzipSync,
+} from 'node:zlib';
 import { createHash } from 'node:crypto';
 
 const HOME_HERO_PRELOAD =
@@ -17,6 +23,18 @@ function acceptsEncoding(header = '', encoding) {
   const pattern = ENCODING_PATTERNS[encoding];
   if (!pattern || typeof header !== 'string' || header.length > 512) return false;
   return header.split(',').some((part) => pattern.test(part.trim()));
+}
+
+// Only Vite JS/CSS is immutable. Verify the optional build artefact once per
+// cache fill; a partial or older deployment can safely fall back to compression.
+function prepared(path, body, extension, decompress) {
+  if (!/\.(?:js|css)$/.test(path)) return null;
+  try {
+    const bytes = readFileSync(path + extension);
+    return decompress(bytes, { maxOutputLength: body.length || 1 }).equals(body) ? bytes : null;
+  } catch {
+    return null;
+  }
 }
 
 export function staticAsset(path, origin = '', isHome = false) {
@@ -39,14 +57,15 @@ export function staticAsset(path, origin = '', isHome = false) {
   }
   const compressed = /\.(?:js|css|html|json|geojson|svg|webmanifest)$/.test(path);
   const brotli = compressed
-    ? brotliCompressSync(body, {
+    ? (prepared(path, body, '.br', brotliDecompressSync) ??
+      brotliCompressSync(body, {
         params: {
           [zlibConstants.BROTLI_PARAM_QUALITY]: 6,
           [zlibConstants.BROTLI_PARAM_MODE]: zlibConstants.BROTLI_MODE_TEXT,
         },
-      })
+      }))
     : null;
-  const gzip = compressed ? gzipSync(body) : null;
+  const gzip = compressed ? (prepared(path, body, '.gz', gunzipSync) ?? gzipSync(body)) : null;
   const hash = createHash('sha256').update(body).digest('hex');
   const value = {
     body,

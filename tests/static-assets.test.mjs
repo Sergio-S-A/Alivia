@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, gzipSync, gunzipSync } from 'node:zlib';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +43,36 @@ test('genera Brotli, Gzip e inyecta precarga del hero solo en portada /', () => 
     assert.match(homeHtml, /imagesrcset="\/brand\/alivia-landing-hero-640\.webp 640w/);
     assert.match(homeHtml, /fetchpriority="high"/);
     assert.doesNotMatch(innerHtml, /alivia-landing-hero-640\.webp/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('sirve variantes del build y regenera las que no correspondan al contenido', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'alivia-encoded-'));
+  const body = Buffer.from('body{color:inherit}'.repeat(200));
+  const gzip = gzipSync(body, { level: 1 });
+  const brotli = brotliCompressSync(body);
+  try {
+    const built = join(dir, 'app.css');
+    writeFileSync(built, body);
+    writeFileSync(built + '.br', brotli);
+    writeFileSync(built + '.gz', gzip);
+    const complete = staticAsset(built);
+    assert.deepEqual(complete.brotli, brotli);
+    assert.deepEqual(complete.gzip, gzip);
+    assert.equal(staticAsset(built), complete);
+    const other = join(dir, 'old.css');
+    writeFileSync(other, body);
+    writeFileSync(other + '.br', brotliCompressSync('old'));
+    writeFileSync(other + '.gz', Buffer.alloc(0));
+    const replacement = staticAsset(other);
+    assert.deepEqual(brotliDecompressSync(replacement.brotli), body);
+    assert.deepEqual(gunzipSync(replacement.gzip), body);
+    assert.equal(replacement.etag, complete.etag);
+    const standalone = join(dir, 'other.css');
+    writeFileSync(standalone, body);
+    assert.deepEqual(staticAsset(standalone), replacement);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
