@@ -12,6 +12,8 @@ RUN npm ci --omit=dev --workspace @alivia/api --workspace @alivia/contracts
 FROM manifests AS build
 RUN npm ci
 COPY apps/web ./apps/web
+COPY apps/api/src/static-assets.mjs ./apps/api/src/static-assets.mjs
+COPY scripts/precompress-web.mjs ./scripts/precompress-web.mjs
 COPY packages/contracts ./packages/contracts
 RUN npm run build
 
