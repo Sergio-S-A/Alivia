@@ -1225,13 +1225,6 @@ function projectLedgerRow(row: ProductLedgerRawRow) {
   };
 }
 
-async function loadProductsMap(db: Queryable) {
-  const { rows } = await db.query<{ id: string; name: string; unit: string }>(
-    'SELECT id, name, unit FROM logistics.products',
-  );
-  return new Map(rows.map((p) => [p.id, { name: p.name, unit: p.unit }]));
-}
-
 function matchingActionFilters(q: string) {
   const dbTypes = new Set<string>();
   const incidentKinds = new Set<string>();
@@ -1592,38 +1585,16 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     .toUpperCase();
   if (!PUBLIC_CODE_REGEX.test(normalized)) return null;
 
-  let requestId: string | null = null;
-  let matchedBy: 'request' | 'dispatch' = 'request';
-  let focusedDispatchCode: string | null = null;
-
-  if (normalized.startsWith('ALV-')) {
-    const { rows } = await db.query<{ id: string }>(
-      'SELECT id FROM logistics.requests WHERE public_code = $1',
-      [normalized],
-    );
-    requestId = rows[0]?.id ?? null;
-  } else {
-    const {
-      rows: [found],
-    } = await db.query<{
-      id: string;
-      public_code: string;
-      request_id: string;
-    }>(
-      `SELECT d.id, d.public_code, a.request_id
-       FROM logistics.dispatches d
-       JOIN logistics.assignments a ON a.id = d.assignment_id
-       WHERE d.public_code = $1`,
-      [normalized],
-    );
-    if (found) {
-      requestId = found.request_id;
-      matchedBy = 'dispatch';
-      focusedDispatchCode = found.public_code;
-    }
-  }
-
-  if (!requestId) return null;
+  const byRequest = normalized.startsWith('ALV-');
+  const matchedBy = byRequest ? 'request' : 'dispatch';
+  const focusedDispatchCode = byRequest ? null : normalized;
+  const match = byRequest
+    ? 'r.public_code = $1'
+    : `r.id = (
+    SELECT a.request_id FROM logistics.dispatches d
+    JOIN logistics.assignments a ON a.id = d.assignment_id
+    WHERE d.public_code = $1
+  )`;
 
   const {
     rows: [reqRow],
@@ -1635,6 +1606,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     district_name: string;
     province_name: string;
     department_name: string;
+    products: Array<{ product_id: string; quantity: number; name: string; unit: string }>;
   }>(
     `SELECT
        r.id,
@@ -1643,23 +1615,26 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
        o.name AS community_name,
        t.name AS district_name,
        p.name AS province_name,
-       dep.name AS department_name
+       dep.name AS department_name,
+       coalesce((SELECT json_agg(json_build_object(
+         'product_id', l.product_id, 'quantity', l.quantity, 'name', product.name, 'unit', product.unit
+       ) ORDER BY l.product_id)
+       FROM logistics.request_lines l
+       JOIN logistics.products product ON product.id = l.product_id
+       WHERE l.request_id = r.id), '[]'::json) AS products
      FROM logistics.requests r
      JOIN org.organizations o ON o.id = r.community_id
      JOIN territory.districts t ON t.code = o.district_code
      JOIN territory.provinces p ON p.code = t.province_code
      JOIN territory.departments dep ON dep.code = p.department_code
-     WHERE r.id = $1`,
-    [requestId],
+     WHERE ${match}`,
+    [normalized],
   );
   if (!reqRow) return null;
-
-  const products = await loadProductsMap(db);
-
-  const { rows: reqLines } = await db.query<{ product_id: string; quantity: number }>(
-    'SELECT product_id, quantity FROM logistics.request_lines WHERE request_id = $1 AND quantity > 0 ORDER BY product_id',
-    [requestId],
-  );
+  const requestId = reqRow.id;
+  // Keep zeroed lines for historical shipments; only positive quantities are current needs.
+  const products = new Map(reqRow.products.map((line) => [line.product_id, line]));
+  const reqLines = reqRow.products.filter((line) => line.quantity > 0);
   const { rows: assignments } = await db.query<{
     id: string;
     state: string;
@@ -1815,7 +1790,6 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   );
 
   const items = reqLines.map((rl) => {
-    const product = products.get(rl.product_id);
     const committed = assignments.reduce(
       (acc, a) =>
         acc + (a.lines.find((l) => l.productId === rl.product_id)?.effectiveQuantity ?? 0),
@@ -1840,8 +1814,8 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     }, 0);
     return {
       productId: rl.product_id,
-      name: product?.name ?? rl.product_id,
-      unit: product?.unit ?? 'unidad',
+      name: rl.name,
+      unit: rl.unit,
       requested: rl.quantity,
       committed,
       withdrawn,
