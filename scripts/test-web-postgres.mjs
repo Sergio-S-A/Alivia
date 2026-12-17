@@ -35,6 +35,9 @@ async function open(viewport) {
     viewport: { width: viewport.width, height: viewport.height },
     serviceWorkers: 'block',
   });
+  await context.route('**/*', (route) =>
+    new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort(),
+  );
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   return { context, page };
@@ -147,6 +150,22 @@ async function startRequest(page, product, description) {
 async function createRequest(page, context, viewport) {
   const text = 'Solicitud sintética de revisión ' + randomUUID().slice(0, 7);
   const confirmation = await startRequest(page, viewport.product, text);
+  if (viewport.product === 'Frazada') {
+    // A fresh demo already has open requests for this item. Justify a second
+    // need through the same dialog as the community; don't bypass the check.
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url() === new URL('/api/action', origin).href &&
+          res.request().postDataJSON()?.type === 'CREATE_REQUEST',
+      ),
+      confirmation.click(),
+    ]);
+    assert.equal(response.status(), 409);
+    await field(page, /Por qué necesitas ayuda adicional/).fill(
+      'Necesidad adicional para otro sector de la comunidad',
+    );
+  }
   if (!viewport.offline) return action(page, 'CREATE_REQUEST', () => confirmation.click());
   await context.setOffline(true);
   await confirmation.click();
@@ -156,6 +175,14 @@ async function createRequest(page, context, viewport) {
   const retry = button(page, 'Reintentar envío');
   await retry.waitFor();
   let accepted;
+  let sends = 0;
+  page.on('request', (req) => {
+    if (
+      req.url() === new URL('/api/action', origin).href &&
+      req.postDataJSON()?.type === 'CREATE_REQUEST'
+    )
+      sends++;
+  });
   const pattern = '**/api/action';
   await context.route(pattern, async (route) => {
     if (route.request().postDataJSON()?.type !== 'CREATE_REQUEST' || accepted)
@@ -172,42 +199,57 @@ async function createRequest(page, context, viewport) {
     .waitFor();
   await context.unroute(pattern);
   assert(accepted, 'La primera escritura llegó al servidor antes del corte de respuesta.');
-  await page.reload();
-  await page.waitForURL('**/comuna/solicitudes/' + accepted.response.id);
-  const pending = await api(page, '/api/commands/' + accepted.key);
+  const [lookup] = await Promise.all([
+    page.waitForResponse(new URL('/api/commands/' + accepted.key, origin).href),
+    page.reload(),
+  ]);
+  assert.equal(lookup.status(), 200);
+  const pending = await lookup.json();
   assert.equal(pending.result.id, accepted.response.id);
+  await page.waitForURL('**/comuna/dashboard');
+  await page.getByRole('heading', { name: 'Solicitudes en curso' }).waitFor();
+  const record = await api(page, '/api/public/track/' + accepted.response.code);
+  assert.equal(record.code, accepted.response.code);
+  assert.equal(sends, 1, 'Al recuperar la respuesta no debe reenviarse la solicitud.');
+  const { user } = await api(page, '/api/session');
+  assert(
+    !(await storedKeys(page, user.id)).some((key) => key.startsWith('alivia:pending-command:')),
+  );
   return accepted.response;
+}
+
+async function storedKeys(page, id) {
+  return page.evaluate(
+    (id) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('alivia-operacion', 1);
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('operacion').objectStore('operacion').getAllKeys();
+          read.onerror = () => {
+            db.close();
+            reject(read.error);
+          };
+          read.onsuccess = () => {
+            db.close();
+            resolve(
+              read.result.filter(
+                (key) =>
+                  key.startsWith('alivia:draft:' + id + ':') ||
+                  key.startsWith('alivia:pending-command:' + id),
+              ),
+            );
+          };
+        };
+      }),
+    id,
+  );
 }
 
 async function checkLogout({ context, page }, product) {
   const { user } = await api(page, '/api/session');
-  const keys = () =>
-    page.evaluate(
-      (id) =>
-        new Promise((resolve, reject) => {
-          const open = indexedDB.open('alivia-operacion', 1);
-          open.onerror = () => reject(open.error);
-          open.onsuccess = () => {
-            const db = open.result;
-            const read = db.transaction('operacion').objectStore('operacion').getAllKeys();
-            read.onerror = () => {
-              db.close();
-              reject(read.error);
-            };
-            read.onsuccess = () => {
-              db.close();
-              resolve(
-                read.result.filter(
-                  (key) =>
-                    key.startsWith('alivia:draft:' + id + ':') ||
-                    key.startsWith('alivia:pending-command:' + id),
-                ),
-              );
-            };
-          };
-        }),
-      user.id,
-    );
+  const keys = () => storedKeys(page, user.id);
   const draft = await startRequest(
     page,
     product,
@@ -221,7 +263,8 @@ async function checkLogout({ context, page }, product) {
   await button(page.getByRole('dialog'), 'Volver a revisar').click();
   await page.locator('.mobile-menu').click();
   await button(page, 'Cerrar sesión').click();
-  await button(page, 'Iniciar sesión').waitFor();
+  await page.waitForURL(origin.origin + '/');
+  await page.locator('.lp-intro h1').waitFor();
   assert.deepEqual(await keys(), [], 'El cierre de sesión purga borradores y envíos de la cuenta.');
   const revoked = await page.request.get(new URL('/api/session', origin).href);
   assert.equal(revoked.status(), 401);
@@ -267,7 +310,13 @@ async function inviteCommunity(viewport) {
     await field(signup, 'Nombre de la comunidad').fill('Comunidad de revisión ' + username);
     const territory = signup.locator('fieldset.territory-fields select');
     await territory.nth(1).selectOption('2001');
-    await territory.nth(2).selectOption('200104');
+    await Promise.all([
+      signup.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/territory/district/200104' && r.ok(),
+      ),
+      territory.nth(2).selectOption('200104'),
+    ]);
+    await signup.locator('.leaflet-container').waitFor();
     await button(signup, 'Usar mi ubicación').click();
     await field(signup, 'Dirección o referencia cercana').fill('Punto sintético de revisión');
     await field(signup, 'Población estimada').fill('30');
@@ -311,7 +360,7 @@ async function flow(viewport) {
     const request = await createRequest(cp, community.context, viewport);
     await login(np, 'ONG');
     await visit(np, '/ong/solicitudes/' + request.id);
-    await field(np, /Almacén de recogida/).selectOption({ index: 1 });
+    await field(np, /Almacén o punto de recogida/).selectOption({ index: 1 });
     await field(np, 'Aporte ' + viewport.product).fill('2');
     await button(np, /^Confirmar aporte/).click();
     const assignment = await action(np, 'COMMIT_SUPPORT', () =>
@@ -340,9 +389,9 @@ async function flow(viewport) {
     await bp.waitForURL('**' + dispatchPath);
     await button(bp, /Paso 1: Comprobar acceso/).click();
     await button(dialog, 'En campo').click();
-    await button(dialog, 'Transitable').click();
-    await action(bp, 'VERIFY_ROUTE', () => button(dialog, 'Registrar comprobación').click());
-    await button(bp, 'Confirmar retiro completo').click();
+    await button(dialog, 'Sí, transitable').click();
+    await action(bp, 'VERIFY_ROUTE', () => button(dialog, 'Confirmar vía transitable').click());
+    await button(bp, 'Paso 2: Confirmar retiro').click();
     await action(bp, 'WITHDRAW', () => button(dialog, 'Confirmar retiro').click());
     await button(bp, /Paso 3: Registrar llegada/).click();
     await action(bp, 'ARRIVE', () => button(dialog, 'Confirmar llegada').click());
@@ -370,7 +419,9 @@ async function flow(viewport) {
     assert.equal(image.status(), 200);
     assert.deepEqual(await image.body(), evidenceBytes);
     await visit(cp, '/rastrear/' + request.code);
-    await cp.getByText('Recibido completo', { exact: true }).first().waitFor();
+    await cp.getByText(/^Ayuda entregada:/).waitFor();
+    const completed = await api(cp, '/api/public/track/' + request.code);
+    assert.equal(completed.stageLabel, 'Entregada y confirmada');
     assert.equal(await cp.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await visit(cp, '/movimientos?category=entregas&q=' + encodeURIComponent(request.code));
     const event = cp.locator('.tx-row').filter({ hasText: viewport.product }).first();
@@ -421,6 +472,22 @@ try {
       console.log(
         JSON.stringify({ viewport: viewport.name, registroPorInvitacionMs: milliseconds }),
       );
+    }
+    if (viewport.offline && check === 'recuperacion') {
+      const community = await open(viewport);
+      try {
+        await login(community.page, 'COM');
+        const request = await createRequest(community.page, community.context, {
+          ...viewport,
+          product: 'Linterna con pilas',
+        });
+        assert(request.id);
+        console.log(
+          JSON.stringify({ viewport: viewport.name, recuperacion: 'confirmada sin reenvío' }),
+        );
+      } finally {
+        await community.context.close();
+      }
     }
     if (viewport.offline && check === 'cierre') {
       const community = await open(viewport);
