@@ -7,6 +7,13 @@ export const databaseUrl = z.url({ protocol: /^postgres(ql)?$/ });
 const emptyToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
+// Validate meaningful length without changing the bytes used to sign invitations.
+const authSecret = z.string().refine((value) => value.trim().length >= 32);
+const endpoint = z.url().refine((value) => {
+  const url = URL.parse(value);
+  return url && !url.username && !url.password && !url.search && !url.hash;
+});
+
 const booleanFlag = (defaultValue: boolean) =>
   z.preprocess((value) => {
     const normalized = emptyToUndefined(value);
@@ -24,7 +31,7 @@ const trustProxySchema = z.preprocess(
     const normalized = emptyToUndefined(value);
     if (normalized === undefined) return false;
     if (typeof normalized === 'boolean') return normalized;
-    if (typeof normalized === 'number' && Number.isInteger(normalized) && normalized >= 0) {
+    if (typeof normalized === 'number' && Number.isSafeInteger(normalized) && normalized >= 0) {
       return normalized === 0 ? false : (_address: string, hop: number) => hop <= normalized;
     }
     if (typeof normalized === 'string') {
@@ -33,6 +40,7 @@ const trustProxySchema = z.preprocess(
       if (trimmed === 'false') return false;
       if (/^\d+$/.test(trimmed)) {
         const hops = Number(trimmed);
+        if (!Number.isSafeInteger(hops)) return null;
         return hops === 0 ? false : (_address: string, hop: number) => hop <= hops;
       }
       return trimmed;
@@ -52,7 +60,7 @@ function buildEnvSchema() {
   return z
     .object({
       ALIVIA_DATABASE_URL: databaseUrl,
-      ALIVIA_INVITATION_SECRET: z.string().min(32),
+      ALIVIA_INVITATION_SECRET: authSecret,
       ALIVIA_API_PORT: z.preprocess(
         emptyToUndefined,
         z.coerce.number().int().min(1).max(65535).optional(),
@@ -60,18 +68,18 @@ function buildEnvSchema() {
       PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(65535).optional()),
       ALIVIA_API_HOST: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
       HOST: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-      ALIVIA_API_ORIGIN: z.preprocess(emptyToUndefined, z.url().optional()),
-      ALIVIA_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, z.url().optional()),
+      ALIVIA_API_ORIGIN: z.preprocess(emptyToUndefined, endpoint.optional()),
+      ALIVIA_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, endpoint.optional()),
       ALIVIA_SERVE_WEB: booleanFlag(false),
       ALIVIA_AUTO_MIGRATE: booleanFlag(false),
-      ALIVIA_SETUP_TOKEN: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+      ALIVIA_SETUP_TOKEN: z.preprocess(emptyToUndefined, authSecret.optional()),
       ALIVIA_ADMIN_USERNAME: z.preprocess(emptyToUndefined, usernameSchema.optional()),
       ALIVIA_TRUST_PROXY: trustProxySchema,
       ALIVIA_DB_POOL_MAX: z.preprocess(
         emptyToUndefined,
         z.coerce.number().int().min(2).max(100).default(8),
       ),
-      ALIVIA_R2_ENDPOINT: z.preprocess(emptyToUndefined, z.url().optional()),
+      ALIVIA_R2_ENDPOINT: z.preprocess(emptyToUndefined, endpoint.optional()),
       ALIVIA_R2_BUCKET: z.preprocess(emptyToUndefined, z.string().min(3).optional()),
       ALIVIA_R2_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
       ALIVIA_R2_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -86,7 +94,8 @@ function buildEnvSchema() {
       if (configured.some(Boolean) && !configured.every(Boolean))
         ctx.addIssue({ code: 'custom', message: 'Completa la configuración R2.' });
       if (value.ALIVIA_R2_ENDPOINT) {
-        const url = new URL(value.ALIVIA_R2_ENDPOINT);
+        const url = URL.parse(value.ALIVIA_R2_ENDPOINT);
+        if (!url) return;
         if (
           url.protocol !== 'https:' &&
           !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))

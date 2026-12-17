@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 import compress from '@fastify/compress';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
@@ -33,6 +33,13 @@ export async function buildApp(options: Options) {
     logger: options.log
       ? {
           level: 'info',
+          // Raw URLs can contain invitations, identifiers and search terms.
+          serializers: {
+            req: (request: FastifyRequest) => ({
+              method: request.method,
+              route: request.routeOptions?.url ?? 'unmatched',
+            }),
+          },
           redact: ['req.headers.cookie', 'res.headers.set-cookie', 'req.headers.authorization'],
         }
       : false,

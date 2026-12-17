@@ -15,7 +15,11 @@ export function connect(connectionString: string, options?: { max?: number }) {
     idle_in_transaction_session_timeout: 15000,
   });
   pool.on('error', (error) => {
-    console.error('[alivia:pg-pool]', error.message);
+    const { code } = error as NodeJS.ErrnoException;
+    console.error(
+      '[alivia:pg-pool]',
+      code && /^[A-Z0-9_]{2,24}$/.test(code) ? code : 'CONNECTION_ERROR',
+    );
   });
   return pool;
 }
