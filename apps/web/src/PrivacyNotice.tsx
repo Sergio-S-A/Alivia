@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 
+const operator = import.meta.env.VITE_PRIVACY_OPERATOR?.trim();
+const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim();
+const retention = import.meta.env.VITE_PRIVACY_RETENTION?.trim();
+const processing = import.meta.env.VITE_PRIVACY_PROCESSING?.trim();
+
 export default function PrivacyNotice({
   compact = false,
   closeLabel = 'Volver al inicio de sesión',
@@ -77,23 +82,34 @@ export default function PrivacyNotice({
               centrarla, actualizarla o borrarla.
             </p>
             <p>
-              La posición permanece únicamente en memoria y desaparece al cerrar sesión o recargar
-              la aplicación. No se incorpora a la base de datos, a las bitácoras ni a las
-              exportaciones. Puedes revocar el permiso en la configuración del navegador.
+              Al centrar el mapa, la posición permanece en memoria hasta que cierres sesión o
+              recargues la aplicación. Si eliges «Usar mi ubicación» para indicar dónde entregar la
+              ayuda, las coordenadas pasan al formulario. Pueden quedar en el borrador del
+              dispositivo y se consultan para identificar el distrito. Al enviar el formulario se
+              guardan como punto de entrega. Puedes marcar otro punto en el mapa y revocar el
+              permiso en el navegador.
             </p>
           </section>
           <section>
             <h3>Ubicaciones registradas y cartografía</h3>
             <p>
-              La posición del dispositivo es independiente de las ubicaciones de tu comunidad u
-              organización. Las ubicaciones registradas conservan su fuente; si faltan coordenadas,
-              se informa sin inventarlas.
+              Tu ubicación actual solo se convierte en destino si la eliges en el formulario.
+              Comprueba el punto y la referencia antes de enviar.
             </p>
             <p>
               El navegador puede utilizar su proveedor de localización. El proveedor cartográfico
               configurado —OpenStreetMap por defecto— recibe tu dirección IP y las imágenes de los
               sectores del mapa que consultas, también al centrar el mapa en tu ubicación. Los mapas
               pueden incluir capas de referencia del área visible.
+            </p>
+          </section>
+          <section>
+            <h3>Información pública</h3>
+            <p>
+              Cualquier persona puede consultar y descargar el registro de movimientos. Incluye el
+              nombre de la comunidad, distrito, provincia, departamento, productos, cantidades,
+              códigos y fechas. Los nombres de ONG y brigadas, los puntos exactos, las evidencias y
+              los motivos detallados de las observaciones se reservan a usuarios autorizados.
             </p>
           </section>
           <section>
@@ -110,13 +126,40 @@ export default function PrivacyNotice({
           </section>
           <section>
             <h3>Responsable y consultas</h3>
-            <p>
-              La entidad que administra esta instalación gestiona las cuentas y los registros.
-              Contacta a quien te proporcionó el acceso para identificar al responsable y solicitar
-              información, corrección o eliminación de tus datos. El canal de contacto y los plazos
-              de conservación deben definirse para cada instalación que opere con datos personales
-              reales.
-            </p>
+            {operator && (
+              <p>
+                <strong>Responsable y domicilio</strong>
+                <br />
+                {operator}
+              </p>
+            )}
+            {processing && (
+              <p>
+                <strong>Banco de datos, destinatarios y transferencias</strong>
+                <br />
+                {processing}
+              </p>
+            )}
+            {retention && (
+              <p>
+                <strong>Plazo de conservación</strong>
+                <br />
+                {retention}
+              </p>
+            )}
+            {contact && (
+              <p>
+                Para pedir acceso, corrección, eliminación u oposición al uso de tus datos, o
+                comunicar un error, contacta a {contact}.
+              </p>
+            )}
+            {(!operator || !contact || !retention || !processing) && (
+              <p>
+                El aviso de esta instalación está pendiente de completar. Evita ingresar datos
+                personales reales hasta que esté disponible la información del responsable, el
+                tratamiento y el canal de consultas.
+              </p>
+            )}
           </section>
         </div>
         <div className="form-actions">

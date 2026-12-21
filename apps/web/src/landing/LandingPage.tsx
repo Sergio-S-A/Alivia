@@ -27,7 +27,7 @@ const FAQS = [
   {
     question: '¿Qué pasa si llega menos de lo acordado?',
     answer:
-      'La comunidad indica cuánto recibió y registra el motivo de la diferencia. El seguimiento y el acta conservan esa información.',
+      'El seguimiento público muestra las cantidades recibidas y con observaciones. El motivo detallado queda en el acta privada de la comunidad.',
   },
   {
     question: '¿Qué pasa si se va la señal?',

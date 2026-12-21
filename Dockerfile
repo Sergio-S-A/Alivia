@@ -15,6 +15,10 @@ COPY apps/web ./apps/web
 COPY apps/api/src/static-assets.mjs ./apps/api/src/static-assets.mjs
 COPY scripts/precompress-web.mjs ./scripts/precompress-web.mjs
 COPY packages/contracts ./packages/contracts
+ARG VITE_PRIVACY_OPERATOR
+ARG VITE_PRIVACY_CONTACT
+ARG VITE_PRIVACY_RETENTION
+ARG VITE_PRIVACY_PROCESSING
 RUN npm run build
 
 FROM manifests AS runtime

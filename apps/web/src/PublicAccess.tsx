@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { api, post } from './api';
 import type { AccessType, User } from './types';
+import PrivacyNotice from './PrivacyNotice';
 import Wordmark from './landing/Wordmark';
 import { showPracticeLabel } from './EnvironmentNotice';
 import { Alert, ErrorBox, Link, navigate, prefixes } from './ui';
@@ -148,7 +149,7 @@ export default function PublicAccess({
             ? 'Tu invitación ya está aprobada. Crea tu contraseña y en el siguiente paso completa los datos de tu organización.'
             : path === '/invitacion'
               ? 'Estamos validando los detalles de tu enlace de invitación.'
-              : 'Crea tu usuario en menos de un minuto y luego completa los datos de tu organización.';
+              : 'Crea tu cuenta y completa los datos de tu organización. Podrás consultar el estado de tu solicitud al iniciar sesión.';
 
   const otherPublicRoles = (['COM', 'ONG', 'BRI'] as const).filter((role) => role !== accessType);
   const minPasswordLength = setup || isOperatorInvite ? 12 : 8;
@@ -194,6 +195,7 @@ export default function PublicAccess({
           )}
         </div>
         <p className="access-subtitle">{subtitle}</p>
+        <PrivacyNotice compact closeLabel="Volver al registro" />
 
         {preview && !existingInvite && (
           <div className="invite-context-banner" role="status">

@@ -158,7 +158,10 @@ export function PlaceFields({
       {showMap && (
         <div className="place-map" ref={mapRegion}>
           <div className="place-map-bar">
-            <p className="field-hint">Toca el mapa para marcar el punto exacto.</p>
+            <p className="field-hint">
+              Marca el punto de entrega. Si usas tu ubicación, se guardará como destino al enviar el
+              formulario.
+            </p>
             <button
               type="button"
               className="btn secondary place-locate-btn"

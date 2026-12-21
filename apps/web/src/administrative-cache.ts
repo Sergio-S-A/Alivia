@@ -1,5 +1,5 @@
 import type { FeatureCollection } from 'geojson';
-import { api } from './api';
+import { api, post } from './api';
 import type { AdministrativeArea } from './types';
 
 export interface AdministrativeOption {
@@ -47,9 +47,7 @@ export const searchTerritory = (query = '') =>
     `/territory/search${query ? '?q=' + encodeURIComponent(query) : ''}`,
   );
 export const locateTerritoryPoint = (lat: number, lng: number) =>
-  api<{ version: string; area: AdministrativeArea | null }>(
-    `/territory/locate?lat=${encodeURIComponent(lat.toFixed(6))}&lng=${encodeURIComponent(lng.toFixed(6))}`,
-  );
+  post<{ version: string; area: AdministrativeArea | null }>('/territory/locate', { lat, lng });
 export const emptyAdministrativeArea: AdministrativeArea = {
   countryCode: 'PE',
   departmentCode: '',
