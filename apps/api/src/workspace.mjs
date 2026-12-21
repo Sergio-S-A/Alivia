@@ -24,8 +24,7 @@ export function workspaceLocation(raw, user) {
   const isOperator = user.role === 'ADMIN' && user.adminLevel === 'OPERATOR';
   const defaultPath = isOperator ? '/admin/comunidades' : `/${rolePrefix[user.role]}/dashboard`;
   const url = new URL(raw || defaultPath, 'http://workspace.local');
-  if (url.pathname === '/login' || url.pathname === '/acceso-admin' || url.pathname === '/')
-    url.pathname = defaultPath;
+  if (url.pathname === '/login' || url.pathname === '/') url.pathname = defaultPath;
   if (isOperator && url.pathname === '/admin/dashboard') url.pathname = '/admin/comunidades';
   if (/^\/(?:admin\/emergencias|ong\/propuestas)(?:\/|$)/.test(url.pathname))
     fail('Pantalla no disponible.', 404);

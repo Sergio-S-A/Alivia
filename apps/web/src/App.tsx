@@ -52,11 +52,7 @@ const Login = deferredPage('Login', () => import('./landing/Login').then((m) => 
 const PublicAccess = deferredPage('PublicAccess', () =>
   import('./PublicAccess').then((m) => m.default),
 );
-import {
-  ADMIN_LOGIN_PATH,
-  isLoginRoute,
-  sessionMatchesGuidedAccess,
-} from './landing/guided-access';
+import { isLoginRoute, sessionMatchesGuidedAccess } from './landing/guided-access';
 import { LocationProvider } from './LocationContext';
 import AliviaLogo from './AliviaLogo';
 import EnvironmentNotice, { EnvironmentProvider } from './EnvironmentNotice';
@@ -181,9 +177,8 @@ function Brand({ light = false, vertical = false }: { light?: boolean; vertical?
 function routeRole(path: string) {
   return path.match(/^\/(comuna|ong|brigada|admin|cuenta)(\/|$)/)?.[1];
 }
-function guidedLoginPathFor(path: string) {
-  const role = routeRole(path);
-  return role === 'admin' ? ADMIN_LOGIN_PATH : '/login';
+function guidedLoginPathFor(_path: string) {
+  return '/login';
 }
 function homePathFor(user: User) {
   return user.role === 'ADMIN' && user.adminLevel === 'OPERATOR'
@@ -1105,7 +1100,6 @@ export default function App() {
             <Suspense fallback={<PageLoading />}>
               <Login
                 search={search}
-                pathname={path}
                 onLogin={async (user) => {
                   clearReadCache();
                   setSessionNotice(false);

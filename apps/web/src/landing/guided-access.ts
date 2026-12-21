@@ -1,7 +1,5 @@
 import type { AccessType, Role } from '../types';
 
-export const ADMIN_LOGIN_PATH = '/acceso-admin';
-
 const options = [
   {
     code: 'aporte',
@@ -32,50 +30,25 @@ const options = [
   hint: string;
 }>;
 
-const adminOption = {
-  code: 'admin',
-  accessType: 'ADMIN',
-  title: 'Administración',
-  label: 'Superadmin',
-  hint: 'Acceso restringido con usuario y contraseña.',
-} as const satisfies {
-  code: string;
-  accessType: AccessType;
-  title: string;
-  label: string;
-  hint: string;
-};
-
 export const [contribute, transport, community] = options;
 
 export function isLoginRoute(pathname: string) {
-  return pathname === '/login' || pathname === ADMIN_LOGIN_PATH;
+  return pathname === '/login';
 }
 
-export function guidedAccess(search: string, pathname?: string) {
-  if (pathname === ADMIN_LOGIN_PATH) return adminOption;
+export function guidedAccess(search: string) {
   const code = new URLSearchParams(search).get('acceso');
-  if (code === adminOption.code) return adminOption;
   return options.find((option) => option.code === code);
 }
 
 /**
- * Determines whether an existing session matches the role requested via `/login?acceso=...`
- * or the discrete `/acceso-admin` route.
- * - Plain `/login` (no `?acceso=`) matches any active session (standard resume behavior).
- * - Guided `/login?acceso=comunidad|aporte|traslado` and `/acceso-admin` only auto-resume
- *   when the active session belongs to that same access type.
+ * Login is universal across operational (including multi-role) and administrative accounts,
+ * so any active session resumes directly into its home workspace.
  */
 export function sessionMatchesGuidedAccess(
   user: { role: Role; accessType?: AccessType | null } | null | undefined,
-  search: string,
-  pathname?: string,
+  _search?: string,
+  _pathname?: string,
 ): boolean {
-  if (!user) return false;
-  const guidance = guidedAccess(search, pathname);
-  if (!guidance) return true;
-  return (
-    user.role === guidance.accessType ||
-    (user.role === 'PENDING' && user.accessType === guidance.accessType)
-  );
+  return Boolean(user);
 }

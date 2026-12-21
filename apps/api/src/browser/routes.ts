@@ -492,16 +492,8 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       return `web-login:${req.ip}:${user}`;
     }),
     async (request, reply) => {
-      const input = browserInput(
-        c.login.extend({ accessType: z.literal('ADMIN').optional() }),
-        request.body,
-      );
-      const { accessType, ...body } = input;
+      const body = browserInput(c.login, request.body);
       const session = await identity.authenticate(pool, body, token(request));
-      if (accessType && session.actor.role !== 'ADMIN') {
-        await transaction(pool, (db) => identity.logOut(db, session.token));
-        fail(403, 'Este acceso está reservado a Administración.');
-      }
       reply.setCookie(identity.sessionCookie, session.token, cookie);
       return { user: browserUser(session.actor) };
     },

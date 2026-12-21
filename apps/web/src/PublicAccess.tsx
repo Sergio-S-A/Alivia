@@ -382,13 +382,14 @@ export default function PublicAccess({
                   <button
                     type="button"
                     className="password-toggle-btn"
+                    aria-pressed={showPassword}
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                     onClick={() => setShowPassword((visible) => !visible)}
                   >
                     {showPassword ? (
-                      <EyeOff size={18} aria-hidden="true" />
-                    ) : (
                       <Eye size={18} aria-hidden="true" />
+                    ) : (
+                      <EyeOff size={18} aria-hidden="true" />
                     )}
                   </button>
                 </div>
@@ -443,7 +444,7 @@ export default function PublicAccess({
         )}
         {preview && isOperatorInvite && (
           <p className="access-footer-link">
-            ¿Ya activaste este acceso? <Link to="/acceso-admin">Ingresar al panel</Link>
+            ¿Ya activaste este acceso? <Link to="/login">Ingresar al panel</Link>
           </p>
         )}
       </div>

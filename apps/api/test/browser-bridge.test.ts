@@ -1115,6 +1115,25 @@ test(
       });
       assert.equal(loginAgainA.statusCode, 200);
 
+      // Login universal: /api/login solo acepta usuario + contraseña y /acceso-admin ya no existe
+      const loginExtraField = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'ana.error', password: 'ClaveSegura99!', accessType: 'ADMIN' },
+      });
+      assert.equal(loginExtraField.statusCode, 422);
+      const loginWrongPw = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'ana.error', password: 'otra-clave-erronea' },
+      });
+      assert.equal(loginWrongPw.statusCode, 401);
+      const retiredAdminLogin = await app.inject({
+        method: 'GET',
+        url: '/acceso-admin',
+      });
+      assert.equal(retiredAdminLogin.statusCode, 404);
+
       // 6. Persona B puede registrar una ONG activa con el MISMO nombre en el MISMO distrito (índice parcial 0009)
       const regB = await app.inject({
         method: 'POST',

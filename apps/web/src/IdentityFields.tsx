@@ -42,6 +42,9 @@ export function UsernameField({
   label = 'Usuario',
   placeholder = 'ej. maria.quispe',
   error,
+  id,
+  name = 'username',
+  enterKeyHint,
 }: {
   value: string;
   change: (value: string) => void;
@@ -49,17 +52,23 @@ export function UsernameField({
   label?: string;
   placeholder?: string;
   error?: unknown;
+  id?: string;
+  name?: string;
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send';
 }) {
   return (
-    <label>
+    <label htmlFor={id}>
       {label}
       <input
+        id={id}
+        name={name}
         required
         type="text"
         autoComplete="username"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
+        enterKeyHint={enterKeyHint}
         minLength={3}
         maxLength={32}
         pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}"
