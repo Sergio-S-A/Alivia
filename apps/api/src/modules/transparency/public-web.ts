@@ -1,5 +1,11 @@
 import { PUBLIC_CODE_REGEX } from '@alivia/contracts/public-code.mjs';
 import type { Queryable } from '../../infra/database.ts';
+import {
+  codeKindLabel,
+  formatLedgerActionSummary,
+  formatLimaIsoStamp,
+  isReceiptLedgerEvent,
+} from './public-export.mjs';
 
 const ALLOWED_CASE_STAGES = new Set(['all', 'open', 'transit', 'delivered']);
 const ALLOWED_CATEGORIES = new Set([
@@ -1382,6 +1388,62 @@ export async function queryPublicMovementsSql(
   };
 }
 
+export async function queryPublicMovementsExportSql(
+  db: Queryable,
+  requestCode: string,
+  params: { dispatch?: string; sort?: 'oldest' | 'recent'; limit?: number } = {},
+) {
+  const {
+    rows: [request],
+  } = await db.query<{ id: string }>('SELECT id FROM logistics.requests WHERE public_code = $1', [
+    await resolveCode(db, requestCode),
+  ]);
+  if (!request) return null;
+
+  let dispatchId: string | null = null;
+  if (params.dispatch !== undefined) {
+    const {
+      rows: [match],
+    } = await db.query<{ id: string }>(
+      `SELECT d.id FROM logistics.dispatches d
+       JOIN logistics.assignments a ON a.id = d.assignment_id
+       WHERE a.request_id = $1 AND d.public_code = $2`,
+      [request.id, await resolveCode(db, params.dispatch)],
+    );
+    if (!match) return null;
+    dispatchId = match.id;
+  }
+
+  const cte = buildProductLedgerCte(
+    `e.request_id = $2
+     AND e.public_category IS NOT NULL
+     AND e.event_type = ANY($1::text[])
+     AND ($3::uuid IS NULL OR coalesce(d_direct.id, d_receipt.id, d_assign.id) = $3)`,
+  );
+  const cap = Math.min(5000, Math.max(1, params.limit ?? 5000));
+  const orderSql =
+    params.sort === 'oldest'
+      ? 'occurred_at ASC, seq::bigint ASC, product_name ASC NULLS LAST, product_id ASC NULLS LAST'
+      : recentLedgerOrder;
+  const { rows: countRows } = await db.query<{ total: number }>(
+    `${cte} SELECT count(*)::int AS total FROM product_rows`,
+    [PUBLIC_DB_EVENT_TYPES, request.id, dispatchId],
+  );
+  const total = countRows[0]?.total ?? 0;
+  const { rows } = await db.query<ProductLedgerRawRow>(
+    `${cte}
+     SELECT * FROM product_rows
+     ORDER BY ${orderSql}
+     LIMIT $4`,
+    [PUBLIC_DB_EVENT_TYPES, request.id, dispatchId, cap + 1],
+  );
+  const truncated = rows.length > cap;
+  const items = (truncated ? rows.slice(0, cap) : rows)
+    .map(projectLedgerRow)
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+  return { items, total, truncated };
+}
+
 export async function queryPublicTransactionsSql(
   db: Queryable,
   params: {
@@ -1393,6 +1455,7 @@ export async function queryPublicTransactionsSql(
     from?: string;
     to?: string;
     csv?: boolean;
+    exportLimit?: number;
   } = {},
 ) {
   const rawCategory =
@@ -1497,15 +1560,16 @@ export async function queryPublicTransactionsSql(
     matchConfirmedDelivery,
   ];
 
-  const csvCap = 5000;
+  const isExport = Boolean(params.csv || params.exportLimit);
+  const exportCap = Math.min(5000, Math.max(1, params.exportLimit ?? 5000));
   let total = 0;
   let fetchedRows: ProductLedgerRawRow[];
-  if (params.csv) {
+  if (isExport) {
     const { rows } = await db.query<ProductLedgerRawRow>(
       `${cte}
        SELECT pr.* FROM product_rows pr WHERE ${matchSql}
        ORDER BY ${orderSql} LIMIT $13`,
-      [...filterValues, csvCap + 1],
+      [...filterValues, exportCap + 1],
     );
     fetchedRows = rows;
   } else {
@@ -1529,28 +1593,28 @@ export async function queryPublicTransactionsSql(
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(totalPages, requestedPage);
   const offset = (page - 1) * pageSize;
-  const csvTruncated = Boolean(params.csv && fetchedRows.length > csvCap);
-  const rawRows = csvTruncated ? fetchedRows.slice(0, csvCap) : fetchedRows;
+  const csvTruncated = Boolean(isExport && fetchedRows.length > exportCap);
+  const rawRows = csvTruncated ? fetchedRows.slice(0, exportCap) : fetchedRows;
   const items = rawRows
     .map(projectLedgerRow)
     .filter((row): row is NonNullable<typeof row> => row !== null);
 
   return {
     items,
-    filteredTotal: params.csv ? items.length : total,
+    filteredTotal: isExport ? items.length : total,
     pagination: {
       page,
       pageSize,
-      total: params.csv ? items.length : total,
+      total: isExport ? items.length : total,
       totalPages,
-      from: (params.csv ? items.length : total) === 0 ? 0 : offset + 1,
+      from: (isExport ? items.length : total) === 0 ? 0 : offset + 1,
       to: offset + items.length,
     },
     facets: {
       countsByCategory,
       emergencies: [],
     },
-    csvRows: params.csv ? items : [],
+    csvRows: isExport ? items : [],
     csvTruncated,
   };
 }
@@ -2160,28 +2224,11 @@ function csvCell(value: unknown) {
   return text;
 }
 
-const peruCsvClock = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/Lima',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function formatPeruCsvStamp(at: string | null) {
-  if (!at || !Number.isFinite(Date.parse(at))) return '';
-  const parts = Object.fromEntries(
-    peruCsvClock.formatToParts(new Date(at)).map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
-}
-
 export function publicTransactionsToCsv(
   rows: Array<{
     at: string | null;
     categoryLabel: string;
+    type?: string;
     actionLabel: string;
     code: string | null;
     trackCode: string | null;
@@ -2192,6 +2239,7 @@ export function publicTransactionsToCsv(
     productName?: string | null;
     productUnit?: string | null;
     quantity?: number;
+    expectedQuantity?: number | null;
     observations?: number;
     summary: string;
     units: number;
@@ -2205,32 +2253,41 @@ export function publicTransactionsToCsv(
     'Distrito',
     'Provincia',
     'Departamento',
-    'Código público',
-    'Solicitud',
     'Producto',
     'Unidad',
-    'Detalle',
     'Cantidad',
+    'Esperado',
     'Con observaciones',
+    'Tipo de código',
+    'Código',
+    'Solicitud',
+    'Resumen',
   ];
   const lines = [header.map(csvCell).join(',')];
   for (const row of rows) {
+    const expected =
+      row.expectedQuantity !== null && row.expectedQuantity !== undefined
+        ? row.expectedQuantity
+        : '';
+    const obsVal = isReceiptLedgerEvent(row.type) ? (row.observations ?? 0) : '';
     lines.push(
       [
-        formatPeruCsvStamp(row.at),
+        formatLimaIsoStamp(row.at),
         row.categoryLabel,
         row.actionLabel,
         row.communityName ?? '',
         formatPlaceText(row.communeName),
         formatPlaceText(row.provinceName),
         formatPlaceText(row.departmentName),
-        row.code ?? '',
-        row.trackCode ?? '',
         row.productName ?? '',
         row.productUnit ?? '',
-        row.summary ?? '',
         row.quantity ?? row.units ?? 0,
-        row.observations ?? 0,
+        expected,
+        obsVal,
+        codeKindLabel(row.code),
+        row.code ?? '',
+        row.trackCode ?? '',
+        formatLedgerActionSummary(row),
       ]
         .map(csvCell)
         .join(','),

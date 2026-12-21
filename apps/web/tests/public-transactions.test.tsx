@@ -160,15 +160,38 @@ it('renders 1-row-per-product read-only movement log with Peru timestamp, Reserv
   expect(writeText).toHaveBeenCalledWith('ALV-00000001');
   expect(copyBtn.textContent).toContain('Copiado');
 
-  const csvLink = screen.getByRole('link', { name: 'Exportar CSV' });
-  expect(csvLink.getAttribute('href')).toBe('/api/public/transactions?format=csv');
+  const exportBtn = screen.getByRole('button', { name: 'Exportar' });
+  fireEvent.click(exportBtn);
+  const exportPanel = screen.getByRole('group', { name: 'Exportar registro de movimientos' });
+  expect(exportPanel.textContent).toContain('Todos los movimientos · 3 registros');
+  expect(within(exportPanel).getByRole('button', { name: /^Excel \(\.xlsx\)/ })).toBeTruthy();
+  expect(within(exportPanel).getByRole('button', { name: /^PDF/ })).toBeTruthy();
+  expect(within(exportPanel).getByRole('button', { name: /^CSV/ })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Reiniciar filtros' })).toBeNull();
 });
 
-it('navigates cleanly on category, sort, floating date popover, mobile sheet, and carries filters into CSV export', async () => {
+it('navigates cleanly on category, sort, floating date popover, mobile sheet, and carries filters into exports', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
-  stubFetch(sampleMovements);
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('format=xlsx')) {
+      return new Response(new Uint8Array([80, 75, 3, 4]), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition':
+            'attachment; filename="alivia-movimientos-entregas-2026-12-06-a-2026-12-10.xlsx"',
+        },
+      });
+    }
+    return Response.json(sampleMovements);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const createObjectURL = vi.fn(() => 'blob:test-xlsx');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   const go = vi.fn();
   configureNavigation(go);
 
@@ -179,14 +202,25 @@ it('navigates cleanly on category, sort, floating date popover, mobile sheet, an
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  expect(fetch).toHaveBeenCalledWith(
+  expect(fetchMock).toHaveBeenCalledWith(
     '/api/public/transactions?category=entregas&q=San&sort=oldest&from=2026-12-06&to=2026-12-10&pageSize=12',
     expect.anything(),
   );
 
-  expect(screen.getByRole('link', { name: 'Exportar CSV' }).getAttribute('href')).toBe(
-    '/api/public/transactions?format=csv&category=entregas&q=San&sort=oldest&from=2026-12-06&to=2026-12-10',
+  fireEvent.click(screen.getByRole('button', { name: 'Exportar' }));
+  const panel = screen.getByRole('group', { name: 'Exportar registro de movimientos' });
+  expect(panel.textContent).toContain('Vista filtrada · 3 registros');
+  await act(async () => {
+    fireEvent.click(within(panel).getByRole('button', { name: /^Excel \(\.xlsx\)/ }));
+    await Promise.resolve();
+  });
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/public/transactions?format=xlsx&category=entregas&q=San&sort=oldest&from=2026-12-06&to=2026-12-10',
+    { credentials: 'same-origin' },
   );
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  clickSpy.mockRestore();
+
   expect(screen.getByRole('link', { name: 'Reiniciar filtros' }).getAttribute('href')).toBe(
     '/movimientos',
   );
@@ -287,14 +321,30 @@ it('returns focus after accepting the desktop date filters and choosing a preset
   expect(document.activeElement).toBe(trigger);
 });
 
-it('warns before a partial CSV could be downloaded', async () => {
+it('warns above 5,000 rows and disables PDF above 1,000 rows while allowing Excel/CSV', async () => {
   stubFetch({
     ...sampleMovements,
     pagination: { ...sampleMovements.pagination, total: 5001, totalPages: 417 },
   });
-  render(<PublicTransactions search="" />);
-  expect(await screen.findByText(/El CSV admite/)).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();
+  const { rerender } = render(<PublicTransactions search="" />);
+  expect(await screen.findByText(/La exportación admite hasta 5\.000 filas/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Exportar' })).toBeNull();
+
+  stubFetch({
+    ...sampleMovements,
+    pagination: { ...sampleMovements.pagination, total: 1200, totalPages: 100 },
+  });
+  rerender(<PublicTransactions search="?category=entregas" />);
+  const trigger = await screen.findByRole('button', { name: 'Exportar' });
+  fireEvent.click(trigger);
+  const panel = screen.getByRole('group', { name: 'Exportar registro de movimientos' });
+  const pdfOption = within(panel).getByRole('button', { name: /^PDF/ }) as HTMLButtonElement;
+  const xlsxOption = within(panel).getByRole('button', {
+    name: /^Excel \(\.xlsx\)/,
+  }) as HTMLButtonElement;
+  expect(pdfOption.disabled).toBe(true);
+  expect(pdfOption.textContent).toContain('Máx. 1.000 filas');
+  expect(xlsxOption.disabled).toBe(false);
 });
 
 it('shows clear quantity verbs, partial observations, zero-conforming deliveries, and code kind labels', async () => {

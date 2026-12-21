@@ -29,11 +29,23 @@ import { receiptDocument } from '../modules/transparency/read.ts';
 import {
   publicTransactionsToCsv,
   queryPublicCasesSql,
+  queryPublicMovementsExportSql,
   queryPublicMovementsSql,
   queryPublicSummarySql,
   queryPublicTrackingSql,
   queryPublicTransactionsSql,
 } from '../modules/transparency/public-web.ts';
+import {
+  PUBLIC_EXPORT_LIMIT,
+  PUBLIC_PDF_MOVEMENTS_LIMIT,
+  PUBLIC_PDF_TRACK_LOG_LIMIT,
+  buildPublicMovementsExcel,
+  buildPublicMovementsPdf,
+  buildPublicTrackExcel,
+  buildPublicTrackPdf,
+  publicMovementsExportFilename,
+  publicTrackExportFilename,
+} from '../modules/transparency/public-export.mjs';
 import {
   browserCommand,
   browserInput,
@@ -114,8 +126,15 @@ const transactionsQueryShape = z.object({
   sort: z.enum(['recent', 'oldest']).optional(),
   from: isoDateParam,
   to: isoDateParam,
-  format: z.literal('csv').optional(),
+  format: z.enum(['csv', 'xlsx', 'pdf']).optional(),
 });
+
+const trackExportQuery = z
+  .object({
+    format: z.enum(['pdf', 'xlsx']).default('pdf'),
+    sort: z.enum(['oldest', 'recent']).default('oldest'),
+  })
+  .strict();
 
 const movementQuery = z
   .object({
@@ -256,27 +275,17 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       config: {
         rateLimit: {
           max: (req: FastifyRequest) =>
-            (req.query as { format?: string } | undefined)?.format === 'csv' ? 15 : 60,
+            ['csv', 'xlsx', 'pdf'].includes(
+              (req.query as { format?: string } | undefined)?.format ?? '',
+            )
+              ? 15
+              : 60,
           timeWindow: '1 minute',
         },
       },
     },
     async (request, reply) => {
       const query = browserInput(transactionsQueryShape, request.query);
-      if (query.format === 'csv') {
-        const { csvRows, csvTruncated } = await readOnly(pool, (db) =>
-          queryPublicTransactionsSql(db, { ...query, csv: true }),
-        );
-        if (csvTruncated)
-          fail(
-            422,
-            'El resultado supera las 5.000 filas. Acota las fechas o los filtros antes de descargar.',
-          );
-        return reply
-          .type('text/csv; charset=utf-8')
-          .header('Content-Disposition', 'attachment; filename="alivia-movimientos.csv"')
-          .send(publicTransactionsToCsv(csvRows));
-      }
       const { from, to } = normalizeDateRange(query.from, query.to);
       const normalizedCategory =
         query.category === 'reservas'
@@ -284,6 +293,56 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
           : query.category && query.category !== 'all'
             ? query.category
             : '';
+      if (query.format) {
+        const exportLimit =
+          query.format === 'pdf' ? PUBLIC_PDF_MOVEMENTS_LIMIT : PUBLIC_EXPORT_LIMIT;
+        const { csvRows, csvTruncated } = await readOnly(pool, (db) =>
+          queryPublicTransactionsSql(db, { ...query, exportLimit }),
+        );
+        if (csvTruncated) {
+          fail(
+            422,
+            query.format === 'pdf'
+              ? 'El PDF admite hasta 1.000 filas. Acota las fechas o los filtros, o descarga Excel/CSV (hasta 5.000 filas).'
+              : 'El resultado supera las 5.000 filas. Acota las fechas o los filtros antes de descargar.',
+          );
+        }
+        const exportedAt = new Date();
+        const exportFilters = {
+          category: normalizedCategory || undefined,
+          q: query.q || undefined,
+          sort: query.sort ?? 'recent',
+          from: from || undefined,
+          to: to || undefined,
+        };
+        const filename = publicMovementsExportFilename(exportFilters, query.format, exportedAt);
+        if (query.format === 'csv') {
+          return reply
+            .type('text/csv; charset=utf-8')
+            .header('Content-Disposition', `attachment; filename="${filename}"`)
+            .send(publicTransactionsToCsv(csvRows));
+        }
+        if (query.format === 'xlsx') {
+          const buffer = await buildPublicMovementsExcel(csvRows, {
+            origin,
+            filters: exportFilters,
+            exportedAt,
+          });
+          return reply
+            .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            .header('Content-Disposition', `attachment; filename="${filename}"`)
+            .send(buffer);
+        }
+        const buffer = await buildPublicMovementsPdf(csvRows, {
+          origin,
+          filters: exportFilters,
+          exportedAt,
+        });
+        return reply
+          .type('application/pdf')
+          .header('Content-Disposition', `attachment; filename="${filename}"`)
+          .send(buffer);
+      }
       const key = `tx:${JSON.stringify({
         page: query.page,
         pageSize: query.pageSize ?? 20,
@@ -303,6 +362,52 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       });
     },
   );
+  app.get('/api/public/track/:code/export', rate(15), async (request, reply) => {
+    const { code } = browserInput(c.publicCode, request.params);
+    const query = browserInput(trackExportQuery, request.query);
+    const normalizedCode = code.toUpperCase();
+    const limit = query.format === 'pdf' ? PUBLIC_PDF_TRACK_LOG_LIMIT : PUBLIC_EXPORT_LIMIT;
+    const bundle = await readOnly(pool, async (db) => {
+      const tracking = await queryPublicTrackingSql(db, normalizedCode);
+      if (!tracking) return null;
+      const movements = await queryPublicMovementsExportSql(db, tracking.code, {
+        dispatch: tracking.focusedDispatchCode ?? undefined,
+        sort: query.sort,
+        limit,
+      });
+      return { tracking, movements: movements ?? { items: [], total: 0, truncated: false } };
+    });
+    if (!bundle) fail(404, 'No encontramos una solicitud o entrega con ese código.');
+    if (query.format === 'xlsx' && bundle.movements.truncated) {
+      fail(
+        422,
+        'El historial de este caso supera las 5.000 filas para Excel. Consulta la bitácora en línea o descarga el reporte en PDF.',
+      );
+    }
+    const exportedAt = new Date();
+    const canonicalCode = bundle.tracking.focusedDispatchCode ?? bundle.tracking.code;
+    const filename = publicTrackExportFilename(canonicalCode, query.format, exportedAt);
+    const buffer =
+      query.format === 'xlsx'
+        ? await buildPublicTrackExcel(bundle.tracking, bundle.movements, {
+            origin,
+            sort: query.sort,
+            exportedAt,
+          })
+        : await buildPublicTrackPdf(bundle.tracking, bundle.movements, {
+            origin,
+            sort: query.sort,
+            exportedAt,
+          });
+    return reply
+      .type(
+        query.format === 'xlsx'
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/pdf',
+      )
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .send(buffer);
+  });
   app.get('/api/public/track/:code/movements', rate(60), (request, reply) => {
     const { code } = browserInput(c.publicCode, request.params);
     const query = browserInput(movementQuery, request.query);

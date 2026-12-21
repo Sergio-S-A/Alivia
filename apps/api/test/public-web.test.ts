@@ -496,7 +496,7 @@ test(
       );
       assert.match(
         csv,
-        /^\uFEFFFecha y hora \(Perú\),Categoría,Movimiento,Comunidad,Distrito,Provincia,Departamento,Código público,Solicitud,Producto,Unidad,Detalle,Cantidad,Con observaciones/,
+        /^\uFEFFFecha y hora \(Perú\),Categoría,Movimiento,Comunidad,Distrito,Provincia,Departamento,Producto,Unidad,Cantidad,Esperado,Con observaciones,Tipo de código,Código,Solicitud,Resumen/,
       );
       assert.match(csv, /\r\n\d{4}-\d{2}-\d{2} \d{2}:\d{2},/);
       assert.ok(!/T\d{2}:\d{2}:\d{2}\.\d{3}Z/.test(csv));
@@ -1070,19 +1070,102 @@ test(
       assert.equal(oldestItems[0].type, 'SOLICITUD_PRESENTADA');
       assert.ok(Date.parse(oldestItems[0].at) <= Date.parse(oldestItems.at(-1)!.at));
 
-      // A CSV must never look complete after the export cap has been reached.
+      // Public track & movements exports (PDF + Excel with embedded QR, no private org names)
+      const trackPdfRes = await app.inject({
+        method: 'GET',
+        url: `/api/public/track/${req1.code}/export?format=pdf`,
+      });
+      assert.equal(trackPdfRes.statusCode, 200);
+      assert.equal(trackPdfRes.headers['content-type'], 'application/pdf');
+      assert.match(
+        String(trackPdfRes.headers['content-disposition']),
+        new RegExp(`filename="alivia-${req1.code}-\\d{4}-\\d{2}-\\d{2}\\.pdf"`),
+      );
+      assert.equal(trackPdfRes.rawPayload.subarray(0, 5).toString('utf8'), '%PDF-');
+
+      const trackXlsxRes = await app.inject({
+        method: 'GET',
+        url: `/api/public/track/${oldDispatch}/export?format=xlsx&sort=oldest`,
+      });
+      assert.equal(trackXlsxRes.statusCode, 200);
+      assert.equal(
+        trackXlsxRes.headers['content-type'],
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      assert.match(
+        String(trackXlsxRes.headers['content-disposition']),
+        new RegExp(`filename="alivia-${dispatch1Code}-\\d{4}-\\d{2}-\\d{2}\\.xlsx"`),
+      );
+      const { default: ExcelJS } = await import('exceljs');
+      const envWb = new ExcelJS.Workbook();
+      await envWb.xlsx.load(trackXlsxRes.rawPayload as unknown as ArrayBuffer);
+      assert.deepEqual(
+        envWb.worksheets.map((ws) => ws.name),
+        ['Envío', 'Bitácora'],
+      );
+      assert.equal(envWb.model.media.length, 1);
+
+      const missingExportRes = await app.inject({
+        method: 'GET',
+        url: '/api/public/track/ALV-ZZZZZZZZ/export?format=pdf',
+      });
+      assert.equal(missingExportRes.statusCode, 404);
+
+      const movXlsxRes = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=xlsx&category=entregas&from=2026-01-01&to=2026-12-31',
+      });
+      assert.equal(movXlsxRes.statusCode, 200);
+      assert.match(
+        String(movXlsxRes.headers['content-disposition']),
+        /filename="alivia-movimientos-entregas-del-2026-01-01-al-2026-12-31\.xlsx"/,
+      );
+      const movWb = new ExcelJS.Workbook();
+      await movWb.xlsx.load(movXlsxRes.rawPayload as unknown as ArrayBuffer);
+      assert.equal(movWb.model.media.length, 1);
+      // Verify private NGO / brigade names never leak into public Excel export
+      let leaked = false;
+      movWb.getWorksheet('Movimientos')?.eachRow((row) => {
+        const text = JSON.stringify(row.values);
+        if (text.includes('ONG Norte') || text.includes('Brigada Norte')) leaked = true;
+      });
+      assert.equal(leaked, false);
+
+      const movPdfRes = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=pdf&category=entregas',
+      });
+      assert.equal(movPdfRes.statusCode, 200);
+      assert.equal(movPdfRes.headers['content-type'], 'application/pdf');
+      assert.equal(movPdfRes.rawPayload.subarray(0, 5).toString('utf8'), '%PDF-');
+
+      // Exports must never look complete after the row cap has been reached.
       await pool.query(
         `INSERT INTO audit.events(actor_role,event_type,entity_id,request_id,public_category)
         SELECT 'COM','SOLICITUD_PRESENTADA',$1,$1,'solicitudes' FROM generate_series(1,5001)`,
         [req2.id],
       );
-      const tooMany = await app.inject({
+      const tooManyCsv = await app.inject({
         method: 'GET',
         url: '/api/public/transactions?format=csv',
       });
-      assert.equal(tooMany.statusCode, 422);
-      assert.match(tooMany.json().error, /5.000/);
-      assert.equal(tooMany.headers['content-disposition'], undefined);
+      assert.equal(tooManyCsv.statusCode, 422);
+      assert.match(tooManyCsv.json().error, /5\.000/);
+      assert.equal(tooManyCsv.headers['content-disposition'], undefined);
+
+      const tooManyXlsx = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=xlsx',
+      });
+      assert.equal(tooManyXlsx.statusCode, 422);
+      assert.match(tooManyXlsx.json().error, /5\.000/);
+
+      const tooManyPdf = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=pdf',
+      });
+      assert.equal(tooManyPdf.statusCode, 422);
+      assert.match(tooManyPdf.json().error, /1\.000/);
     } finally {
       await app.close();
       await pool.end();

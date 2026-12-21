@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
 import { Link, formatPlace, navigate, num } from './ui';
@@ -1805,15 +1806,18 @@ function CaseHistoryBody({
   dispatchCode,
   tail,
   enabled,
+  sort,
+  onSortChange,
   onPageChange,
 }: {
   requestCode: string;
   dispatchCode?: string;
   tail: string;
   enabled: boolean;
+  sort: 'oldest' | 'recent';
+  onSortChange: (next: 'oldest' | 'recent') => void;
   onPageChange?: () => void;
 }) {
-  const [sort, setSort] = useState<'oldest' | 'recent'>('oldest');
   const [page, setPage] = useState(1);
 
   const params = new URLSearchParams({
@@ -1832,7 +1836,7 @@ function CaseHistoryBody({
 
   function changeSort(next: 'oldest' | 'recent') {
     if (next === sort) return;
-    setSort(next);
+    onSortChange(next);
     setPage(1);
   }
 
@@ -1961,11 +1965,15 @@ function HistorySection({
   requestCode,
   tail,
   active,
+  sort,
+  onSortChange,
   onPageChange,
 }: {
   requestCode: string;
   tail: string;
   active: boolean;
+  sort: 'oldest' | 'recent';
+  onSortChange: (next: 'oldest' | 'recent') => void;
   onPageChange: () => void;
 }) {
   const [loaded, setLoaded] = useState(active);
@@ -1984,6 +1992,8 @@ function HistorySection({
           requestCode={requestCode}
           tail={tail}
           enabled={loaded}
+          sort={sort}
+          onSortChange={onSortChange}
           onPageChange={onPageChange}
         />
       )}
@@ -1995,10 +2005,14 @@ function DispatchHistoryDisclosure({
   requestCode,
   dispatchCode,
   tail,
+  sort,
+  onSortChange,
 }: {
   requestCode: string;
   dispatchCode: string;
   tail: string;
+  sort: 'oldest' | 'recent';
+  onSortChange: (next: 'oldest' | 'recent') => void;
 }) {
   const [opened, setOpened] = useState(false);
 
@@ -2023,6 +2037,8 @@ function DispatchHistoryDisclosure({
             dispatchCode={dispatchCode}
             tail={tail}
             enabled={opened}
+            sort={sort}
+            onSortChange={onSortChange}
           />
         </div>
       )}
@@ -2061,6 +2077,7 @@ function Detail({
   const [activeTab, setActiveTab] = useState<'needs' | 'aids' | 'history'>(() =>
     returningFromAid ? 'aids' : 'needs',
   );
+  const [historySort, setHistorySort] = useState<'oldest' | 'recent'>('oldest');
   const [needsPage, setNeedsPage] = useState(1);
   const [aidsPage, setAidsPage] = useState(() => (returningFromAid ? aidsPageRef.current : 1));
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -2211,6 +2228,7 @@ function Detail({
     encodeURIComponent(displayCode) +
     (isReservationDetail && focusAid ? '?ayuda=' + encodeURIComponent(focusAid.id) : '');
   const shareUrl = typeof window !== 'undefined' ? window.location.origin + sharePath : sharePath;
+  const exportBase = `/api/public/track/${encodeURIComponent(displayCode)}/export`;
 
   return (
     <Shell back={back}>
@@ -2279,6 +2297,35 @@ function Detail({
                   doneLabel="Enlace copiado"
                   kind="link"
                 />
+                {!isReservationDetail && (
+                  <PublicExportMenu
+                    panelLabel={`Exportar ${focusDispatch ? 'envío' : 'solicitud'} ${displayCode}`}
+                    scopeSummary={`${focusDispatch ? 'Envío' : 'Solicitud'} ${shortCode(displayCode)}`}
+                    options={[
+                      {
+                        key: 'pdf',
+                        label: 'PDF',
+                        hint: focusDispatch
+                          ? 'Ficha, etapas, productos y bitácora'
+                          : 'Resumen, ayudas y bitácora cronológica',
+                        url: `${exportBase}?format=pdf`,
+                        fallbackFilename: `alivia-${displayCode}.pdf`,
+                        expectedMime: 'application/pdf',
+                      },
+                      {
+                        key: 'xlsx',
+                        label: 'Excel (.xlsx)',
+                        hint: focusDispatch
+                          ? '2 hojas: Envío y Bitácora'
+                          : '3 hojas: Resumen, Ayudas e Historial',
+                        url: `${exportBase}?format=xlsx`,
+                        fallbackFilename: `alivia-${displayCode}.xlsx`,
+                        expectedMime:
+                          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      },
+                    ]}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -2314,6 +2361,8 @@ function Detail({
                 requestCode={data.code}
                 dispatchCode={focusDispatch.code}
                 tail={tail}
+                sort={historySort}
+                onSortChange={setHistorySort}
               />
             )}
           </>
@@ -2394,6 +2443,8 @@ function Detail({
               requestCode={data.code}
               tail={tail}
               active={activeTab === 'history'}
+              sort={historySort}
+              onSortChange={setHistorySort}
               onPageChange={scrollToTabs}
             />
           </div>

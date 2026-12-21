@@ -7,7 +7,6 @@ import {
   CircleAlert,
   ClipboardList,
   Copy,
-  Download,
   Home,
   RotateCcw,
   RotateCw,
@@ -16,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import Wordmark from './landing/Wordmark';
+import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
 import { Link, formatPlace, navigate, num } from './ui';
@@ -528,13 +528,19 @@ export default function PublicTransactions({ search }: { search: string }) {
   const dateChip = formatDateRangeChip(filters.from, filters.to);
   const activePreset = detectDatePreset(filters.from, filters.to);
 
-  const exceedsLimit = (data?.pagination.total ?? 0) > 5000;
-  const csvParams = new URLSearchParams({ format: 'csv' });
-  if (filters.category !== 'all') csvParams.set('category', filters.category);
-  if (filters.q) csvParams.set('q', filters.q);
-  if (filters.sort !== 'recent') csvParams.set('sort', filters.sort);
-  if (filters.from) csvParams.set('from', filters.from);
-  if (filters.to) csvParams.set('to', filters.to);
+  const totalRows = data?.pagination.total ?? 0;
+  const exceedsLimit = totalRows > 5000;
+  const exceedsPdfLimit = totalRows > 1000;
+  const buildExportUrl = (format: 'xlsx' | 'pdf' | 'csv') => {
+    const params = new URLSearchParams({ format });
+    if (filters.category !== 'all') params.set('category', filters.category);
+    if (filters.q) params.set('q', filters.q);
+    if (filters.sort !== 'recent') params.set('sort', filters.sort);
+    if (filters.from) params.set('from', filters.from);
+    if (filters.to) params.set('to', filters.to);
+    return `/api/public/transactions?${params}`;
+  };
+  const exportScopeSummary = `${hasAnyFilter ? 'Vista filtrada' : 'Todos los movimientos'} · ${num(totalRows)} ${totalRows === 1 ? 'registro' : 'registros'}`;
 
   return (
     <div className="rt-page">
@@ -583,22 +589,44 @@ export default function PublicTransactions({ search }: { search: string }) {
             </div>
             {!data || result.issue ? null : exceedsLimit ? (
               <p role="status" className="rt-message rt-warning">
-                El CSV admite hasta 5.000 filas. Filtra por fecha, producto o tipo para descargar el
-                resultado completo.
+                La exportación admite hasta 5.000 filas (1.000 en PDF). Filtra por fecha, producto o
+                tipo para descargar el resultado completo.
               </p>
             ) : (
-              <a
-                className="rt-utility-btn mv-export-btn"
-                href={`/api/public/transactions?${csvParams}`}
-                download="alivia-movimientos.csv"
-                aria-label="Exportar CSV"
-              >
-                <Download size={16} aria-hidden="true" />
-                <span className="mv-export-full">Exportar CSV</span>
-                <span className="mv-export-short" aria-hidden="true">
-                  CSV
-                </span>
-              </a>
+              <PublicExportMenu
+                className="mv-export-btn"
+                panelLabel="Exportar registro de movimientos"
+                scopeSummary={exportScopeSummary}
+                options={[
+                  {
+                    key: 'xlsx',
+                    label: 'Excel (.xlsx)',
+                    hint: 'Tabla formateada con filtros',
+                    url: buildExportUrl('xlsx'),
+                    fallbackFilename: 'alivia-movimientos.xlsx',
+                    expectedMime:
+                      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  },
+                  {
+                    key: 'pdf',
+                    label: 'PDF',
+                    hint: 'Documento listo para imprimir o compartir',
+                    url: buildExportUrl('pdf'),
+                    fallbackFilename: 'alivia-movimientos.pdf',
+                    expectedMime: 'application/pdf',
+                    disabled: exceedsPdfLimit,
+                    disabledReason: 'Máx. 1.000 filas en PDF; acota fechas o filtros',
+                  },
+                  {
+                    key: 'csv',
+                    label: 'CSV',
+                    hint: 'Datos planos para análisis',
+                    url: buildExportUrl('csv'),
+                    fallbackFilename: 'alivia-movimientos.csv',
+                    expectedMime: 'text/csv',
+                  },
+                ]}
+              />
             )}
           </section>
 

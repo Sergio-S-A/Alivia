@@ -1987,3 +1987,67 @@ it('loads shipment-scoped history only after expanding the disclosure on /rastre
     expect.anything(),
   );
 });
+
+it('exports PDF and Excel with QR from /rastrear/ALV and /rastrear/ENV and hides export on reservation detail', async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/export?format=pdf')) {
+      return new Response('%PDF-1.4 mock', {
+        status: 200,
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename="alivia-${alv}-2026-12-21.pdf"`,
+        },
+      });
+    }
+    if (url.includes('/export?format=xlsx')) {
+      return new Response(new Uint8Array([80, 75, 3, 4]), {
+        status: 200,
+        headers: {
+          'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition': `attachment; filename="alivia-${env}-2026-12-21.xlsx"`,
+        },
+      });
+    }
+    if (url.includes('/api/public/track/' + env)) {
+      return Response.json({ ...arrival, queriedCode: env, focusedDispatchCode: env });
+    }
+    return Response.json(arrival);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const createObjectURL = vi.fn(() => 'blob:export-test');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  const { unmount } = render(<PublicTracking code={alv} search="" />);
+  const alvExportBtn = await screen.findByRole('button', { name: 'Exportar' });
+  fireEvent.click(alvExportBtn);
+  const alvPanel = screen.getByRole('group', { name: `Exportar solicitud ${alv}` });
+  fireEvent.click(within(alvPanel).getByRole('button', { name: /^PDF/ }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/public/track/${alv}/export?format=pdf`, {
+      credentials: 'same-origin',
+    }),
+  );
+  unmount();
+
+  const envView = render(<PublicTracking code={env} search="" />);
+  const envExportBtn = await screen.findByRole('button', { name: 'Exportar' });
+  fireEvent.click(envExportBtn);
+  const envPanel = screen.getByRole('group', { name: `Exportar envío ${env}` });
+  fireEvent.click(within(envPanel).getByRole('button', { name: /^Excel \(\.xlsx\)/ }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(`/api/public/track/${env}/export?format=xlsx`, {
+      credentials: 'same-origin',
+    }),
+  );
+  envView.unmount();
+
+  // Reservation detail (?ayuda=...) has no canonical ENV code, so Exportar stays hidden.
+  get({ ...arrival, state: 'PRESENTADA', dispatches: [], items: [{ ...product, withdrawn: 0 }] });
+  render(<PublicTracking code={alv} search="?ayuda=pending-reserve" />);
+  await screen.findByRole('heading', { level: 2, name: 'Reservado' });
+  expect(screen.queryByRole('button', { name: 'Exportar' })).toBeNull();
+  clickSpy.mockRestore();
+});
