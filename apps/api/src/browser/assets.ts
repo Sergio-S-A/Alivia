@@ -25,6 +25,9 @@ const asset =
 export function browserAssets(directory: string, origin: string) {
   if (!existsSync(join(directory, 'index.html')))
     throw new Error('Compila la web con npm run build.');
+  const entry = (name: string) => (existsSync(join(directory, name)) ? name : 'index.html');
+  const tracking = entry('PublicTracking.html');
+  const movements = entry('PublicTransactions.html');
   const tileOrigin = new URL(process.env.MAP_TILE_URL ?? 'https://tile.openstreetmap.org/').origin;
   const isHttpsOrigin = new URL(origin).protocol === 'https:';
   return (req: FastifyRequest, reply: FastifyReply) => {
@@ -32,7 +35,13 @@ export function browserAssets(directory: string, origin: string) {
       const path = req.url.split('?')[0];
       const page =
         route.test(path) && !/^\/(?:admin\/emergencias|ong\/propuestas)(?:\/|$)/.test(path);
-      const relative = page ? 'index.html' : path.slice(1);
+      const relative = !page
+        ? path.slice(1)
+        : /^\/rastrear(?:\/|$)/.test(path)
+          ? tracking
+          : path === '/movimientos' || path === '/transacciones'
+            ? movements
+            : 'index.html';
       const file = join(directory, relative);
       const type = mime[extname(relative)];
       if (

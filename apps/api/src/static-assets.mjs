@@ -9,7 +9,7 @@ import {
 import { createHash } from 'node:crypto';
 
 const HOME_HERO_PRELOAD =
-  '    <link rel="preload" as="image" type="image/webp" fetchpriority="high" imagesrcset="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w" imagesizes="(max-width: 72rem) calc(100vw - 2rem), 1120px" />\n';
+  '    <link rel="preload" as="image" type="image/webp" fetchpriority="high" imagesrcset="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w" imagesizes="(max-width: 1440px) 100vw, 1440px" />\n';
 
 const files = new Map();
 let bytes = 0;
