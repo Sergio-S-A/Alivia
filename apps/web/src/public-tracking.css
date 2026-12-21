@@ -300,9 +300,7 @@ html:has(.rt-directory-shell) {
   position: sticky;
   inset-block-start: 0;
   z-index: 20;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--surface);
   padding-block: 0.3rem;
   padding-inline: max(var(--rt-gutter), env(safe-area-inset-left))
     max(var(--rt-gutter), env(safe-area-inset-right));
@@ -833,15 +831,14 @@ html:has(.rt-directory-shell) {
   gap: 0.25rem;
   padding-inline: max(0.6rem, env(safe-area-inset-left)) max(0.6rem, env(safe-area-inset-right));
   padding-block: 0.38rem max(0.45rem, env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: var(--surface);
   border-block-start: 1px solid var(--rt-line);
   box-shadow: 0 -4px 16px rgba(15, 44, 54, 0.07);
+  will-change: transform;
 }
 
 .rt-thumb-nav.is-hidden:not(:focus-within) {
-  transform: translateY(105%);
+  transform: translate3d(0, 105%, 0);
 }
 
 .rt-thumb-item {
@@ -1012,9 +1009,17 @@ html:has(.rt-directory-shell) {
 
 /* Directory List — clearly delimited horizontal bands aligned with Nivel 1 */
 .rt-directory {
-  container-type: inline-size;
   display: grid;
   gap: 0.55rem;
+}
+
+@media (min-width: 44rem) {
+  .rt-directory,
+  .rt-needs-section,
+  .rt-aids-section,
+  .rt-cargo {
+    container-type: inline-size;
+  }
 }
 
 .rt-cases-table {
@@ -1043,6 +1048,7 @@ html:has(.rt-directory-shell) {
   justify-self: end;
 }
 
+.rt-cases-col-code,
 .rt-cases-col-state,
 .rt-cases-col-go {
   display: none;
@@ -1054,17 +1060,41 @@ html:has(.rt-directory-shell) {
 }
 
 .rt-record {
-  display: block;
+  position: relative;
   background: var(--surface);
   color: var(--deep);
-  text-decoration: none;
   border: 1px solid var(--rt-line);
   border-radius: 0.75rem;
 }
 
-.rt-record:hover {
+.rt-record:has(.rt-record-link:hover) {
   background: #f7fbfc;
   border-color: var(--control-border);
+}
+
+.rt-record:has(.rt-record-link:focus-visible) {
+  outline: 2px solid var(--primary-dark);
+  outline-offset: 2px;
+}
+
+.rt-record-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.rt-record-link:focus-visible {
+  outline: none;
+}
+
+.rt-record-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.rt-record:has(.rt-record-link) button {
+  position: relative;
+  z-index: 1;
 }
 
 .rt-card {
@@ -1072,7 +1102,8 @@ html:has(.rt-directory-shell) {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     'place go'
-    'state state';
+    'state state'
+    'code code';
   gap: 0.45rem 0.65rem;
   align-items: center;
   padding: 0.78rem 0.9rem;
@@ -1083,6 +1114,29 @@ html:has(.rt-directory-shell) {
   grid-template-areas: none;
   align-items: start;
   gap: 0.42rem 0.65rem;
+}
+
+.rt-code-cell {
+  grid-area: code;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-start: 0.12rem;
+  padding-block-start: 0.52rem;
+  border-block-start: 1px solid var(--rt-line-soft);
+}
+
+.rt-card-cov .rt-code-cell {
+  grid-area: auto;
+  grid-column: 1 / -1;
+  grid-row: 4;
+}
+
+.rt-code-label {
+  font-size: 0.8rem;
+  font-weight: 560;
+  color: var(--rt-muted);
 }
 
 .rt-place {
@@ -1187,7 +1241,7 @@ html:has(.rt-directory-shell) {
   align-self: center;
 }
 
-.rt-record:hover .rt-go {
+.rt-record:has(.rt-record-link:hover) .rt-go {
   color: var(--deep);
 }
 
@@ -1219,8 +1273,10 @@ html:has(.rt-directory-shell) {
 
   .rt-card {
     grid-template-columns: minmax(15rem, 1.4fr) minmax(14rem, 1.1fr) 2rem;
-    grid-template-areas: 'place state go';
-    gap: 1rem 1.25rem;
+    grid-template-areas:
+      'place state go'
+      'code state go';
+    gap: 0.55rem 1.25rem;
     padding: 1.15rem 1.35rem;
   }
 
@@ -1228,8 +1284,24 @@ html:has(.rt-directory-shell) {
     grid-template-columns: minmax(14rem, 1.25fr) minmax(15rem, 1.15fr) minmax(12rem, 0.9fr) 2rem;
     grid-template-areas: none;
     align-items: center;
-    gap: 1.25rem;
+    gap: 0.55rem 1.25rem;
     padding: 1.15rem 1.35rem;
+  }
+
+  .rt-code-cell {
+    justify-content: flex-start;
+    margin-block-start: 0;
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  .rt-card-cov .rt-code-cell {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .rt-code-label {
+    display: none;
   }
 
   .rt-place h3 {
@@ -1242,7 +1314,7 @@ html:has(.rt-directory-shell) {
     align-items: center;
     gap: 0.8rem;
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / span 2;
   }
 
   .rt-card-cov .rt-need-ratio {
@@ -1260,13 +1332,13 @@ html:has(.rt-directory-shell) {
 
   .rt-case-summary {
     grid-column: 3;
-    grid-row: 1;
+    grid-row: 1 / span 2;
     font-size: 0.93rem;
   }
 
   .rt-card-cov .rt-go {
     grid-column: 4;
-    grid-row: 1;
+    grid-row: 1 / span 2;
   }
 
   .rt-state {
@@ -1274,7 +1346,54 @@ html:has(.rt-directory-shell) {
   }
 }
 
-@container (min-width: 62rem) {
+@container (min-width: 60rem) {
+  .rt-cases-head {
+    grid-template-columns:
+      minmax(12.5rem, 1.2fr) minmax(13.5rem, 1.1fr) minmax(11rem, 0.85fr)
+      minmax(9.8rem, auto) 2rem;
+    gap: 1.15rem;
+  }
+
+  .rt-cases-col-code {
+    display: block;
+  }
+
+  .rt-card {
+    grid-template-columns: minmax(12.5rem, 1.2fr) minmax(14rem, 1.1fr) minmax(9.8rem, auto) 2rem;
+    grid-template-areas: 'place state code go';
+    gap: 1rem 1.15rem;
+  }
+
+  .rt-card-cov {
+    grid-template-columns:
+      minmax(12.5rem, 1.2fr) minmax(13.5rem, 1.1fr) minmax(11rem, 0.85fr)
+      minmax(9.8rem, auto) 2rem;
+    gap: 1.15rem;
+  }
+
+  .rt-case-progress {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .rt-case-summary {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .rt-card-cov .rt-code-cell {
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: start;
+  }
+
+  .rt-card-cov .rt-go {
+    grid-column: 5;
+    grid-row: 1;
+  }
+}
+
+@container (min-width: 68rem) {
   .rt-cases-head,
   .rt-card-cov {
     gap: 1.5rem;
@@ -1709,12 +1828,6 @@ html:has(.rt-directory-shell) {
   display: none;
 }
 
-.rt-needs-section,
-.rt-aids-section,
-.rt-cargo {
-  container-type: inline-size;
-}
-
 .rt-request-view {
   display: grid;
   gap: 0.7rem;
@@ -1726,9 +1839,7 @@ html:has(.rt-directory-shell) {
   z-index: 15;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background: rgba(255, 255, 255, 0.97);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface);
   border-block-end: 1px solid var(--rt-line);
   margin-inline: calc(var(--rt-gutter) * -1);
   padding-inline: var(--rt-gutter);
@@ -2370,9 +2481,7 @@ html:has(.rt-directory-shell) {
     position: sticky;
     inset-block-start: 0;
     z-index: 20;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    background: var(--surface);
     padding-block: 0.65rem;
     border-block-end: 1px solid transparent;
   }
@@ -2682,12 +2791,21 @@ html:has(.rt-directory-shell) {
   grid-column: 2;
   grid-row: 4;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   justify-self: stretch;
-  justify-content: flex-end;
+  justify-content: center;
+  gap: 0.16rem;
   margin-block-start: 0.36rem;
   padding-block-start: 0.62rem;
   border-block-start: 1px solid var(--rt-line-soft);
+}
+
+.mv-code-kind {
+  font-size: 0.72rem;
+  font-weight: 560;
+  color: var(--rt-muted);
+  line-height: 1.2;
 }
 
 .mv-code-chip {
@@ -2715,6 +2833,12 @@ html:has(.rt-directory-shell) {
   border-color: #8ccaa6;
   background: #e9f6ee;
   color: #166534;
+}
+
+.mv-code-chip[data-failed] {
+  border-color: #d9a066;
+  background: #fef5eb;
+  color: #9a4a09;
 }
 
 .mv-code-text {
@@ -2906,7 +3030,8 @@ html:has(.rt-directory-shell) {
   .mv-code-cell {
     grid-column: 4;
     grid-row: 1 / span 2;
-    justify-content: flex-start;
+    align-items: flex-start;
+    justify-content: center;
     margin-block-start: 0;
     padding-block-start: 0;
     border-block-start: 0;
@@ -2998,7 +3123,7 @@ html:has(.rt-directory-shell) {
       box-shadow 180ms var(--ease-out);
   }
 
-  .rt-record:hover .rt-go,
+  .rt-record:has(.rt-record-link:hover) .rt-go,
   .rt-aid-card:hover .rt-aid-go svg {
     transform: translateX(3px);
   }

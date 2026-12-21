@@ -88,19 +88,24 @@ afterEach(() => {
 it('keeps the selected list context and uses the filtered count, not global counters', async () => {
   get(directory);
   render(<PublicTracking search="?q=Castilla&stage=transit&page=2&pageSize=24" />);
-  const row = await screen.findByRole('link', { name: /Distrito de Castilla/ });
-  expect(row.getAttribute('href')).toBe(
+  const rowLink = await screen.findByRole('link', { name: /Distrito de Castilla/ });
+  const row = rowLink.closest('article')!;
+  expect(rowLink.getAttribute('href')).toBe(
     '/rastrear/' + alv + '?stage=transit&q=Castilla&page=2&pageSize=24',
   );
   expect(screen.getByRole('heading', { name: 'Resultados (1)' })).toBeTruthy();
   expect(row.textContent).not.toContain('Agua');
   expect(row.querySelector('time')?.dateTime).toBe('2026-12-12T22:37:29.061Z');
-  expect(row.textContent).not.toMatch(/ALV-|ENV-|20:02|Ver más detalles/);
+  expect(row.textContent).not.toMatch(/ENV-|20:02|Ver más detalles/);
   expect(row.textContent).toMatch(/Ayuda solicitada: 12 dic.*17:37/);
+  expect(within(row).getByRole('button', { name: `Copiar código ${alv}` })).toBeTruthy();
+  expect(rowLink.contains(within(row).getByRole('button', { name: `Copiar código ${alv}` }))).toBe(
+    false,
+  );
   expect(row.querySelector('.rt-milestones')).toBeNull();
   expect(screen.queryByText(/Todas \(7\)/)).toBeNull();
   expect((screen.getByRole('radio', { name: 'En curso' }) as HTMLInputElement).checked).toBe(true);
-  expect(screen.getByRole('radio', { name: 'Sin ayuda' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Pendientes' })).toBeTruthy();
 });
 
 it('switches stage filters via native segmented radios and shows unified filter reset only when filters are active', async () => {
@@ -271,7 +276,7 @@ it('does not label a returned load as in transit or awaiting receipt', async () 
     ],
   });
   render(<PublicTracking code={alv} search="" />);
-  expect(await screen.findByText('Sin ayuda aún')).toBeTruthy();
+  expect(await screen.findByText('Envío cerrado sin entrega')).toBeTruthy();
   expect(screen.getByLabelText('0 de 50')).toBeTruthy();
   fireEvent.click(screen.getByRole('tab', { name: /Ayudas/ }));
   const aidLink = screen.getByRole('link', { name: /50 Agua/ });
@@ -651,12 +656,14 @@ it('displays community name above district, province and department without redu
     ],
   });
   render(<PublicTracking search="?q=frazada" />);
-  const sameDepRow = await screen.findByRole('link', { name: /Comunidad San Pablo/ });
+  const sameDepRow = (await screen.findByRole('link', { name: /Comunidad San Pablo/ })).closest(
+    'article',
+  )!;
   expect(within(sameDepRow).getByRole('heading', { name: 'Comunidad San Pablo' })).toBeTruthy();
   expect(sameDepRow.querySelector('.rt-meta')?.textContent).toBe('Catacaos, Piura');
   expect(sameDepRow.textContent).not.toMatch(/Agua|Frazada/);
 
-  const multiTierRow = screen.getByRole('link', { name: /Comunidad Andina/ });
+  const multiTierRow = screen.getByRole('link', { name: /Comunidad Andina/ }).closest('article')!;
   expect(within(multiTierRow).getByRole('heading', { name: 'Comunidad Andina' })).toBeTruthy();
   expect(multiTierRow.querySelector('.rt-meta')?.textContent).toBe('Chulucanas, Morropón · Piura');
 });
@@ -765,7 +772,9 @@ it.each([
     };
     get({ ...directory, items: [item] });
     render(<PublicTracking search="" />);
-    const row = await screen.findByRole('link', { name: /Distrito de Castilla/ });
+    const row = (await screen.findByRole('link', { name: /Distrito de Castilla/ })).closest(
+      'article',
+    )!;
     expect(within(row).getByText(label)).toBeTruthy();
     expect(row.querySelector('.rt-milestones')).toBeNull();
     expect(row.querySelector('.rt-state')?.getAttribute('data-tone')).toBe(tone);
@@ -788,7 +797,7 @@ it('labels identical district and province names and never infers an absent star
     ],
   });
   render(<PublicTracking search="" />);
-  const row = await screen.findByRole('link', { name: /Distrito de Paita/ });
+  const row = (await screen.findByRole('link', { name: /Distrito de Paita/ })).closest('article')!;
   expect(within(row).getByRole('heading', { name: 'Distrito de Paita' })).toBeTruthy();
   expect(within(row).getByText('Provincia de Paita')).toBeTruthy();
   expect(row.textContent).toContain('Sin fecha registrada');
@@ -805,7 +814,9 @@ it.each([
     items: [{ ...directory.items[0], state, stageBucket: 'delivered', receiptConfirmedAt }],
   });
   render(<PublicTracking search="" />);
-  const row = await screen.findByRole('link', { name: /Distrito de Castilla/ });
+  const row = (await screen.findByRole('link', { name: /Distrito de Castilla/ })).closest(
+    'article',
+  )!;
   expect(row.querySelectorAll('time')).toHaveLength(1);
   expect(row.querySelector('.rt-state')?.getAttribute('data-tone')).toBe('attention');
 });
@@ -975,7 +986,7 @@ it.each([
 it.each([
   ['CONFORME', 50, 0, 'Recibido completo', 'Recibido'],
   ['CON_OBSERVACIONES', 40, 10, 'faltan 10', 'Recibido con observaciones'],
-  ['CON_OBSERVACIONES', 0, 50, 'Sin ayuda aún', 'Recibido con observaciones'],
+  ['CON_OBSERVACIONES', 0, 50, 'faltan 50', 'Recibido con observaciones'],
 ] as const)(
   'only reports complete delivery for conforming receipt: %s %i',
   async (receiptState, confirmed, differences, summaryToken, aidPill) => {
@@ -1754,4 +1765,75 @@ it('restores focus after resetting the mobile filters without changing the desti
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(document.activeElement).toBe(trigger);
   expect(go).toHaveBeenCalledWith('/rastrear', false);
+});
+
+it('clears previous items when a filter change fails offline', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(directory))
+      .mockRejectedValueOnce(new TypeError('offline')),
+  );
+  const { rerender } = render(<PublicTracking search="" />);
+  expect(await screen.findByRole('link', { name: /Distrito de Castilla/ })).toBeTruthy();
+
+  const onLineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  rerender(<PublicTracking search="?q=sin-red" />);
+
+  expect(await screen.findByText('Búsqueda pendiente de conexión.')).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /Distrito de Castilla/ })).toBeNull();
+  onLineSpy.mockRestore();
+});
+
+it('opens a legacy shipment and shares its canonical code', async () => {
+  const canonical = 'ENV-00000001';
+  get({
+    ...arrival,
+    queriedCode: env,
+    focusedDispatchCode: canonical,
+    dispatches: [{ ...shipment, code: canonical }],
+  });
+  render(<PublicTracking code={env} search="" />);
+  expect(await screen.findByText(canonical)).toBeTruthy();
+  expect(screen.getByText('Productos enviados')).toBeTruthy();
+});
+
+it('copies the public tracking code from the directory column without navigating', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  });
+  const go = vi.fn();
+  configureNavigation(go);
+  get({
+    ...directory,
+    items: [
+      {
+        ...directory.items[0],
+        unitsRequested: 50,
+        unitsConfirmed: 20,
+        unitsWaiting: 30,
+      },
+    ],
+  });
+  render(<PublicTracking search="" />);
+
+  const link = await screen.findByRole('link', { name: /Distrito de Castilla/ });
+  const cols = Array.from(document.querySelectorAll('.rt-cases-head span')).map((el) =>
+    el.textContent?.trim(),
+  );
+  expect(cols).toEqual(['Comunidad', 'Recibido', 'Estado', 'Código', '']);
+
+  const copyBtn = screen.getByRole('button', { name: `Copiar código ${alv}` });
+  expect(link.contains(copyBtn)).toBe(false);
+
+  await act(async () => {
+    fireEvent.click(copyBtn);
+  });
+
+  expect(writeText).toHaveBeenCalledWith(alv);
+  expect(copyBtn.textContent).toContain('Copiado');
+  expect(go).not.toHaveBeenCalled();
 });

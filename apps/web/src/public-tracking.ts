@@ -567,7 +567,7 @@ export function buildCoverageSummary(
   completeLabel = 'Recibido completo',
 ): CoverageSummary {
   const pctOf = (n: number) =>
-    requested > 0 ? Math.min(100, Math.round((n / requested) * 100)) : 0;
+    requested > 0 ? Math.min(100, Math.floor((n * 100) / requested)) : 0;
   const missingLabel = (n: number) => (n === 1 ? 'falta 1' : `faltan ${fmtQty(n)}`);
 
   const received = Math.max(0, b.finalConfirmed);
@@ -590,7 +590,13 @@ export function buildCoverageSummary(
     };
   }
 
-  if (received === 0 && inCourse === 0) {
+  if (
+    received === 0 &&
+    inCourse === 0 &&
+    !b.differences &&
+    !b.hasClosedWithoutReceipt &&
+    !b.counting
+  ) {
     return {
       requested,
       receivedCount: 0,
@@ -609,6 +615,10 @@ export function buildCoverageSummary(
   }
   if (missing > 0) {
     parts.push({ text: missingLabel(missing), tone: 'empty' });
+    if (b.differences > 0 && inCourse === 0)
+      parts.push({ text: 'Con observaciones', tone: 'attention' });
+    else if (b.hasClosedWithoutReceipt && !received && !inCourse)
+      parts.push({ text: 'Envío cerrado sin entrega', tone: 'attention' });
   }
 
   return {
@@ -962,7 +972,7 @@ export function buildAidSummaries(data: Tracking): AidSummary[] {
 
 export const stages = {
   all: 'Todas',
-  open: 'Sin ayuda',
+  open: 'Pendientes',
   transit: 'En curso',
   delivered: 'Completadas',
 };
@@ -1272,8 +1282,11 @@ export function validTracking(data: Tracking, endpoint: string) {
             ),
         ))) &&
     (data.queriedCode.startsWith('ENV-')
-      ? data.focusedDispatchCode === data.queriedCode &&
-        data.dispatches.some((d) => d.code === data.queriedCode)
+      ? (data.focusedDispatchCode === data.queriedCode ||
+          (data.queriedCode.length === 10 &&
+            data.focusedDispatchCode?.startsWith('ENV-') === true &&
+            data.focusedDispatchCode.length >= 12)) &&
+        data.dispatches.some((d) => d.code === data.focusedDispatchCode)
       : data.code.startsWith('ALV-') && data.focusedDispatchCode === null)
   );
 }
@@ -1281,12 +1294,14 @@ export function validTracking(data: Tracking, endpoint: string) {
 type Issue = 'invalid' | 'missing' | 'offline' | 'unavailable' | 'busy';
 interface Snapshot<T> {
   data?: T;
+  dataUrl?: string | null;
   checked?: string;
   issue?: Issue;
   pending: boolean;
 }
 
-// The view is keyed by its public URL for detail pages; directory queries may keep previous data across filter changes.
+// The view is keyed by its public URL for detail pages; directory queries keep previous data while
+// switching filters online, and clear stale rows if a new query fails or goes offline.
 export function usePublicQuery<T>(
   url: string | null,
   validate: (data: T, endpoint: string) => boolean,
@@ -1298,7 +1313,10 @@ export function usePublicQuery<T>(
   );
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!url) return;
+    if (!url) {
+      setSnapshot({ pending: false, issue: 'invalid' });
+      return;
+    }
     const endpoint = url;
     let active: AbortController | undefined;
     let scheduled: number | undefined;
@@ -1310,11 +1328,14 @@ export function usePublicQuery<T>(
       }
     }
     const fail = (issue: Issue) => {
-      setSnapshot((previous) => ({
-        ...(issue === 'invalid' || issue === 'missing' ? {} : previous),
-        pending: false,
-        issue,
-      }));
+      setSnapshot((previous) => {
+        const sameUrl = previous.dataUrl === endpoint;
+        return {
+          ...(issue === 'invalid' || issue === 'missing' || !sameUrl ? {} : previous),
+          pending: false,
+          issue,
+        };
+      });
       if (issue === 'busy' || issue === 'unavailable') {
         schedule(delay);
         delay = Math.min(300_000, 2 * delay);
@@ -1334,7 +1355,9 @@ export function usePublicQuery<T>(
       setSnapshot((previous) =>
         keepPrevious
           ? { ...previous, pending: true, issue: undefined }
-          : { ...previous, pending: true },
+          : previous.dataUrl === endpoint
+            ? { ...previous, pending: true }
+            : { pending: true },
       );
       const timer = window.setTimeout(() => {
         if (!controller.signal.aborted) {
@@ -1352,7 +1375,12 @@ export function usePublicQuery<T>(
         const data: T = await response.json();
         if (controller.signal.aborted) return;
         if (!validate(data, endpoint)) return fail('unavailable');
-        setSnapshot({ data, checked: new Date().toISOString(), pending: false });
+        setSnapshot({
+          data,
+          dataUrl: endpoint,
+          checked: new Date().toISOString(),
+          pending: false,
+        });
         delay = interval;
         schedule(interval);
       } catch {

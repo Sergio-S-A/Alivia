@@ -251,6 +251,19 @@ it('keeps previous movements visible without white flash while switching filters
   expect(document.querySelector('.rt-cases-table')?.getAttribute('aria-busy')).toBeNull();
 });
 
+it('clears previous movements when switching filters offline', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(sampleMovements)));
+  const { rerender } = render(<PublicTransactions search="" />);
+  expect(await screen.findByRole('heading', { name: 'Movimientos (3)' })).toBeTruthy();
+
+  const onLineSpy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  rerender(<PublicTransactions search="?category=solicitudes" />);
+
+  expect(await screen.findByText('Búsqueda pendiente de conexión.')).toBeTruthy();
+  expect(screen.queryByText('Comunidad San Jacinto')).toBeNull();
+  onLineSpy.mockRestore();
+});
+
 it('returns focus after accepting the desktop date filters and choosing a preset', async () => {
   stubFetch(sampleMovements);
   render(<PublicTransactions search="" />);
@@ -272,4 +285,107 @@ it('returns focus after accepting the desktop date filters and choosing a preset
   fireEvent.click(action);
   expect(screen.queryByRole('group', { name: 'Opciones de fecha' })).toBeNull();
   expect(document.activeElement).toBe(trigger);
+});
+
+it('warns before a partial CSV could be downloaded', async () => {
+  stubFetch({
+    ...sampleMovements,
+    pagination: { ...sampleMovements.pagination, total: 5001, totalPages: 417 },
+  });
+  render(<PublicTransactions search="" />);
+  expect(await screen.findByText(/El CSV admite/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Exportar CSV' })).toBeNull();
+});
+
+it('shows clear quantity verbs, partial observations, zero-conforming deliveries, and code kind labels', async () => {
+  const base = sampleMovements.items[0];
+  stubFetch({
+    ...sampleMovements,
+    items: [
+      {
+        ...base,
+        id: '101:botiquin',
+        type: 'RECEPCION_CON_OBSERVACIONES',
+        actionLabel: 'Con observaciones',
+        code: 'ENV-00000010',
+        productName: 'Botiquín básico',
+        productUnit: 'unidad',
+        quantity: 0,
+        expectedQuantity: 12,
+        observations: 12,
+      },
+      {
+        ...base,
+        id: '102:frazada',
+        type: 'RECEPCION_PARCIAL',
+        actionLabel: 'En verificación',
+        code: 'ENV-00000011',
+        productName: 'Frazada',
+        productUnit: 'unidad',
+        quantity: 3,
+        expectedQuantity: 6,
+        observations: 1,
+      },
+      {
+        ...base,
+        id: '103:agua',
+        type: 'RECEPCION_CONFORME',
+        actionLabel: 'Recibida conforme',
+        code: 'ENV-00000012',
+        productName: 'Agua potable',
+        productUnit: 'bidón de 20 L',
+        quantity: 20,
+        expectedQuantity: 20,
+        observations: 0,
+      },
+      {
+        ...base,
+        id: '104:repelente',
+        category: 'incidencias',
+        categoryLabel: 'Incidencia',
+        type: 'ACCEPT_RETURN',
+        actionLabel: 'Ayuda devuelta al almacén',
+        code: 'ENV-00000013',
+        productName: 'Repelente',
+        productUnit: 'frasco',
+        quantity: 8,
+        expectedQuantity: null,
+        observations: 0,
+      },
+      {
+        ...base,
+        id: '105:kit',
+        category: 'incidencias',
+        categoryLabel: 'Incidencia',
+        type: 'RESERVA_LIBERADA',
+        actionLabel: 'Reserva cancelada',
+        code: 'ALV-00000014',
+        productName: 'Kit alimentario',
+        productUnit: 'kit',
+        quantity: 5,
+        expectedQuantity: null,
+        observations: 0,
+      },
+    ],
+    filteredTotal: 5,
+    pagination: { page: 1, pageSize: 12, total: 5, totalPages: 1, from: 1, to: 5 },
+  });
+  render(<PublicTransactions search="" />);
+
+  const rows = await screen.findAllByRole('article');
+  expect(rows[0].textContent).toContain('0 recibidos');
+  expect(rows[0].textContent).toContain('12 con observaciones');
+  expect(rows[0].querySelector('.mv-ok')).toBeNull();
+  expect(rows[0].querySelector('.mv-code-kind')?.textContent).toBe('Envío');
+
+  expect(rows[1].textContent).toContain('3 de 6 verificados');
+  expect(rows[1].textContent).toContain('1 con observaciones');
+
+  expect(rows[2].textContent).toContain('20 recibidos');
+  expect(rows[2].querySelector('.mv-ok')?.textContent).toBe('20 recibidos');
+
+  expect(rows[3].textContent).toContain('8 devueltos');
+
+  expect(rows[4].textContent).toContain('5 vuelven a faltar');
+  expect(rows[4].querySelector('.mv-code-kind')?.textContent).toBe('Solicitud');
 });

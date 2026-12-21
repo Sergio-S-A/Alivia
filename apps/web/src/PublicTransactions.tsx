@@ -109,20 +109,25 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function useSentinelStuck(ref: RefObject<HTMLDivElement | null>) {
-  const [stuck, setStuck] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const target = el?.nextElementSibling;
+    if (!el || !target || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+        target.classList.toggle(
+          'is-stuck',
+          !entry.isIntersecting && entry.boundingClientRect.top < 0,
+        );
       },
       { threshold: 0 },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      target.classList.remove('is-stuck');
+    };
   }, [ref]);
-  return stuck;
 }
 
 function MobileThumbNav({ onActiveTap }: { onActiveTap: () => void }) {
@@ -212,9 +217,26 @@ function MovementDetail({ item }: { item: MovementRow }) {
           {unit && <span className="mv-unit"> · {unit}</span>}
         </p>
         <p className="mv-note">
-          {qty > 0 && <span className="mv-ok">{num(qty)} recibidos</span>}
-          {qty > 0 && obs > 0 && <span className="rt-sep"> · </span>}
-          {obs > 0 && <span className="mv-warn">{num(obs)} con observaciones</span>}
+          <span className={qty > 0 ? 'mv-ok' : undefined}>{num(qty)} recibidos</span>
+          <span className="rt-sep"> · </span>
+          <span className="mv-warn">{num(obs)} con observaciones</span>
+        </p>
+      </div>
+    );
+  }
+
+  if (
+    item.type === 'RECEPCION_CONFORME' ||
+    (item.type === 'RECEPCION_CON_OBSERVACIONES' && obs === 0)
+  ) {
+    return (
+      <div className="mv-product-block">
+        <p className="mv-product-line">
+          <span className="mv-product-name">{item.productName}</span>
+          {unit && <span className="mv-unit"> · {unit}</span>}
+        </p>
+        <p className="mv-note">
+          <span className="mv-ok">{num(qty)} recibidos</span>
         </p>
       </div>
     );
@@ -228,9 +250,43 @@ function MovementDetail({ item }: { item: MovementRow }) {
           {unit && <span className="mv-unit"> · {unit}</span>}
         </p>
         <p className="mv-note">
-          {expected && expected > 0
-            ? `${num(qty)} de ${num(expected)} verificados`
-            : `${num(qty)} verificados`}
+          <span>
+            {expected && expected > 0
+              ? `${num(qty)} de ${num(expected)} verificados`
+              : `${num(qty)} verificados`}
+          </span>
+          {obs > 0 && (
+            <>
+              <span className="rt-sep"> · </span>
+              <span className="mv-warn">{num(obs)} con observaciones</span>
+            </>
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  if (
+    item.type === 'RESERVA_LIBERADA' ||
+    item.type === 'ACCEPT_RETURN' ||
+    item.type === 'RESOLVE_LOSS'
+  ) {
+    const verb =
+      item.type === 'RESERVA_LIBERADA'
+        ? 'vuelven a faltar'
+        : item.type === 'ACCEPT_RETURN'
+          ? 'devueltos'
+          : 'perdidos';
+    return (
+      <div className="mv-product-block">
+        <p className="mv-product-line">
+          <span className="mv-product-name">{item.productName}</span>
+          {unit && <span className="mv-unit"> · {unit}</span>}
+        </p>
+        <p className="mv-note">
+          <span className="mv-warn">
+            {num(qty)} {verb}
+          </span>
         </p>
       </div>
     );
@@ -312,10 +368,17 @@ function MovementItem({
 
         {item.code && (
           <div className="mv-code-cell">
+            <span className="mv-code-kind">
+              {item.code.startsWith('ENV-') ? 'Envío' : 'Solicitud'}
+            </span>
             <button
               type="button"
               className="mv-code-chip"
-              title={copied ? 'Código copiado' : `Copiar código ${item.code}`}
+              title={
+                copied
+                  ? 'Código copiado'
+                  : `Copiar código de ${item.code.startsWith('ENV-') ? 'envío' : 'solicitud'} ${item.code}`
+              }
               aria-label={copied ? `Código ${item.code} copiado` : `Copiar código ${item.code}`}
               data-copied={copied ? '' : undefined}
               onClick={() => onCopy(item.id, item.code!)}
@@ -403,8 +466,8 @@ export default function PublicTransactions({ search }: { search: string }) {
   const dateWrapRef = useRef<HTMLDivElement>(null);
   const dateTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
-  const desktopStuck = useSentinelStuck(desktopSentinelRef);
-  const mobileStuck = useSentinelStuck(mobileSentinelRef);
+  useSentinelStuck(desktopSentinelRef);
+  useSentinelStuck(mobileSentinelRef);
 
   useEffect(() => {
     document.title = 'Registro de movimientos · Alivía';
@@ -465,6 +528,7 @@ export default function PublicTransactions({ search }: { search: string }) {
   const dateChip = formatDateRangeChip(filters.from, filters.to);
   const activePreset = detectDatePreset(filters.from, filters.to);
 
+  const exceedsLimit = (data?.pagination.total ?? 0) > 5000;
   const csvParams = new URLSearchParams({ format: 'csv' });
   if (filters.category !== 'all') csvParams.set('category', filters.category);
   if (filters.q) csvParams.set('q', filters.q);
@@ -517,22 +581,29 @@ export default function PublicTransactions({ search }: { search: string }) {
                 buscarlo en Solicitudes.
               </p>
             </div>
-            <a
-              className="rt-utility-btn mv-export-btn"
-              href={`/api/public/transactions?${csvParams}`}
-              download="alivia-movimientos.csv"
-              aria-label="Exportar CSV"
-            >
-              <Download size={16} aria-hidden="true" />
-              <span className="mv-export-full">Exportar CSV</span>
-              <span className="mv-export-short" aria-hidden="true">
-                CSV
-              </span>
-            </a>
+            {!data || result.issue ? null : exceedsLimit ? (
+              <p role="status" className="rt-message rt-warning">
+                El CSV admite hasta 5.000 filas. Filtra por fecha, producto o tipo para descargar el
+                resultado completo.
+              </p>
+            ) : (
+              <a
+                className="rt-utility-btn mv-export-btn"
+                href={`/api/public/transactions?${csvParams}`}
+                download="alivia-movimientos.csv"
+                aria-label="Exportar CSV"
+              >
+                <Download size={16} aria-hidden="true" />
+                <span className="mv-export-full">Exportar CSV</span>
+                <span className="mv-export-short" aria-hidden="true">
+                  CSV
+                </span>
+              </a>
+            )}
           </section>
 
           <div ref={desktopSentinelRef} className="rt-sticky-sentinel" aria-hidden="true" />
-          <div className={desktopStuck ? 'rt-controls-outer is-stuck' : 'rt-controls-outer'}>
+          <div className="rt-controls-outer">
             <div className="rt-wrap rt-controls-bar">
               <div className="rt-search-slot">
                 <form
@@ -570,7 +641,7 @@ export default function PublicTransactions({ search }: { search: string }) {
                 className="rt-sticky-sentinel rt-mobile-sentinel"
                 aria-hidden="true"
               />
-              <div className={mobileStuck ? 'rt-stages-sticky is-stuck' : 'rt-stages-sticky'}>
+              <div className="rt-stages-sticky">
                 <fieldset className="rt-stages mv-categories">
                   <legend className="rt-sr-only">Filtrar por tipo de movimiento</legend>
                   {Object.entries(movementCategories).map(([id, label]) => (
@@ -734,7 +805,16 @@ export default function PublicTransactions({ search }: { search: string }) {
               <div role="alert" className="rt-message rt-warning">
                 <CircleAlert size={18} aria-hidden="true" className="rt-message-icon" />
                 <div className="rt-message-body">
-                  <p>{notices[result.issue]}</p>
+                  <p>
+                    {result.issue === 'offline' && !data
+                      ? 'Búsqueda pendiente de conexión.'
+                      : notices[result.issue]}
+                  </p>
+                  {result.checked && (
+                    <p className="rt-meta">
+                      Última consulta exitosa: {formatPeruStamp(result.checked)} (hora de Perú).
+                    </p>
+                  )}
                   {(result.issue === 'busy' || result.issue === 'unavailable') && (
                     <button
                       className="rt-inline-btn"

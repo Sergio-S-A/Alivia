@@ -134,17 +134,7 @@ function legacyCopy(text: string): boolean {
   }
 }
 
-function CopyAction({
-  value,
-  label,
-  doneLabel,
-  kind = 'code',
-}: {
-  value: string;
-  label: string;
-  doneLabel: string;
-  kind?: 'code' | 'link';
-}) {
+function useCopyFeedback(value: string, doneLabel: string) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [announcement, setAnnouncement] = useState('');
   const timerRef = useRef<number | undefined>(undefined);
@@ -153,7 +143,7 @@ function CopyAction({
     return () => window.clearTimeout(timerRef.current);
   }, []);
 
-  async function handleCopy() {
+  async function copy() {
     window.clearTimeout(timerRef.current);
     let ok: boolean;
     try {
@@ -178,6 +168,22 @@ function CopyAction({
     }, 2200);
   }
 
+  return { state, announcement, copy };
+}
+
+function CopyAction({
+  value,
+  label,
+  doneLabel,
+  kind = 'code',
+}: {
+  value: string;
+  label: string;
+  doneLabel: string;
+  kind?: 'code' | 'link';
+}) {
+  const { state, announcement, copy } = useCopyFeedback(value, doneLabel);
+
   return (
     <span className="rt-copy">
       <button
@@ -185,7 +191,7 @@ function CopyAction({
         className="rt-utility-btn"
         data-copied={state === 'copied' ? '' : undefined}
         data-failed={state === 'failed' ? '' : undefined}
-        onClick={() => void handleCopy()}
+        onClick={() => void copy()}
       >
         {state === 'copied' ? (
           <Check size={16} aria-hidden="true" />
@@ -200,6 +206,44 @@ function CopyAction({
         {announcement}
       </span>
     </span>
+  );
+}
+
+function CodeCopyChip({ code }: { code: string }) {
+  const { state, announcement, copy } = useCopyFeedback(code, `Código ${code} copiado`);
+  const copied = state === 'copied';
+  return (
+    <div className="rt-code-cell">
+      <span className="rt-code-label" aria-hidden="true">
+        Código
+      </span>
+      <button
+        type="button"
+        className="mv-code-chip"
+        title={copied ? 'Código copiado' : `Copiar código ${code}`}
+        aria-label={copied ? `Código ${code} copiado` : `Copiar código ${code}`}
+        data-copied={copied ? '' : undefined}
+        data-failed={state === 'failed' ? '' : undefined}
+        onClick={() => void copy()}
+      >
+        {copied ? (
+          <span className="mv-chip-done">
+            <Check size={14} aria-hidden="true" />
+            <span>Copiado</span>
+          </span>
+        ) : (
+          <>
+            <code className="mv-code-text">{shortCode(code)}</code>
+            <span className="mv-chip-icon" aria-hidden="true">
+              <Copy size={13} />
+            </span>
+          </>
+        )}
+      </button>
+      <span className="visually-hidden" role="status">
+        {announcement}
+      </span>
+    </div>
   );
 }
 
@@ -251,7 +295,7 @@ function useReturnFocus(target: ReturnTarget, ready: boolean) {
       const origin = target.current;
       target.current = null;
       if (document.activeElement !== document.body && document.activeElement?.id !== 'main') return;
-      const links = document.querySelectorAll<HTMLAnchorElement>('.rt-record, .rt-aid-card');
+      const links = document.querySelectorAll<HTMLAnchorElement>('.rt-record-link, .rt-aid-card');
       Array.from(links)
         .find((link) => link.pathname === origin || link.pathname + link.search === origin)
         ?.focus();
@@ -371,7 +415,11 @@ function Notice({
     <div role="alert" className="rt-message rt-warning">
       <CircleAlert size={18} aria-hidden="true" className="rt-message-icon" />
       <div className="rt-message-body">
-        <p>{notices[result.issue]}</p>
+        <p>
+          {result.issue === 'offline' && !result.data && !detail
+            ? 'Búsqueda pendiente de conexión.'
+            : notices[result.issue]}
+        </p>
         {result.checked && (
           <p className="rt-meta">
             Datos de la última consulta exitosa: <Stamp at={result.checked} /> (hora de Perú).
@@ -499,107 +547,118 @@ function DirectoryItem({
           : 'start'
     : fallback.tone;
 
+  const title = community || 'Distrito de ' + district;
+  const href = '/rastrear/' + encodeURIComponent(item.code) + tail;
+
   return (
     <li>
-      <Link
-        className="rt-record"
+      <article
+        className={coverage ? 'rt-record rt-card rt-card-cov' : 'rt-record rt-card'}
         data-tone={tone}
-        to={'/rastrear/' + encodeURIComponent(item.code) + tail}
       >
-        <article className={coverage ? 'rt-card rt-card-cov' : 'rt-card'}>
-          <div className="rt-place">
-            <h3>{community || 'Distrito de ' + district}</h3>
-            {territory && <span className="rt-meta">{territory}</span>}
-            <div className="rt-dates">
-              <span>
-                Ayuda solicitada: <Stamp at={item.createdAt} />
+        <div className="rt-place">
+          <h3>
+            <Link className="rt-record-link" to={href}>
+              {title}
+            </Link>
+          </h3>
+          {territory && <span className="rt-meta">{territory}</span>}
+          <div className="rt-dates">
+            <span>
+              Ayuda solicitada: <Stamp at={item.createdAt} />
+            </span>
+            {received && (
+              <span className="rt-received">
+                Ayuda entregada: <Stamp at={received} />
               </span>
-              {received && (
-                <span className="rt-received">
-                  Ayuda entregada: <Stamp at={received} />
-                </span>
-              )}
-            </div>
+            )}
           </div>
+        </div>
 
-          {coverage ? (
-            <>
-              <div className="rt-case-progress">
-                <span
-                  className="rt-need-ratio"
-                  data-tone={coverage.ratioTone}
-                  aria-label={`${num(coverage.receivedCount)} de ${num(coverage.requested)}`}
-                >
-                  <strong>{num(coverage.receivedCount)}</strong>
-                  <span className="rt-need-denom"> / {num(coverage.requested)}</span>
-                </span>
-                <div
-                  className="rt-progress-track"
-                  role="progressbar"
-                  aria-valuenow={coverage.progressPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={coverage.progressAria}
-                >
-                  {coverage.progressSegments.map((segment) => (
-                    <span
-                      key={segment.tone}
-                      className="rt-progress-fill"
-                      data-tone={segment.tone}
-                      style={{
-                        flex: `0 1 ${segment.percent}%`,
-                        inlineSize: `${segment.percent}%`,
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <p className="rt-prod-summary rt-case-summary">
-                {coverage.summaryParts.map((part, idx) => (
-                  <span key={part.text} className="rt-summary-part" data-tone={part.tone}>
-                    {part.text}
-                    {idx < coverage.summaryParts.length - 1 && (
-                      <span className="rt-sep" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                  </span>
-                ))}
-              </p>
-            </>
-          ) : (
-            <div className="rt-state" data-tone={fallback.tone}>
-              <span className="rt-state-text">
-                <StatusIcon tone={fallback.tone} size={16} />
-                <strong>{fallback.label}</strong>
+        {coverage ? (
+          <>
+            <div className="rt-case-progress">
+              <span
+                className="rt-need-ratio"
+                data-tone={coverage.ratioTone}
+                aria-label={`${num(coverage.receivedCount)} de ${num(coverage.requested)}`}
+              >
+                <strong>{num(coverage.receivedCount)}</strong>
+                <span className="rt-need-denom"> / {num(coverage.requested)}</span>
               </span>
+              <div
+                className="rt-progress-track"
+                role="progressbar"
+                aria-valuenow={coverage.progressPercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={coverage.progressAria}
+              >
+                {coverage.progressSegments.map((segment) => (
+                  <span
+                    key={segment.tone}
+                    className="rt-progress-fill"
+                    data-tone={segment.tone}
+                    style={{
+                      flex: `0 1 ${segment.percent}%`,
+                      inlineSize: `${segment.percent}%`,
+                    }}
+                  />
+                ))}
+              </div>
             </div>
-          )}
+            <p className="rt-prod-summary rt-case-summary">
+              {coverage.summaryParts.map((part, idx) => (
+                <span key={part.text} className="rt-summary-part" data-tone={part.tone}>
+                  {part.text}
+                  {idx < coverage.summaryParts.length - 1 && (
+                    <span className="rt-sep" aria-hidden="true">
+                      ·
+                    </span>
+                  )}
+                </span>
+              ))}
+            </p>
+          </>
+        ) : (
+          <div className="rt-state" data-tone={fallback.tone}>
+            <span className="rt-state-text">
+              <StatusIcon tone={fallback.tone} size={16} />
+              <strong>{fallback.label}</strong>
+            </span>
+          </div>
+        )}
 
-          <span className="rt-go" aria-hidden="true">
-            <ArrowRight size={18} />
-          </span>
-        </article>
-      </Link>
+        <CodeCopyChip code={item.code} />
+
+        <span className="rt-go" aria-hidden="true">
+          <ArrowRight size={18} />
+        </span>
+      </article>
     </li>
   );
 }
 
 function useSentinelStuck(ref: RefObject<HTMLDivElement | null>) {
-  const [stuck, setStuck] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const target = el?.nextElementSibling;
+    if (!el || !target || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+        target.classList.toggle(
+          'is-stuck',
+          !entry.isIntersecting && entry.boundingClientRect.top < 0,
+        );
       },
       { threshold: 0 },
     );
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      target.classList.remove('is-stuck');
+    };
   }, [ref]);
-  return stuck;
 }
 
 function MobileThumbNav({ onActiveTap }: { onActiveTap: () => void }) {
@@ -673,8 +732,8 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
   const dateWrapRef = useRef<HTMLDivElement>(null);
   const dateTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
-  const desktopStuck = useSentinelStuck(desktopSentinelRef);
-  const mobileStuck = useSentinelStuck(mobileSentinelRef);
+  useSentinelStuck(desktopSentinelRef);
+  useSentinelStuck(mobileSentinelRef);
 
   const [dateOpen, setDateOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -742,7 +801,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
       </section>
 
       <div ref={desktopSentinelRef} className="rt-sticky-sentinel" aria-hidden="true" />
-      <div className={desktopStuck ? 'rt-controls-outer is-stuck' : 'rt-controls-outer'}>
+      <div className="rt-controls-outer">
         <div className="rt-wrap rt-controls-bar">
           <div className="rt-search-slot">
             <SearchForm filters={filters} inputRef={searchInputRef} compact />
@@ -752,7 +811,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
             className="rt-sticky-sentinel rt-mobile-sentinel"
             aria-hidden="true"
           />
-          <div className={mobileStuck ? 'rt-stages-sticky is-stuck' : 'rt-stages-sticky'}>
+          <div className="rt-stages-sticky">
             <fieldset className="rt-stages">
               <legend className="rt-sr-only">Filtrar por etapa</legend>
               {Object.entries(stages).map(([id, label]) => (
@@ -927,6 +986,7 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
                         <span>Comunidad</span>
                         <span className="rt-cases-col-rec">Recibido</span>
                         <span className="rt-cases-col-state">Estado</span>
+                        <span className="rt-cases-col-code">Código</span>
                         <span className="rt-cases-col-go" />
                       </div>
                     )}
@@ -1683,7 +1743,7 @@ function Detail({
       }
     : null;
 
-  const displayCode = focusDispatch ? focusDispatch.code : code;
+  const displayCode = focusDispatch ? focusDispatch.code : data.code;
   const isReservationDetail = Boolean(focusAid && !focusDispatch);
   const sharePath =
     '/rastrear/' +
