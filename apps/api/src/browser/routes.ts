@@ -80,7 +80,10 @@ const rate = (
 });
 const PUBLIC_JSON_CACHE_CONTROL = 'public, max-age=15, stale-while-revalidate=30';
 const TERRITORY_CACHE_CONTROL = 'public, max-age=86400';
-const TERRITORY_LOCATE_CACHE_CONTROL = 'public, max-age=3600';
+const pointSchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+});
 const isoDateParam = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -263,7 +266,11 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
         const { csvRows, csvTruncated } = await readOnly(pool, (db) =>
           queryPublicTransactionsSql(db, { ...query, csv: true }),
         );
-        if (csvTruncated) reply.header('X-Truncated', 'true');
+        if (csvTruncated)
+          fail(
+            422,
+            'El resultado supera las 5.000 filas. Acota las fechas o los filtros antes de descargar.',
+          );
         return reply
           .type('text/csv; charset=utf-8')
           .header('Content-Disposition', 'attachment; filename="alivia-movimientos.csv"')
@@ -332,19 +339,12 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     return sendStaticJson(request, reply, searchPiuraTerritory(q ?? ''), TERRITORY_CACHE_CONTROL);
   });
   app.get('/api/territory/locate', rate(120), (request, reply) => {
-    const { lat, lng } = browserInput(
-      z.object({
-        lat: z.coerce.number().min(-90).max(90),
-        lng: z.coerce.number().min(-180).max(180),
-      }),
-      request.query,
-    );
-    return sendStaticJson(
-      request,
-      reply,
-      locatePiuraPoint(lat, lng),
-      TERRITORY_LOCATE_CACHE_CONTROL,
-    );
+    const { lat, lng } = browserInput(pointSchema, request.query);
+    return sendStaticJson(request, reply, locatePiuraPoint(lat, lng), 'no-store');
+  });
+  app.post('/api/territory/locate', rate(120), async (request) => {
+    const { lat, lng } = browserInput(pointSchema, request.body);
+    return locatePiuraPoint(lat, lng);
   });
   app.get('/api/territory/:level', rate(90), (request, reply) => {
     const { level } = browserInput(

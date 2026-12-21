@@ -152,7 +152,15 @@ test('/api/live touches zero DB queries and /api/territory/* serves cacheable re
       url: '/api/territory/locate?lat=-5.1945&lng=-80.6328',
     });
     assert.equal(locate1.statusCode, 200);
-    assert.equal(locate1.headers['cache-control'], 'public, max-age=3600');
+    assert.equal(locate1.headers['cache-control'], 'no-store');
+    const locate2 = await app.inject({
+      method: 'POST',
+      url: '/api/territory/locate',
+      payload: { lat: -5.1945, lng: -80.6328 },
+    });
+    assert.equal(locate2.statusCode, 200);
+    assert.equal(locate2.headers['cache-control'], 'no-store');
+    assert.deepEqual(locate2.json(), locate1.json());
     assert.ok(locate1.headers.etag);
 
     assert.equal(dbCalls, 0);

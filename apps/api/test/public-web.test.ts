@@ -200,6 +200,9 @@ test(
         }),
       );
       await tick();
+      const unserved = await queryPublicSummarySql(pool);
+      assert.equal(unserved.totals.communitiesReached, 0);
+      assert.equal(unserved.totals.unitsDelivered, 0);
       const assign1 = await transaction(pool, (db) =>
         commit(db, ngo, req1.id, {
           warehouseId: wh.id,
@@ -315,8 +318,10 @@ test(
       assert.deepEqual(summary.totals, {
         emergenciesActive: 0,
         requestsTotal: 2,
-        requestsOpen: 1,
-        requestsAttended: 1,
+        requestsOpen: 2,
+        requestsInProgress: 0,
+        requestsAttended: 0,
+        unitsUnderVerification: 0,
         dispatchesActive: 0,
         dispatchesInTransit: 0,
         deliveriesConfirmed: 1,
@@ -334,7 +339,7 @@ test(
       assert.ok(!summaryText.includes('secreto'));
 
       // Cases filters & search (including synthetic dispatch code ENV-...)
-      // req1 received 18/20 conforming (2 damaged), so it stays in 'transit' (not 100% completed).
+      // req1 received 18/20 conforming (2 damaged), so it is pending with no active load.
       const deliveredCases = await queryPublicCasesSql(pool, {
         page: 1,
         pageSize: 12,
@@ -343,8 +348,8 @@ test(
       assert.equal(deliveredCases.items.length, 0);
       assert.deepEqual(deliveredCases.facets.countsByStage, {
         all: 2,
-        open: 1,
-        transit: 1,
+        open: 2,
+        transit: 0,
         delivered: 0,
       });
       assert.deepEqual(deliveredCases.pagination, {
@@ -361,24 +366,27 @@ test(
         pageSize: 12,
         stage: 'transit',
       });
-      assert.equal(transitCases.items.length, 1);
-      assert.equal(transitCases.items[0].code, req1.code);
-      assert.equal(transitCases.items[0].communityName, 'Comunidad Castilla Norte Privada');
-      assert.equal(transitCases.items[0].provinceName, 'PIURA');
-      assert.equal(transitCases.items[0].departmentName, 'PIURA');
-      assert.equal(transitCases.items[0].state, 'CON_OBSERVACIONES');
-      assert.equal(transitCases.items[0].unitsRequested, 20);
-      assert.equal(transitCases.items[0].unitsConfirmed, 18);
-      assert.equal(transitCases.items[0].unitsDifferences, 2);
-      assert.equal(transitCases.items[0].unitsWaiting, 0);
-      assert.equal(transitCases.items[0].unitsInAttention, 0);
-      assert.ok(!JSON.stringify(transitCases).includes('ONG Solidaria'));
-      assert.ok(!JSON.stringify(transitCases).includes('Brigada Norte'));
-      assert.ok(!JSON.stringify(transitCases).includes('secreto'));
-      assert.deepEqual(transitCases.facets.countsByStage, {
+      assert.equal(transitCases.items.length, 0);
+      const pendingCases = await queryPublicCasesSql(pool, { stage: 'open', q: req1.code });
+      assert.equal(pendingCases.items[0].progressPercent, 90);
+      assert.equal(pendingCases.items.length, 1);
+      assert.equal(pendingCases.items[0].code, req1.code);
+      assert.equal(pendingCases.items[0].communityName, 'Comunidad Castilla Norte Privada');
+      assert.equal(pendingCases.items[0].provinceName, 'PIURA');
+      assert.equal(pendingCases.items[0].departmentName, 'PIURA');
+      assert.equal(pendingCases.items[0].state, 'CON_OBSERVACIONES');
+      assert.equal(pendingCases.items[0].unitsRequested, 20);
+      assert.equal(pendingCases.items[0].unitsConfirmed, 18);
+      assert.equal(pendingCases.items[0].unitsDifferences, 2);
+      assert.equal(pendingCases.items[0].unitsWaiting, 0);
+      assert.equal(pendingCases.items[0].unitsInAttention, 0);
+      assert.ok(!JSON.stringify(pendingCases).includes('ONG Solidaria'));
+      assert.ok(!JSON.stringify(pendingCases).includes('Brigada Norte'));
+      assert.ok(!JSON.stringify(pendingCases).includes('secreto'));
+      assert.deepEqual(pendingCases.facets.countsByStage, {
         all: 2,
-        open: 1,
-        transit: 1,
+        open: 2,
+        transit: 0,
         delivered: 0,
       });
 
@@ -808,7 +816,7 @@ test(
       assert.equal(req1WaitingCase.unitsConfirmed, 18);
       assert.equal(req1WaitingCase.unitsDifferences, 0);
       assert.equal(req1WaitingCase.unitsWaiting, 2);
-      assert.equal(req1WaitingCase.stageBucket, 'transit');
+      assert.equal(req1WaitingCase.stageBucket, 'open');
 
       const assignRep = await transaction(pool, (db) =>
         commit(db, ngo, req1.id, {
@@ -893,6 +901,11 @@ test(
           ],
         }),
       );
+      const partialSummary = await queryPublicSummarySql(pool);
+      assert.equal(partialSummary.totals.unitsDelivered, 20);
+      assert.equal(partialSummary.totals.unitsUnderVerification, 3);
+      assert.equal(partialSummary.totals.requestsInProgress, 1);
+      assert.equal((await queryPublicTrackingSql(pool, reqMulti.code))?.unitsDelivered, 0);
       await tick();
       await transaction(pool, (db) =>
         receiveDispatch(db, com, dispRet.id, {
@@ -930,7 +943,7 @@ test(
       assert.ok(partialRetMove);
       assert.match(partialRetMove.summary, /3 de 6 Frazada verificados · 1 con observaciones/);
 
-      // 6) 100%-damaged delivery stays in 'transit' (not 'open') and is not counted in requestsAttended
+      // 6) 100%-damaged delivery stays pending without an active load and is not counted in requestsAttended
       const reqDamaged = await transaction(pool, (db) =>
         submitRequest(db, com, {
           centerId: center.id,
@@ -992,7 +1005,18 @@ test(
         (item) => item.code === reqDamaged.code,
       );
       assert.ok(damCase);
-      assert.equal(damCase.stageBucket, 'transit');
+      assert.equal(damCase.stageBucket, 'open');
+      assert.equal(damCase.progressPercent, 0);
+      assert.equal((await queryPublicTrackingSql(pool, reqDamaged.code))?.progressPercent, 0);
+      const beforeInactive = (await queryPublicSummarySql(pool)).totals;
+      await pool.query(`INSERT INTO org.organizations (kind,name,district_code,active)
+        VALUES ('ONG','Inactiva','200104',false), ('BRI','Inactiva','200104',false)`);
+      const afterInactive = (await queryPublicSummarySql(pool)).totals;
+      assert.equal(afterInactive.organizationsActive, beforeInactive.organizationsActive);
+      assert.equal(afterInactive.brigadesActive, beforeInactive.brigadesActive);
+      assert.equal(afterInactive.requestsAttended, 1);
+      assert.equal(afterInactive.requestsInProgress, 0);
+      assert.equal(afterInactive.requestsOpen, 3);
       assert.equal(damCase.unitsDifferences, 5);
       assert.equal(damCase.unitsConfirmed, 0);
 
@@ -1019,6 +1043,38 @@ test(
         headers: { 'if-none-match': '*' },
       });
       assert.equal(existingConditional.statusCode, 304);
+
+      const oldRequest = 'ALV-' + 'A'.repeat(32);
+      const oldDispatch = 'ENV-ABC234';
+      await pool.query(
+        `INSERT INTO logistics.public_code_aliases(alias,request_code,dispatch_code)
+        VALUES ($1,$2,NULL),($3,NULL,$4)`,
+        [oldRequest, req1.code, oldDispatch, dispatch1Code],
+      );
+      const legacy = await queryPublicTrackingSql(pool, oldDispatch);
+      assert.equal(legacy?.code, req1.code);
+      assert.equal(legacy?.queriedCode, oldDispatch);
+      assert.equal(legacy?.focusedDispatchCode, dispatch1Code);
+      assert.equal((await queryPublicTrackingSql(pool, oldRequest))?.code, req1.code);
+      assert.equal((await queryPublicCasesSql(pool, { q: oldDispatch })).items[0]?.code, req1.code);
+      const legacyScope = await getScope(
+        '/api/public/track/' + oldRequest + '/movements?dispatch=' + oldDispatch,
+      );
+      assert.equal(legacyScope.statusCode, 200);
+
+      // A CSV must never look complete after the export cap has been reached.
+      await pool.query(
+        `INSERT INTO audit.events(actor_role,event_type,entity_id,request_id,public_category)
+        SELECT 'COM','SOLICITUD_PRESENTADA',$1,$1,'solicitudes' FROM generate_series(1,5001)`,
+        [req2.id],
+      );
+      const tooMany = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?format=csv',
+      });
+      assert.equal(tooMany.statusCode, 422);
+      assert.match(tooMany.json().error, /5.000/);
+      assert.equal(tooMany.headers['content-disposition'], undefined);
     } finally {
       await app.close();
       await pool.end();

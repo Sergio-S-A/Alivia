@@ -18,6 +18,13 @@ Las nuevas altas de Comunidades, ONG y Brigadas requieren seleccionar una provin
   - La pestaña **Ayudas** y el seguimiento por envío (`ENV-...`) detallan el estado operativo de cada reserva o traslado (en camino, acceso bloqueado, verificando entrega, recibido con observaciones o devuelto al almacén).
   - `/movimientos` muestra la bitácora pública cronológica de todos los pasos operativos (1 fila por producto y movimiento) con filtros por tipo (`Solicitudes`, `Reservas`, `Traslados`, `Entregas`, `Incidencias`), búsqueda, orden, rango de fechas y exportación CSV en hora de Perú bajo las mismas reglas de anonimato.
 
+### Lectura de resultados
+
+- **Pendientes** incluye solicitudes sin operación activa con productos por cubrir. Una entrega observada puede dejar cantidades pendientes. **En curso** requiere una reserva, traslado o verificación activa. **Completadas** exige cobertura conforme final de todos los productos.
+- El resumen separa estos grupos en `requestsOpen`, `requestsInProgress` y `requestsAttended`. Solo las recepciones finales conformes aumentan `unitsDelivered` y `communitiesReached`. Las unidades verificadas en conteos parciales figuran en `unitsUnderVerification`. Los totales de organizaciones y brigadas excluyen las inactivas.
+- `transactionsTotal` cuenta eventos y cada evento puede producir varias filas en Movimientos. La exportación admite hasta 5.000 filas. Si hay más, reduce el intervalo o filtra por categoría o producto. La API devuelve 422 en vez de entregar un archivo incompleto.
+- Si cambia una búsqueda sin conexión, los resultados quedan pendientes hasta recuperar la conexión. Para una misma búsqueda se puede conservar la última lectura con su hora.
+
 Las solicitudes nuevas se registran sin asignarlas a un evento. Las relaciones históricas y los comprobantes conservan sus referencias en las bases existentes. Administración consulta el diagnóstico de integridad y mantenimiento. Los cambios reiterados usan un identificador de envío y conservan la respuesta de la operación confirmada.
 
 [Contrato de comandos y pantallas](especificacion/COMANDOS.md) · [Continuidad operativa](CONTINUIDAD_OPERATIVA.md)

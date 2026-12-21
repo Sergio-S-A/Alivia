@@ -111,8 +111,8 @@ export function createPublicCache(options?: {
   const inflight = new Map<string, Promise<CachedJsonEntry | null>>();
 
   const cacheVersion = process.env.ALIVIA_RELEASE_ID
-    ? `pub:v7:${process.env.ALIVIA_RELEASE_ID}`
-    : 'pub:v7';
+    ? `pub:v8:${process.env.ALIVIA_RELEASE_ID}`
+    : 'pub:v8';
   const tagFor = (stampKey: string, key: string) => weakEtag(`${cacheVersion}|${stampKey}|${key}`);
 
   function store(key: string, stampKey: string, entry: CachedJsonEntry) {

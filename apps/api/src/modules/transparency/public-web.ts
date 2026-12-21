@@ -126,7 +126,6 @@ interface CaseRow {
   units_requested: number;
   units_committed: number;
   units_withdrawn: number;
-  units_delivered: number;
   units_confirmed: number;
   units_partial_verified: number;
   units_partial_pending: number;
@@ -146,7 +145,42 @@ interface CaseRow {
   active_dispatches_count: number;
   dispatch_refs: Array<{ id: string; code: string }>;
   items_summary: string;
+  stage_bucket: 'open' | 'transit' | 'delivered';
 }
+
+async function resolveCode(db: Queryable, code: string) {
+  if (!PUBLIC_CODE_REGEX.test(code) || (code.length !== 10 && code.length !== 36)) return code;
+  const { rows } = await db.query<{ code: string }>(
+    'SELECT coalesce(request_code, dispatch_code) AS code FROM logistics.public_code_aliases WHERE alias = $1',
+    [code],
+  );
+  return rows[0]?.code ?? code;
+}
+
+function coveragePercent(received: number, requested: number) {
+  return requested > 0 ? Math.min(100, Math.floor((received * 100) / requested)) : 0;
+}
+
+const STAGE_BUCKET_SQL = `CASE
+  WHEN has_confirmed
+    AND NOT has_partial_receipt
+    AND units_requested > 0
+    AND units_confirmed >= units_requested
+    AND units_differences = 0
+    AND units_waiting = 0
+    AND units_in_attention = 0
+    AND units_interrupted = 0
+    AND units_partial_pending = 0
+    AND units_partial_verified = 0
+  THEN 'delivered'
+  WHEN units_partial_verified > 0
+    OR units_partial_pending > 0
+    OR units_in_attention > 0
+    OR units_interrupted > 0
+    OR has_partial_receipt
+  THEN 'transit'
+  ELSE 'open'
+END`;
 
 const CASES_BASE_CTE = `
 WITH req_lines AS (
@@ -215,15 +249,6 @@ receipt_line_agg AS (
     bool_or(l.damaged + l.wrong + l.missing > 0) AS has_diff
   FROM logistics.receipt_lines l
   GROUP BY l.receipt_id
-),
-delivered_agg AS (
-  SELECT a.request_id,
-    coalesce(sum(l.conforming), 0)::int AS units_delivered
-  FROM logistics.receipt_lines l
-  JOIN logistics.dispatches d ON d.id = l.dispatch_id
-  JOIN logistics.assignments a ON a.id = d.assignment_id
-  JOIN logistics.request_lines rl ON rl.request_id = a.request_id AND rl.product_id = l.product_id AND rl.quantity > 0
-  GROUP BY a.request_id
 ),
 receipt_agg AS (
   SELECT a.request_id,
@@ -339,6 +364,7 @@ case_rows AS (
   SELECT
     r.id,
     r.public_code AS code,
+    r.community_id,
     o.name AS community_name,
     t.name AS commune_name,
     p.name AS province_name,
@@ -353,7 +379,6 @@ case_rows AS (
     coalesce(rl.units_requested, 0) AS units_requested,
     coalesce(ca.units_committed, 0) AS units_committed,
     coalesce(wa.units_withdrawn, 0) AS units_withdrawn,
-    coalesce(dla.units_delivered, 0) AS units_delivered,
     coalesce(cov.units_confirmed, 0) AS units_confirmed,
     coalesce(cov.units_partial_verified, 0) AS units_partial_verified,
     coalesce(cov.units_partial_pending, 0) AS units_partial_pending,
@@ -383,10 +408,10 @@ case_rows AS (
   LEFT JOIN committed_agg ca ON ca.request_id = r.id
   LEFT JOIN withdrawn_agg wa ON wa.request_id = r.id
   LEFT JOIN dispatch_agg da ON da.request_id = r.id
-  LEFT JOIN delivered_agg dla ON dla.request_id = r.id
   LEFT JOIN receipt_agg ra ON ra.request_id = r.id
   LEFT JOIN coverage_agg cov ON cov.request_id = r.id
-)
+),
+bucketed AS (SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket FROM case_rows)
 `;
 
 function classifyCase(row: CaseRow) {
@@ -398,35 +423,9 @@ function classifyCase(row: CaseRow) {
   const unitsInterrupted = Number(row.units_interrupted ?? 0);
   const unitsWaiting = Number(row.units_waiting ?? 0);
   const unitsRequested = Number(row.units_requested ?? 0);
-  const isDeliveredComplete =
-    row.has_confirmed &&
-    !row.has_partial_receipt &&
-    unitsRequested > 0 &&
-    unitsConfirmed >= unitsRequested &&
-    unitsDifferences === 0 &&
-    unitsWaiting === 0 &&
-    unitsInAttention === 0 &&
-    unitsInterrupted === 0 &&
-    unitsPartialPending === 0 &&
-    unitsPartialVerified === 0;
-  const hasAnyActiveAid =
-    unitsConfirmed > 0 ||
-    unitsPartialVerified > 0 ||
-    unitsPartialPending > 0 ||
-    unitsInAttention > 0 ||
-    unitsDifferences > 0 ||
-    unitsInterrupted > 0 ||
-    row.has_partial_receipt;
-
   let stage = 1;
   let stageLabel = 'Solicitud registrada';
   let state = 'PRESENTADA';
-  const stageBucket: 'open' | 'transit' | 'delivered' = isDeliveredComplete
-    ? 'delivered'
-    : hasAnyActiveAid
-      ? 'transit'
-      : 'open';
-
   const hasUnresolvedObservations = unitsDifferences > 0;
   const allProductsCoveredAndFinal =
     unitsRequested > 0 &&
@@ -494,15 +493,15 @@ function classifyCase(row: CaseRow) {
     emergencyName: null,
     stage,
     stageLabel,
-    stageBucket,
-    progressPercent: row.has_partial_receipt ? 80 : Math.round((stage / 5) * 100),
+    stageBucket: row.stage_bucket,
+    progressPercent: coveragePercent(unitsConfirmed, unitsRequested),
     state,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     itemsSummary: row.items_summary,
     unitsRequested: Number(row.units_requested),
     unitsCommitted: Number(row.units_committed),
-    unitsDelivered: Number(row.units_delivered),
+    unitsDelivered: unitsConfirmed,
     unitsConfirmed,
     unitsPartialVerified,
     unitsPartialPending,
@@ -521,6 +520,8 @@ export async function queryPublicSummarySql(db: Queryable) {
     id: string | null;
     requests_total: number;
     requests_open: number;
+    requests_in_progress: number;
+    units_under_verification: number;
     requests_attended: number;
     total_units_requested: number;
     total_units_committed: number;
@@ -540,30 +541,23 @@ export async function queryPublicSummarySql(db: Queryable) {
     summary AS (
       SELECT
         count(*)::int AS requests_total,
-        count(*) FILTER (WHERE NOT has_confirmed
-            AND NOT has_partial_receipt
-            AND units_differences = 0)::int AS requests_open,
-        count(*) FILTER (WHERE has_confirmed
-            AND NOT has_partial_receipt
-            AND units_requested > 0
-            AND units_confirmed > 0
-            AND units_waiting = 0
-            AND units_in_attention = 0
-            AND units_interrupted = 0
-            AND (units_confirmed >= units_requested OR units_differences > 0))::int AS requests_attended,
+        count(*) FILTER (WHERE stage_bucket='open')::int AS requests_open,
+        count(*) FILTER (WHERE stage_bucket='transit')::int AS requests_in_progress,
+        count(*) FILTER (WHERE stage_bucket='delivered')::int AS requests_attended,
+        coalesce(sum(units_partial_verified),0)::int AS units_under_verification,
         coalesce(sum(units_requested), 0)::int AS total_units_requested,
         coalesce(sum(units_committed), 0)::int AS total_units_committed,
-        coalesce(sum(units_delivered), 0)::int AS total_units_delivered,
-        (SELECT count(DISTINCT community_id)::int FROM logistics.requests) AS communities_reached,
+        coalesce(sum(units_confirmed), 0)::int AS total_units_delivered,
+        count(DISTINCT community_id) FILTER (WHERE units_confirmed > 0)::int AS communities_reached,
         (SELECT count(*)::int FROM logistics.dispatches d
           WHERE d.state IN ('AUTORIZADO', 'EN_TRANSITO', 'LLEGADA_REGISTRADA', 'INTERRUMPIDO')
             AND NOT EXISTS (SELECT 1 FROM logistics.receipts x WHERE x.dispatch_id = d.id AND x.final)) AS dispatches_active,
         (SELECT count(*)::int FROM logistics.dispatches WHERE state = 'EN_TRANSITO') AS dispatches_in_transit,
         (SELECT count(*)::int FROM logistics.receipts WHERE final) AS deliveries_confirmed,
-        (SELECT count(*)::int FROM org.organizations WHERE kind = 'ONG') AS organizations_active,
-        (SELECT count(*)::int FROM org.organizations WHERE kind = 'BRI') AS brigades_active,
+        (SELECT count(*)::int FROM org.organizations WHERE active AND kind = 'ONG') AS organizations_active,
+        (SELECT count(*)::int FROM org.organizations WHERE active AND kind = 'BRI') AS brigades_active,
         max(updated_at) AS last_case_at
-      FROM case_rows
+      FROM bucketed
     ),
     movement_summary AS (
       SELECT count(*)::int AS transactions_total, max(e.occurred_at) AS last_tx_at
@@ -572,7 +566,7 @@ export async function queryPublicSummarySql(db: Queryable) {
         AND e.request_id IS NOT NULL
         AND e.event_type = ANY($1::text[])
     ),
-    recent AS (SELECT * FROM case_rows ORDER BY updated_at DESC, id ASC LIMIT 12)
+    recent AS (SELECT * FROM bucketed ORDER BY updated_at DESC, id ASC LIMIT 12)
     SELECT s.*, m.*, r.*
     FROM summary s CROSS JOIN movement_summary m
     LEFT JOIN recent r ON true
@@ -591,6 +585,8 @@ export async function queryPublicSummarySql(db: Queryable) {
       emergenciesActive: 0,
       requestsTotal: totalsRow?.requests_total ?? 0,
       requestsOpen: totalsRow?.requests_open ?? 0,
+      requestsInProgress: totalsRow?.requests_in_progress ?? 0,
+      unitsUnderVerification: totalsRow?.units_under_verification ?? 0,
       requestsAttended: totalsRow?.requests_attended ?? 0,
       dispatchesActive: totalsRow?.dispatches_active ?? 0,
       dispatchesInTransit: totalsRow?.dispatches_in_transit ?? 0,
@@ -607,29 +603,6 @@ export async function queryPublicSummarySql(db: Queryable) {
     recentCases,
   };
 }
-
-const STAGE_BUCKET_SQL = `CASE
-  WHEN has_confirmed
-    AND NOT has_partial_receipt
-    AND units_requested > 0
-    AND units_confirmed >= units_requested
-    AND units_differences = 0
-    AND units_waiting = 0
-    AND units_in_attention = 0
-    AND units_interrupted = 0
-    AND units_partial_pending = 0
-    AND units_partial_verified = 0
-  THEN 'delivered'
-  WHEN units_confirmed > 0
-    OR units_partial_verified > 0
-    OR units_partial_pending > 0
-    OR units_in_attention > 0
-    OR units_differences > 0
-    OR units_interrupted > 0
-    OR has_partial_receipt
-  THEN 'transit'
-  ELSE 'open'
-END`;
 
 const CASE_SORT_SQL: Record<string, { inner: string; outer: string }> = {
   recent: { inner: 'f.created_at DESC, f.id ASC', outer: 's.created_at DESC, s.id ASC' },
@@ -665,7 +638,10 @@ export async function queryPublicCasesSql(
     params.stage !== 'all'
       ? params.stage
       : null;
-  const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
+  const term = typeof params.q === 'string' ? params.q.trim().slice(0, 60) : '';
+  const q = PUBLIC_CODE_REGEX.test(term)
+    ? (await resolveCode(db, term.toUpperCase())).toLowerCase()
+    : term.toLowerCase();
   const sortKey =
     typeof params.sort === 'string' && Object.hasOwn(CASE_SORT_SQL, params.sort)
       ? params.sort
@@ -690,7 +666,6 @@ export async function queryPublicCasesSql(
   };
   const { rows } = await db.query<PageRow>(
     `${CASES_BASE_CTE},
-    bucketed AS (SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket FROM case_rows),
     global_counts AS (
       SELECT count(*)::int AS all_count,
         count(*) FILTER (WHERE stage_bucket = 'open')::int AS open_count,
@@ -1127,7 +1102,11 @@ function projectLedgerRow(row: ProductLedgerRawRow) {
     code = row.request_code;
     origin = 'Organización aliada';
     destination = communeName;
-    summary = productName ? `${quantity} ${productName}` : actionLabel;
+    summary = !productName
+      ? actionLabel
+      : type === 'RESERVA_LIBERADA'
+        ? `${quantity} ${productName} vuelven a faltar`
+        : `${quantity} ${productName}`;
     if (type === 'RESERVA_LIBERADA') hasDifference = true;
   } else if (
     ['RECEPCION_CONFORME', 'RECEPCION_CON_OBSERVACIONES', 'RECEPCION_PARCIAL'].includes(type)
@@ -1149,10 +1128,8 @@ function projectLedgerRow(row: ProductLedgerRawRow) {
           : `${okQty} ${productName} verificados`;
       summary =
         observations > 0 ? `${verifiedPart} · ${observations} con observaciones` : verifiedPart;
-    } else if (observations > 0 && okQty > 0) {
-      summary = `${okQty} ${productName} recibidos · ${observations} con observaciones`;
     } else if (observations > 0) {
-      summary = `${observations} ${productName} con observaciones`;
+      summary = `${okQty} ${productName} recibidos · ${observations} con observaciones`;
     } else {
       summary = `${okQty} ${productName} recibidos`;
     }
@@ -1180,7 +1157,13 @@ function projectLedgerRow(row: ProductLedgerRawRow) {
         : 'Brigada voluntaria';
     destination = communeName;
     expectedQuantity = null;
-    summary = productName ? `${quantity} ${productName}` : actionLabel;
+    summary = !productName
+      ? actionLabel
+      : type === 'ACCEPT_RETURN'
+        ? `${quantity} ${productName} devueltos`
+        : type === 'RESOLVE_LOSS'
+          ? `${quantity} ${productName} perdidos`
+          : `${quantity} ${productName}`;
     if (
       [
         'DISPATCH_INCIDENT',
@@ -1342,7 +1325,7 @@ export async function queryPublicMovementsSql(
   const {
     rows: [request],
   } = await db.query<{ id: string }>('SELECT id FROM logistics.requests WHERE public_code = $1', [
-    requestCode,
+    await resolveCode(db, requestCode),
   ]);
   if (!request) return null;
 
@@ -1354,7 +1337,7 @@ export async function queryPublicMovementsSql(
       `SELECT d.id FROM logistics.dispatches d
        JOIN logistics.assignments a ON a.id = d.assignment_id
        WHERE a.request_id = $1 AND d.public_code = $2`,
-      [request.id, params.dispatch],
+      [request.id, await resolveCode(db, params.dispatch)],
     );
     if (!match) return null;
     dispatchId = match.id;
@@ -1415,7 +1398,10 @@ export async function queryPublicTransactionsSql(
       ? params.category
       : null;
   const category = rawCategory === 'reservas' ? 'aportes' : rawCategory;
-  const q = typeof params.q === 'string' ? params.q.trim().slice(0, 60).toLowerCase() : '';
+  const term = typeof params.q === 'string' ? params.q.trim().slice(0, 60) : '';
+  const q = PUBLIC_CODE_REGEX.test(term)
+    ? (await resolveCode(db, term.toUpperCase())).toLowerCase()
+    : term.toLowerCase();
   const orderSql =
     params.sort === 'oldest'
       ? 'occurred_at ASC, seq::bigint ASC, product_name ASC NULLS LAST, product_id ASC NULLS LAST'
@@ -1587,7 +1573,8 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
 
   const byRequest = normalized.startsWith('ALV-');
   const matchedBy = byRequest ? 'request' : 'dispatch';
-  const focusedDispatchCode = byRequest ? null : normalized;
+  const canonical = await resolveCode(db, normalized);
+  const focusedDispatchCode = byRequest ? null : canonical;
   const match = byRequest
     ? 'r.public_code = $1'
     : `r.id = (
@@ -1628,7 +1615,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
      JOIN territory.provinces p ON p.code = t.province_code
      JOIN territory.departments dep ON dep.code = p.department_code
      WHERE ${match}`,
-    [normalized],
+    [canonical],
   );
   if (!reqRow) return null;
   const requestId = reqRow.id;
@@ -1828,7 +1815,12 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
   const unitsRequested = items.reduce((acc, i) => acc + i.requested, 0);
   const unitsCommitted = items.reduce((acc, i) => acc + i.committed, 0);
   const unitsWithdrawn = items.reduce((acc, i) => acc + i.withdrawn, 0);
-  const unitsDelivered = items.reduce((acc, i) => acc + i.confirmed, 0);
+  const unitsDelivered = finalReceipts.reduce(
+    (sum, r) =>
+      sum +
+      r.lines.reduce((n, l) => n + (products.get(l.productId)?.quantity ? l.conforming : 0), 0),
+    0,
+  );
 
   const hasCommitment = unitsCommitted > 0 || engagedAssignments.length > 0;
   const hasPrepared =
@@ -2139,7 +2131,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     emergencyState: null,
     stage,
     stageLabel,
-    progressPercent: hasPartialReceipt ? 80 : Math.round((stage / 5) * 100),
+    progressPercent: coveragePercent(unitsDelivered, unitsRequested),
     state,
     createdAt: iso(reqRow.created_at),
     updatedAt: timestamps.at(-1) ?? iso(reqRow.created_at),

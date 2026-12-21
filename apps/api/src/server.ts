@@ -18,9 +18,16 @@ async function close() {
 try {
   if (options.autoMigrate) {
     await migrate(pool);
-  } else {
-    await pool.query('SELECT name FROM public.alivia_migrations LIMIT 1');
   }
+  const {
+    rows: [schema],
+  } = await pool.query(`SELECT
+    EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0013_public_code_aliases.sql')
+    AND has_table_privilege('logistics.public_code_aliases','SELECT')
+    AND has_sequence_privilege('logistics.request_code_seq','USAGE,UPDATE')
+    AND has_sequence_privilege('logistics.dispatch_code_seq','USAGE,UPDATE') AS ready`);
+  if (!schema?.ready)
+    throw new Error('Verifica las migraciones y permisos de los códigos públicos.');
   const app = await buildApp({
     ...options,
     pool,

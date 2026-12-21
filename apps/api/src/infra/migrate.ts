@@ -1,9 +1,30 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
-import { transaction, type Pool } from './database.ts';
+import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
+import { transaction, type Pool, type PoolClient } from './database.ts';
 import { seedCatalog } from '../modules/territory/repository.ts';
 
 const migrations = new URL('../../migrations/', import.meta.url);
+
+// The old six-character links were derived from UUIDs, never persisted.
+// Backfill once, in bounded batches. A collision must abort rather than redirect to another case.
+async function preserveShortCodes(db: PoolClient, kind: 'request' | 'dispatch') {
+  const table = kind === 'request' ? 'requests' : 'dispatches';
+  let after = '';
+  for (;;) {
+    const { rows } = await db.query<{ id: string; public_code: string }>(
+      `SELECT id, public_code FROM logistics.${table} WHERE public_code > $1 ORDER BY public_code LIMIT 1000`,
+      [after],
+    );
+    if (!rows.length) return;
+    await db.query(
+      `INSERT INTO logistics.public_code_aliases(alias, ${kind}_code)
+       SELECT * FROM unnest($1::text[], $2::text[])`,
+      [rows.map((row) => publicTrackingCode(kind, row.id)), rows.map((row) => row.public_code)],
+    );
+    after = rows[rows.length - 1].public_code;
+  }
+}
 
 export async function migrate(pool: Pool) {
   await transaction(pool, async (db) => {
@@ -17,6 +38,7 @@ export async function migrate(pool: Pool) {
       throw new Error('Alivía requiere PostgreSQL 16 o superior.');
     await db.query(`CREATE TABLE IF NOT EXISTS public.alivia_migrations
       (name text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
+    let capturedOriginals = false;
     for (const name of (await readdir(migrations))
       .filter((file) => /^\d{4}_[a-z_]+\.sql$/.test(file))
       .sort()) {
@@ -31,7 +53,23 @@ export async function migrate(pool: Pool) {
       if (applied && applied.checksum !== checksum)
         throw new Error(`La migración ${name} difiere de la versión aplicada.`);
       if (applied) continue;
+      if (name === '0012_sequential_public_codes.sql') {
+        // 0012 rewrites the original random ALV codes. Capture them in this transaction.
+        await db.query('LOCK TABLE logistics.requests IN SHARE ROW EXCLUSIVE MODE');
+        await db.query(`CREATE TEMP TABLE original_request_codes ON COMMIT DROP AS
+          SELECT id, public_code FROM logistics.requests`);
+        capturedOriginals = true;
+      }
       await db.query(source);
+      if (name === '0013_public_code_aliases.sql') {
+        if (capturedOriginals) {
+          await db.query(`INSERT INTO logistics.public_code_aliases(alias, request_code)
+            SELECT old.public_code, r.public_code FROM original_request_codes old
+            JOIN logistics.requests r USING(id) WHERE old.public_code ~ '^ALV-[A-F0-9]{32}$'`);
+        }
+        await preserveShortCodes(db, 'request');
+        await preserveShortCodes(db, 'dispatch');
+      }
       await db.query('INSERT INTO public.alivia_migrations(name,checksum) VALUES ($1,$2)', [
         name,
         checksum,

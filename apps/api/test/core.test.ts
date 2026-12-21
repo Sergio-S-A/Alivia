@@ -287,6 +287,7 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
       '0010_scalability_indexes.sql',
       '0011_retire_sqlite_legacy.sql',
       '0012_sequential_public_codes.sql',
+      '0013_public_code_aliases.sql',
     ],
   );
   await assert.rejects(
