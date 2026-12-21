@@ -50,11 +50,13 @@ import {
   usePublicQuery,
   validCode,
   validDirectory,
+  validMovements,
   validTracking,
   type AidSummary,
   type CaseSort,
   type CoverageSummary,
   type FiveLevel,
+  type MovementRow,
   type ProductTrack,
   type PublicCase,
   type QuickDatePreset,
@@ -82,6 +84,20 @@ const compactClock = new Intl.DateTimeFormat('es-PE', {
   timeZone: 'America/Lima',
   day: 'numeric',
   month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+const dayClock = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+const timeClock = new Intl.DateTimeFormat('es-PE', {
+  timeZone: 'America/Lima',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
@@ -1573,6 +1589,447 @@ function AidsSection({
   );
 }
 
+interface HistoryEntry {
+  key: string;
+  at: string | null;
+  category: string;
+  categoryLabel: string;
+  actionLabel: string;
+  code: string | null;
+  tone: Tone;
+  lines: MovementRow[];
+}
+
+function historyEventTone(lines: MovementRow[]): Tone {
+  const first = lines[0];
+  if (
+    first.category === 'incidencias' ||
+    lines.some((line) => line.hasDifference || (line.observations ?? 0) > 0)
+  ) {
+    return 'attention';
+  }
+  if (first.category === 'entregas' && first.type !== 'RECEPCION_PARCIAL') return 'confirmed';
+  if (
+    first.category === 'traslados' ||
+    first.category === 'aportes' ||
+    first.type === 'RECEPCION_PARCIAL'
+  ) {
+    return 'moving';
+  }
+  return 'start';
+}
+
+function groupHistoryByDay(items: MovementRow[]): Array<{ day: string; entries: HistoryEntry[] }> {
+  const entries: HistoryEntry[] = [];
+  for (const item of items) {
+    const seq = item.id.split(':')[0] || item.id;
+    const last = entries.at(-1);
+    if (last && last.key === seq) {
+      last.lines.push(item);
+      if (item.hasDifference || (item.observations ?? 0) > 0) {
+        last.actionLabel = item.actionLabel;
+        last.tone = 'attention';
+      }
+      continue;
+    }
+    entries.push({
+      key: seq,
+      at: item.at,
+      category: item.category,
+      categoryLabel: item.categoryLabel,
+      actionLabel: item.actionLabel,
+      code: item.code,
+      tone: historyEventTone([item]),
+      lines: [item],
+    });
+  }
+
+  const days: Array<{ day: string; entries: HistoryEntry[] }> = [];
+  for (const entry of entries) {
+    const parsed = entry.at ? Date.parse(entry.at) : Number.NaN;
+    const day = Number.isFinite(parsed) ? dayClock.format(new Date(parsed)) : 'Sin fecha';
+    const lastDay = days.at(-1);
+    if (lastDay && lastDay.day === day) {
+      lastDay.entries.push(entry);
+    } else {
+      days.push({ day, entries: [entry] });
+    }
+  }
+  return days;
+}
+
+function cleanHistoryUnit(name: string, unit?: string | null) {
+  const clean = unit?.trim() ?? '';
+  if (!clean || clean.toLowerCase() === 'unidad') return null;
+  if (name.toLowerCase().startsWith(clean.toLowerCase())) return null;
+  return clean;
+}
+
+function HistoryLine({ item }: { item: MovementRow }) {
+  if (!item.productName) {
+    return <li className="rt-log-line">{item.summary}</li>;
+  }
+  const unit = cleanHistoryUnit(item.productName, item.productUnit);
+  const qty = item.quantity ?? item.units ?? 0;
+  const obs = item.observations ?? 0;
+  const expected = item.expectedQuantity ?? null;
+  const released = item.releasedQuantity ?? 0;
+
+  if (item.type === 'RECEPCION_CON_OBSERVACIONES' && obs > 0) {
+    return (
+      <li className="rt-log-line">
+        <span className="rt-log-prod">
+          {item.productName}
+          {unit && <span className="rt-meta"> · {unit}</span>}
+        </span>
+        <span className="rt-log-note">
+          <span className={qty > 0 ? 'mv-ok' : undefined}>{num(qty)} recibidos</span>
+          <span className="rt-sep" aria-hidden="true">
+            ·
+          </span>
+          <span className="mv-warn">{num(obs)} con observaciones</span>
+        </span>
+      </li>
+    );
+  }
+
+  if (
+    item.type === 'RECEPCION_CONFORME' ||
+    (item.type === 'RECEPCION_CON_OBSERVACIONES' && obs === 0)
+  ) {
+    return (
+      <li className="rt-log-line">
+        <span className="rt-log-prod">
+          {item.productName}
+          {unit && <span className="rt-meta"> · {unit}</span>}
+        </span>
+        <span className="rt-log-note">
+          <span className="mv-ok">{num(qty)} recibidos</span>
+        </span>
+      </li>
+    );
+  }
+
+  if (item.type === 'RECEPCION_PARCIAL') {
+    return (
+      <li className="rt-log-line">
+        <span className="rt-log-prod">
+          {item.productName}
+          {unit && <span className="rt-meta"> · {unit}</span>}
+        </span>
+        <span className="rt-log-note">
+          <span>
+            {expected && expected > 0
+              ? `${num(qty)} de ${num(expected)} verificados`
+              : `${num(qty)} verificados`}
+          </span>
+          {obs > 0 && (
+            <>
+              <span className="rt-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="mv-warn">{num(obs)} con observaciones</span>
+            </>
+          )}
+        </span>
+      </li>
+    );
+  }
+
+  if (item.type === 'RETIRO_PARCIAL_CONFIRMADO') {
+    return (
+      <li className="rt-log-line">
+        <span className="rt-log-prod">
+          {item.productName}
+          {unit && <span className="rt-meta"> · {unit}</span>}
+        </span>
+        <span className="rt-log-note">
+          <span>
+            {expected && expected > 0
+              ? qty > 0
+                ? `${num(qty)} de ${num(expected)} en camino`
+                : `0 de ${num(expected)} retirados`
+              : `${num(qty)} en camino`}
+          </span>
+          {released > 0 && (
+            <>
+              <span className="rt-sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="mv-warn">{num(released)} vuelven a faltar</span>
+            </>
+          )}
+        </span>
+      </li>
+    );
+  }
+
+  if (
+    item.type === 'RESERVA_LIBERADA' ||
+    item.type === 'ACCEPT_RETURN' ||
+    item.type === 'RESOLVE_LOSS'
+  ) {
+    const verb =
+      item.type === 'RESERVA_LIBERADA'
+        ? 'vuelven a faltar'
+        : item.type === 'ACCEPT_RETURN'
+          ? 'devueltos'
+          : 'perdidos';
+    return (
+      <li className="rt-log-line">
+        <span className="rt-log-prod">
+          {item.productName}
+          {unit && <span className="rt-meta"> · {unit}</span>}
+        </span>
+        <span className="rt-log-note">
+          <span className="mv-warn">
+            {num(qty)} {verb}
+          </span>
+        </span>
+      </li>
+    );
+  }
+
+  return (
+    <li className="rt-log-line">
+      <span className="rt-log-prod">
+        <strong>{num(qty)}</strong> {item.productName}
+        {unit && <span className="rt-meta"> · {unit}</span>}
+      </span>
+    </li>
+  );
+}
+
+function CaseHistoryBody({
+  requestCode,
+  dispatchCode,
+  tail,
+  enabled,
+  onPageChange,
+}: {
+  requestCode: string;
+  dispatchCode?: string;
+  tail: string;
+  enabled: boolean;
+  onPageChange?: () => void;
+}) {
+  const [sort, setSort] = useState<'oldest' | 'recent'>('oldest');
+  const [page, setPage] = useState(1);
+
+  const params = new URLSearchParams({
+    sort,
+    page: String(page),
+    pageSize: '20',
+  });
+  if (dispatchCode) params.set('dispatch', dispatchCode);
+  const url = enabled
+    ? `/api/public/track/${encodeURIComponent(requestCode)}/movements?${params}`
+    : null;
+  const result = usePublicQuery(url, validMovements, 0, true);
+  const { data } = result;
+  const isUpdating = Boolean(result.pending && data);
+  const days = data ? groupHistoryByDay(data.items) : [];
+
+  function changeSort(next: 'oldest' | 'recent') {
+    if (next === sort) return;
+    setSort(next);
+    setPage(1);
+  }
+
+  return (
+    <div className="rt-log-shell">
+      <div className="rt-log-bar">
+        <div className="rt-log-order" role="group" aria-label="Orden de la bitácora">
+          <button
+            type="button"
+            className="rt-log-order-btn"
+            aria-pressed={sort === 'oldest'}
+            onClick={() => changeSort('oldest')}
+          >
+            Del inicio al fin
+          </button>
+          <button
+            type="button"
+            className="rt-log-order-btn"
+            aria-pressed={sort === 'recent'}
+            onClick={() => changeSort('recent')}
+          >
+            Más recientes
+          </button>
+        </div>
+      </div>
+
+      {result.pending && !data && (
+        <p role="status" className="rt-message">
+          Cargando historial…
+        </p>
+      )}
+      {result.issue && enabled && (
+        <div role="alert" className="rt-message rt-warning">
+          <CircleAlert size={18} aria-hidden="true" className="rt-message-icon" />
+          <div className="rt-message-body">
+            <p>{notices[result.issue]}</p>
+            {(result.issue === 'busy' || result.issue === 'unavailable') && (
+              <button
+                className="rt-inline-btn"
+                type="button"
+                disabled={result.pending}
+                onClick={result.retry}
+              >
+                <RotateCw size={15} aria-hidden="true" />
+                <span>{result.pending ? 'Reintentando…' : 'Reintentar'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {data &&
+        (days.length ? (
+          <div
+            className="rt-log-groups"
+            data-loading={isUpdating ? '' : undefined}
+            aria-busy={isUpdating || undefined}
+          >
+            {days.map((group) => (
+              <div key={group.day} className="rt-log-day-group">
+                <h3 className="rt-log-day">{group.day}</h3>
+                <ol className="rt-log-list">
+                  {group.entries.map((entry) => {
+                    const parsed = entry.at ? Date.parse(entry.at) : Number.NaN;
+                    const hhmm = Number.isFinite(parsed) ? timeClock.format(new Date(parsed)) : '';
+                    const linkShipment =
+                      !dispatchCode && entry.code && entry.code.startsWith('ENV-');
+                    return (
+                      <li key={entry.key} className="rt-log-item" data-tone={entry.tone}>
+                        <span className="rt-log-dot" aria-hidden="true" />
+                        <div className="rt-log-card">
+                          <div className="rt-log-head">
+                            {hhmm && entry.at && (
+                              <time className="rt-log-time" dateTime={entry.at}>
+                                {hhmm}
+                              </time>
+                            )}
+                            <span className="mv-cat" data-cat={entry.category}>
+                              {entry.categoryLabel}
+                            </span>
+                            <strong className="rt-log-action">{entry.actionLabel}</strong>
+                            {linkShipment && entry.code && (
+                              <Link
+                                className="rt-log-code"
+                                to={'/rastrear/' + encodeURIComponent(entry.code) + tail}
+                              >
+                                {shortCode(entry.code)}
+                              </Link>
+                            )}
+                          </div>
+                          <ul className="rt-log-lines">
+                            {entry.lines.map((line) => (
+                              <HistoryLine key={line.id} item={line} />
+                            ))}
+                          </ul>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            ))}
+            {data.pagination.totalPages > 1 && (
+              <PublicPagination
+                pagination={data.pagination}
+                itemLabel="registros"
+                onPage={(next) => {
+                  setPage(next);
+                  onPageChange?.();
+                }}
+              />
+            )}
+            <p className="rt-privacy-note">
+              Hora de Perú. Por privacidad, no se muestran organizaciones, brigadas, puntos exactos
+              ni motivos detallados de observaciones.
+            </p>
+          </div>
+        ) : (
+          <p className="rt-aids-empty">Sin movimientos públicos registrados aún.</p>
+        ))}
+    </div>
+  );
+}
+
+function HistorySection({
+  requestCode,
+  tail,
+  active,
+  onPageChange,
+}: {
+  requestCode: string;
+  tail: string;
+  active: boolean;
+  onPageChange: () => void;
+}) {
+  const [loaded, setLoaded] = useState(active);
+  if (active && !loaded) setLoaded(true);
+
+  return (
+    <section
+      id="rt-panel-history"
+      role="tabpanel"
+      aria-labelledby="rt-tab-history"
+      hidden={!active}
+      className="rt-section rt-history-section"
+    >
+      {loaded && (
+        <CaseHistoryBody
+          requestCode={requestCode}
+          tail={tail}
+          enabled={loaded}
+          onPageChange={onPageChange}
+        />
+      )}
+    </section>
+  );
+}
+
+function DispatchHistoryDisclosure({
+  requestCode,
+  dispatchCode,
+  tail,
+}: {
+  requestCode: string;
+  dispatchCode: string;
+  tail: string;
+}) {
+  const [opened, setOpened] = useState(false);
+
+  return (
+    <details
+      className="rt-log-disclosure"
+      onToggle={(event) => {
+        if (event.currentTarget.open && !opened) setOpened(true);
+      }}
+    >
+      <summary className="rt-log-summary">
+        <span className="rt-log-summary-title">
+          <BookOpen size={17} aria-hidden="true" />
+          <span>Bitácora de este envío</span>
+        </span>
+        <ChevronDown size={17} aria-hidden="true" className="rt-log-chevron" />
+      </summary>
+      {opened && (
+        <div className="rt-log-disclosure-body">
+          <CaseHistoryBody
+            requestCode={requestCode}
+            dispatchCode={dispatchCode}
+            tail={tail}
+            enabled={opened}
+          />
+        </div>
+      )}
+    </details>
+  );
+}
+
 function Detail({
   code,
   search,
@@ -1601,7 +2058,7 @@ function Detail({
       ? aids.find((a) => a.id === ayudaParam)
       : undefined;
   const returningFromAid = Boolean(target.current && /\/ENV-|[?&]ayuda=/.test(target.current));
-  const [activeTab, setActiveTab] = useState<'needs' | 'aids'>(() =>
+  const [activeTab, setActiveTab] = useState<'needs' | 'aids' | 'history'>(() =>
     returningFromAid ? 'aids' : 'needs',
   );
   const [needsPage, setNeedsPage] = useState(1);
@@ -1609,23 +2066,27 @@ function Detail({
   const tabsRef = useRef<HTMLDivElement>(null);
   const needsTabRef = useRef<HTMLButtonElement>(null);
   const aidsTabRef = useRef<HTMLButtonElement>(null);
+  const historyTabRef = useRef<HTMLButtonElement>(null);
   useReturnFocus(target, !!data);
 
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const order = ['needs', 'aids', 'history'] as const;
+    const index = order.indexOf(activeTab);
     const next =
       event.key === 'Home'
         ? 'needs'
         : event.key === 'End'
-          ? 'aids'
-          : event.key === 'ArrowLeft' || event.key === 'ArrowRight'
-            ? activeTab === 'needs'
-              ? 'aids'
-              : 'needs'
-            : null;
+          ? 'history'
+          : event.key === 'ArrowRight'
+            ? order[(index + 1) % order.length]
+            : event.key === 'ArrowLeft'
+              ? order[(index - 1 + order.length) % order.length]
+              : null;
     if (!next) return;
     event.preventDefault();
     setActiveTab(next);
-    (next === 'needs' ? needsTabRef : aidsTabRef).current?.focus();
+    const refMap = { needs: needsTabRef, aids: aidsTabRef, history: historyTabRef };
+    refMap[next].current?.focus();
   }
 
   function scrollToTabs() {
@@ -1846,7 +2307,16 @@ function Detail({
         }
       >
         {focusAid ? (
-          <AidProducts aid={focusAid} data={data} soleLoad={soleLoad} />
+          <>
+            <AidProducts aid={focusAid} data={data} soleLoad={soleLoad} />
+            {focusDispatch && (
+              <DispatchHistoryDisclosure
+                requestCode={data.code}
+                dispatchCode={focusDispatch.code}
+                tail={tail}
+              />
+            )}
+          </>
         ) : (
           <div className="rt-request-view" data-tab={activeTab}>
             <div
@@ -1882,6 +2352,18 @@ function Detail({
                 <span>Ayudas</span>
                 <span className="rt-tab-count">({aids.length})</span>
               </button>
+              <button
+                ref={historyTabRef}
+                type="button"
+                role="tab"
+                id="rt-tab-history"
+                aria-selected={activeTab === 'history'}
+                aria-controls="rt-panel-history"
+                tabIndex={activeTab === 'history' ? 0 : -1}
+                onClick={() => setActiveTab('history')}
+              >
+                <span>Historial</span>
+              </button>
             </div>
             <NeedsSection
               tracks={tracks}
@@ -1907,6 +2389,12 @@ function Detail({
               onSelectAid={() => {
                 aidsPageRef.current = aidsPage;
               }}
+            />
+            <HistorySection
+              requestCode={data.code}
+              tail={tail}
+              active={activeTab === 'history'}
+              onPageChange={scrollToTabs}
             />
           </div>
         )}

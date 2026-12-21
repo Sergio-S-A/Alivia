@@ -1716,20 +1716,28 @@ it('cycles the request tabs by keyboard while preserving their selection and foc
   render(<PublicTracking code={alv} search="" />);
   const needs = await screen.findByRole('tab', { name: /Necesidades/ });
   const aids = screen.getByRole('tab', { name: /Ayudas/ });
+  const history = screen.getByRole('tab', { name: /Historial/ });
 
   needs.focus();
-  fireEvent.keyDown(needs, { key: 'ArrowLeft' });
+  fireEvent.keyDown(needs, { key: 'ArrowRight' });
   expect(document.activeElement).toBe(aids);
   expect(aids.getAttribute('aria-selected')).toBe('true');
 
   fireEvent.keyDown(aids, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(history);
+  expect(history.getAttribute('aria-selected')).toBe('true');
+
+  fireEvent.keyDown(history, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(aids);
+  expect(aids.getAttribute('aria-selected')).toBe('true');
+
+  fireEvent.keyDown(aids, { key: 'Home' });
   expect(document.activeElement).toBe(needs);
   expect(needs.getAttribute('aria-selected')).toBe('true');
 
   fireEvent.keyDown(needs, { key: 'End' });
-  expect(document.activeElement).toBe(aids);
-  fireEvent.keyDown(aids, { key: 'Home' });
-  expect(document.activeElement).toBe(needs);
+  expect(document.activeElement).toBe(history);
+  expect(history.getAttribute('aria-selected')).toBe('true');
 });
 
 it('keeps the mobile date filters in their dialog and returns keyboard focus on close', async () => {
@@ -1836,4 +1844,146 @@ it('copies the public tracking code from the directory column without navigating
   expect(writeText).toHaveBeenCalledWith(alv);
   expect(copyBtn.textContent).toContain('Copiado');
   expect(go).not.toHaveBeenCalled();
+});
+
+it('loads chronological case history on demand, groups multi-product steps, and toggles sort order', async () => {
+  const sampleHistory = {
+    requestCode: alv,
+    dispatchCode: null,
+    items: [
+      {
+        id: '10:agua',
+        at: '2026-12-13T01:02:35.284Z',
+        category: 'solicitudes',
+        categoryLabel: 'Solicitud',
+        type: 'SOLICITUD_PRESENTADA',
+        actionLabel: 'Pedido registrado',
+        code: alv,
+        productName: 'Agua potable',
+        productUnit: 'bidón de 20 L',
+        quantity: 50,
+        expectedQuantity: null,
+        observations: 0,
+        releasedQuantity: 0,
+        summary: '50 Agua potable',
+        units: 50,
+        hasDifference: false,
+      },
+      {
+        id: '10:frazada',
+        at: '2026-12-13T01:02:35.284Z',
+        category: 'solicitudes',
+        categoryLabel: 'Solicitud',
+        type: 'SOLICITUD_PRESENTADA',
+        actionLabel: 'Pedido registrado',
+        code: alv,
+        productName: 'Frazada',
+        productUnit: 'unidad',
+        quantity: 20,
+        expectedQuantity: null,
+        observations: 0,
+        releasedQuantity: 0,
+        summary: '20 Frazada',
+        units: 20,
+        hasDifference: false,
+      },
+      {
+        id: '15:agua',
+        at: '2026-12-14T15:30:00.000Z',
+        category: 'entregas',
+        categoryLabel: 'Entrega',
+        type: 'RECEPCION_CON_OBSERVACIONES',
+        actionLabel: 'Con observaciones',
+        code: env,
+        productName: 'Agua potable',
+        productUnit: 'bidón de 20 L',
+        quantity: 40,
+        expectedQuantity: 50,
+        observations: 10,
+        releasedQuantity: 0,
+        summary: '40 Agua potable recibidos · 10 con observaciones',
+        units: 40,
+        hasDifference: true,
+      },
+    ],
+    pagination: { page: 1, pageSize: 20, total: 3, totalPages: 1, from: 1, to: 3 },
+  };
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/movements')) return Response.json(sampleHistory);
+    return Response.json(arrival);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  render(<PublicTracking code={alv} search="" />);
+  await screen.findByRole('tab', { name: /Necesidades/ });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('tab', { name: /Historial/ }));
+  expect(await screen.findByText('Pedido registrado')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(
+    `/api/public/track/${alv}/movements?sort=oldest&page=1&pageSize=20`,
+    expect.anything(),
+  );
+  // Both request lines share seq 10 so they render under a single chronological step.
+  expect(screen.getAllByText('Pedido registrado')).toHaveLength(1);
+  expect(screen.getByText(/40 recibidos/)).toBeTruthy();
+  expect(screen.getByText(/10 con observaciones/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: env }).getAttribute('href')).toBe(`/rastrear/${env}`);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Más recientes' }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/public/track/${alv}/movements?sort=recent&page=1&pageSize=20`,
+      expect.anything(),
+    ),
+  );
+});
+
+it('loads shipment-scoped history only after expanding the disclosure on /rastrear/ENV', async () => {
+  const dispatchHistory = {
+    requestCode: alv,
+    dispatchCode: env,
+    items: [
+      {
+        id: '20:agua',
+        at: '2026-12-13T01:02:35.284Z',
+        category: 'traslados',
+        categoryLabel: 'Traslado',
+        type: 'RETIRO_COMPLETO_CONFIRMADO',
+        actionLabel: 'Ayuda en camino',
+        code: env,
+        productName: 'Agua potable',
+        productUnit: 'bidón de 20 L',
+        quantity: 50,
+        expectedQuantity: null,
+        observations: 0,
+        releasedQuantity: 0,
+        summary: '50 Agua potable',
+        units: 50,
+        hasDifference: false,
+      },
+    ],
+    pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1, from: 1, to: 1 },
+  };
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/movements')) return Response.json(dispatchHistory);
+    return Response.json({ ...arrival, queriedCode: env, focusedDispatchCode: env });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+
+  render(<PublicTracking code={env} search="" />);
+  const summary = await screen.findByText('Bitácora de este envío');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  const details = summary.closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+
+  expect(await screen.findByText('Ayuda en camino')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(
+    `/api/public/track/${alv}/movements?sort=oldest&page=1&pageSize=20&dispatch=${env}`,
+    expect.anything(),
+  );
 });

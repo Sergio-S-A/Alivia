@@ -1320,7 +1320,7 @@ async function ledgerPage(
 export async function queryPublicMovementsSql(
   db: Queryable,
   requestCode: string,
-  params: { dispatch?: string; page?: number; pageSize?: number },
+  params: { dispatch?: string; page?: number; pageSize?: number; sort?: 'oldest' | 'recent' },
 ) {
   const {
     rows: [request],
@@ -1351,13 +1351,17 @@ export async function queryPublicMovementsSql(
   );
   const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 10));
   const requestedPage = Math.max(1, params.page ?? 1);
+  const orderSql =
+    params.sort === 'oldest'
+      ? 'occurred_at ASC, seq::bigint ASC, product_name ASC NULLS LAST, product_id ASC NULLS LAST'
+      : recentLedgerOrder;
   const { total, items: rows } = await ledgerPage(
     db,
     cte,
     [PUBLIC_DB_EVENT_TYPES, request.id, dispatchId],
     pageSize,
     requestedPage,
-    recentLedgerOrder,
+    orderSql,
   );
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(totalPages, requestedPage);

@@ -121,6 +121,7 @@ const movementQuery = z
   .object({
     page: c.pagination.shape.page,
     pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    sort: z.enum(['oldest', 'recent']).optional(),
     dispatch: z
       .string()
       .toUpperCase()
@@ -313,6 +314,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       `movements:${requestCode}:${JSON.stringify({
         page: query.page,
         pageSize: query.pageSize ?? 10,
+        sort: query.sort ?? 'recent',
         dispatch: query.dispatch ?? '',
       })}`,
       (db) => queryPublicMovementsSql(db, requestCode, query),

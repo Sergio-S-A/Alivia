@@ -1058,9 +1058,17 @@ test(
       assert.equal((await queryPublicTrackingSql(pool, oldRequest))?.code, req1.code);
       assert.equal((await queryPublicCasesSql(pool, { q: oldDispatch })).items[0]?.code, req1.code);
       const legacyScope = await getScope(
-        '/api/public/track/' + oldRequest + '/movements?dispatch=' + oldDispatch,
+        '/api/public/track/' + oldRequest + '/movements?dispatch=' + oldDispatch + '&sort=oldest',
       );
       assert.equal(legacyScope.statusCode, 200);
+      const oldestBody = await getScope(
+        '/api/public/track/' + req1.code + '/movements?sort=oldest&pageSize=20',
+      );
+      assert.equal(oldestBody.statusCode, 200);
+      const oldestItems = oldestBody.json().items as Array<{ at: string; type: string }>;
+      assert.ok(oldestItems.length >= 2);
+      assert.equal(oldestItems[0].type, 'SOLICITUD_PRESENTADA');
+      assert.ok(Date.parse(oldestItems[0].at) <= Date.parse(oldestItems.at(-1)!.at));
 
       // A CSV must never look complete after the export cap has been reached.
       await pool.query(
