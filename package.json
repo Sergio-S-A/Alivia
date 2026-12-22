@@ -35,7 +35,8 @@
     },
     "archiver-utils": {
       "glob": "14.0.6"
-    }
+    },
+    "parse5": ">=8.1.1"
   },
   "workspaces": [
     "apps/*",
