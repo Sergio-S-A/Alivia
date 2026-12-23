@@ -21,7 +21,7 @@
 .lp-page p {
   text-wrap: pretty;
 }
-.lp-page a:not(.skip-link),
+.lp-page a:not(.skip-link, .privacy-mailto),
 .lp-page .privacy-link {
   display: inline-flex;
   align-items: center;
@@ -64,7 +64,7 @@
 .lp-topbar nav {
   display: none;
 }
-.lp-page nav a:not(.skip-link),
+.lp-page nav a:not(.skip-link, .privacy-mailto),
 .lp-footer .privacy-link {
   color: inherit;
   font-size: inherit;
@@ -76,7 +76,7 @@
   text-decoration: none;
   padding: 0;
 }
-.lp-page nav a:not(.skip-link):is(:hover, :focus-visible),
+.lp-page nav a:not(.skip-link, .privacy-mailto):is(:hover, :focus-visible),
 .lp-footer .privacy-link:is(:hover, :focus-visible) {
   background-size: 100% 1px;
 }
@@ -509,7 +509,7 @@
   .lp-page .lp-link svg,
   .lp-faq svg,
   .lp-track button,
-  .lp-page nav a,
+  .lp-page nav a:not(.privacy-mailto),
   .lp-footer .privacy-link {
     transition:
       transform 0.24s var(--ease-out),

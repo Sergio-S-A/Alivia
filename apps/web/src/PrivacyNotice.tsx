@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 
-const operator = import.meta.env.VITE_PRIVACY_OPERATOR?.trim();
-const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim();
-const retention = import.meta.env.VITE_PRIVACY_RETENTION?.trim();
-const processing = import.meta.env.VITE_PRIVACY_PROCESSING?.trim();
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function PrivacyNotice({
   compact = false,
@@ -13,6 +10,10 @@ export default function PrivacyNotice({
   compact?: boolean;
   closeLabel?: string;
 } = {}) {
+  const operator = import.meta.env.VITE_PRIVACY_OPERATOR?.trim();
+  const contact = import.meta.env.VITE_PRIVACY_CONTACT?.trim();
+  const retention = import.meta.env.VITE_PRIVACY_RETENTION?.trim();
+  const processing = import.meta.env.VITE_PRIVACY_PROCESSING?.trim();
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -150,7 +151,15 @@ export default function PrivacyNotice({
             {contact && (
               <p>
                 Para pedir acceso, corrección, eliminación u oposición al uso de tus datos, o
-                comunicar un error, contacta a {contact}.
+                comunicar un error, contacta a{' '}
+                {EMAIL_PATTERN.test(contact) ? (
+                  <a className="privacy-mailto" href={`mailto:${contact}`}>
+                    {contact}
+                  </a>
+                ) : (
+                  contact
+                )}
+                .
               </p>
             )}
             {(!operator || !contact || !retention || !processing) && (

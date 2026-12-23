@@ -358,6 +358,7 @@ export default function LandingPage() {
           <nav aria-label="Pie de página">
             <Link to="/registro">Solicitar acceso</Link>
             <Link to="/movimientos">Registro de movimientos</Link>
+            <a href="mailto:contacto@alivia-peru.com">contacto@alivia-peru.com</a>
             <PrivacyNotice compact closeLabel="Cerrar" />
           </nav>
         </div>

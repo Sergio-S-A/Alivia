@@ -226,6 +226,12 @@ svg {
 .privacy-content p + p {
   margin-top: 8px;
 }
+.privacy-mailto {
+  color: var(--primary-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .privacy-dialog .form-actions {
   margin-bottom: 0;
 }

@@ -7,6 +7,7 @@ import { configureNavigation } from '../src/ui';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   configureNavigation((path, replace) => {
     window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
   });
@@ -50,6 +51,9 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
     '/registro',
   );
   expect(screen.getByRole('link', { name: 'Iniciar sesión' }).getAttribute('href')).toBe('/login');
+  expect(screen.getByRole('link', { name: 'contacto@alivia-peru.com' }).getAttribute('href')).toBe(
+    'mailto:contacto@alivia-peru.com',
+  );
   expect(screen.getByRole('button', { name: 'Aviso de privacidad' })).toBeTruthy();
   expect(screen.getByText('Ejemplo ilustrativo')).toBeTruthy();
   expect(screen.getByText(/envía 50 botellas/)).toBeTruthy();
@@ -225,4 +229,13 @@ it('carries the same active step across a horizontal row and back as the page sc
       expect(fill[2]).toBe(0);
     }
   }
+});
+
+it('renders a clickable mailto link in the privacy notice when contact is an email address', () => {
+  vi.stubEnv('VITE_PRIVACY_CONTACT', 'privacidad@alivia-peru.com');
+  render(<LandingPage />);
+
+  const link = screen.getByRole('link', { name: 'privacidad@alivia-peru.com', hidden: true });
+  expect(link.getAttribute('href')).toBe('mailto:privacidad@alivia-peru.com');
+  expect(link.classList.contains('privacy-mailto')).toBe(true);
 });
