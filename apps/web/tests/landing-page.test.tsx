@@ -54,6 +54,15 @@ it('presents what Alivia is, how it works, who it is for, who we are, and clear 
   expect(screen.getByRole('link', { name: 'contacto@alivia-peru.com' }).getAttribute('href')).toBe(
     'mailto:contacto@alivia-peru.com',
   );
+  expect(screen.getByRole('link', { name: 'Instagram' }).getAttribute('href')).toBe(
+    'https://www.instagram.com/aliviaperu.oficial/',
+  );
+  expect(screen.getByRole('link', { name: 'Facebook' }).getAttribute('href')).toBe(
+    'https://www.facebook.com/aliviaperu.oficial',
+  );
+  expect(screen.getByRole('link', { name: 'TikTok' }).getAttribute('href')).toBe(
+    'https://www.tiktok.com/@aliva.per',
+  );
   expect(screen.getByRole('button', { name: 'Aviso de privacidad' })).toBeTruthy();
   expect(screen.getByText('Ejemplo ilustrativo')).toBeTruthy();
   expect(screen.getByText(/envía 50 botellas/)).toBeTruthy();

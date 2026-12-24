@@ -42,13 +42,13 @@
   font-size: 0.98rem;
 }
 .lp-topbar,
-.lp-footer > div,
+.lp-footer-row,
 .lp-page nav {
   display: flex;
   align-items: center;
 }
 .lp-topbar,
-.lp-footer > div {
+.lp-footer-row {
   justify-content: space-between;
   gap: 1rem;
 }
@@ -377,13 +377,43 @@
   border-top: 1px solid var(--border-subtle);
   --wordmark-width: 6.3rem;
 }
-.lp-footer > div {
-  padding-block: 1.35rem;
+.lp-footer-stack {
+  padding-block: 1.35rem 1.1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.lp-footer-row {
   flex-wrap: wrap;
+}
+.lp-footer-meta {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.55rem;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+}
+.lp-footer-mail {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 0 1px;
+  background-repeat: no-repeat;
+  background-position: left calc(50% + 0.9em);
+  text-decoration: none;
+  padding: 0;
+}
+.lp-footer-mail:is(:hover, :focus-visible) {
+  background-size: 100% 1px;
 }
 .lp-footer nav {
   flex-wrap: wrap;
   gap: 0 1.6rem;
+}
+.lp-footer .lp-social {
+  gap: 0 1.35rem;
+}
+.lp-footer .lp-social a {
+  gap: 0.42rem;
 }
 
 @media (width < 45rem), (min-width: 64rem) {
@@ -510,6 +540,7 @@
   .lp-faq svg,
   .lp-track button,
   .lp-page nav a:not(.privacy-mailto),
+  .lp-footer-mail,
   .lp-footer .privacy-link {
     transition:
       transform 0.24s var(--ease-out),

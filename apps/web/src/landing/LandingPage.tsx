@@ -18,6 +18,38 @@ const ROLES = [
   { label: 'Unirme como brigada', register: 'BRI', login: 'traslado', name: 'brigada' },
 ];
 
+const SOCIAL_LINKS = [
+  {
+    name: 'Instagram',
+    href: 'https://www.instagram.com/aliviaperu.oficial/',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none">
+        <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="17.3" cy="6.7" r="1.1" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
+    name: 'Facebook',
+    href: 'https://www.facebook.com/aliviaperu.oficial',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
+        <path d="M14 9h3V6h-3c-2.2 0-4 1.8-4 4v2H7v3h3v6h3v-6h3l1-3h-4v-2c0-.6.4-1 1-1Z" />
+      </svg>
+    ),
+  },
+  {
+    name: 'TikTok',
+    href: 'https://www.tiktok.com/@aliva.per',
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
+        <path d="M16.5 3h-2.8v11.1a2.6 2.6 0 1 1-2.6-2.6c.3 0 .6 0 .8.1V8.8a5.4 5.4 0 1 0 4.6 5.3V8.4a6.6 6.6 0 0 0 3.8 1.2V6.8A3.8 3.8 0 0 1 16.5 3Z" />
+      </svg>
+    ),
+  },
+];
+
 const FAQS = [
   {
     question: '¿Qué puedo ver con mi código?',
@@ -353,14 +385,28 @@ export default function LandingPage() {
         </main>
       </div>
       <footer className="lp-footer">
-        <div className="lp-container">
-          <Wordmark />
-          <nav aria-label="Pie de página">
-            <Link to="/registro">Solicitar acceso</Link>
-            <Link to="/movimientos">Registro de movimientos</Link>
-            <a href="mailto:contacto@alivia-peru.com">contacto@alivia-peru.com</a>
-            <PrivacyNotice compact closeLabel="Cerrar" />
-          </nav>
+        <div className="lp-container lp-footer-stack">
+          <div className="lp-footer-row">
+            <Wordmark />
+            <nav aria-label="Pie de página">
+              <Link to="/registro">Solicitar acceso</Link>
+              <Link to="/movimientos">Registro de movimientos</Link>
+              <PrivacyNotice compact closeLabel="Cerrar" />
+            </nav>
+          </div>
+          <div className="lp-footer-row lp-footer-meta">
+            <a className="lp-footer-mail" href="mailto:contacto@alivia-peru.com">
+              contacto@alivia-peru.com
+            </a>
+            <nav className="lp-social" aria-label="Redes sociales">
+              {SOCIAL_LINKS.map(({ name, href, icon }) => (
+                <a key={name} href={href} target="_blank" rel="noopener noreferrer">
+                  {icon}
+                  {name}
+                </a>
+              ))}
+            </nav>
+          </div>
         </div>
       </footer>
     </div>
