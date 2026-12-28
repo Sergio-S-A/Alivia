@@ -1330,6 +1330,195 @@ test(
       });
       assert.equal(pubAfter.statusCode, 200);
       assert.notEqual(pubAfter.headers.etag, pub1.headers.etag);
+
+      // 9. Cambio de contraseña web (/api/account/password) + rotación de sesión + auditoría + /admin/perfil y /cuenta/perfil
+      const unauthPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        payload: { currentPassword: 'x', newPassword: 'OtraClaveValida123!' },
+      });
+      assert.equal(unauthPw.statusCode, 401);
+
+      const adminSecondLogin = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'root_soft', password: 'PasswordTitularSuper123!' },
+      });
+      assert.equal(adminSecondLogin.statusCode, 200);
+      const rootSecondCookie =
+        adminSecondLogin.headers['set-cookie']?.toString().split(';')[0] ?? '';
+      assert.ok(rootSecondCookie && rootSecondCookie !== rootCookie);
+
+      const wrongCurrent = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: rootCookie },
+        payload: { currentPassword: 'ClaveIncorrecta999!', newPassword: 'NuevaClaveRootSegura99!' },
+      });
+      assert.equal(wrongCurrent.statusCode, 422);
+      assert.ok(wrongCurrent.json().fields?.currentPassword);
+
+      const samePassword = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: rootCookie },
+        payload: {
+          currentPassword: 'PasswordTitularSuper123!',
+          newPassword: 'PasswordTitularSuper123!',
+        },
+      });
+      assert.equal(samePassword.statusCode, 422);
+      assert.ok(samePassword.json().fields?.newPassword);
+
+      const shortAdminPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: rootCookie },
+        payload: { currentPassword: 'PasswordTitularSuper123!', newPassword: 'Corta123!' },
+      });
+      assert.equal(shortAdminPw.statusCode, 422);
+      assert.match(String(shortAdminPw.json().fields?.newPassword), /12 caracteres/);
+
+      const weakAdminPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: rootCookie },
+        payload: { currentPassword: 'PasswordTitularSuper123!', newPassword: 'aaaaaaaaaaaa' },
+      });
+      assert.equal(weakAdminPw.statusCode, 422);
+      assert.ok(weakAdminPw.json().fields?.newPassword);
+
+      const changedAdmin = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: rootCookie },
+        payload: {
+          currentPassword: 'PasswordTitularSuper123!',
+          newPassword: 'NuevaClaveRootSegura2026!',
+        },
+      });
+      assert.equal(changedAdmin.statusCode, 200);
+      assert.equal(changedAdmin.json().ok, true);
+      assert.equal(changedAdmin.json().revokedOtherSessions, 1);
+      const rotatedRootCookie = changedAdmin.headers['set-cookie']?.toString().split(';')[0] ?? '';
+      assert.ok(rotatedRootCookie && rotatedRootCookie !== rootCookie);
+
+      const oldCookieCheck = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { cookie: rootCookie },
+      });
+      assert.equal(oldCookieCheck.statusCode, 401);
+
+      const secondCookieCheck = await app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { cookie: rootSecondCookie },
+      });
+      assert.equal(secondCookieCheck.statusCode, 401);
+
+      const adminProfileScreen = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fperfil',
+        headers: { cookie: rotatedRootCookie },
+      });
+      assert.equal(adminProfileScreen.statusCode, 200);
+      assert.equal(adminProfileScreen.json().workspace.screen, '/admin/perfil');
+
+      const oldPassLogin = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'root_soft', password: 'PasswordTitularSuper123!' },
+      });
+      assert.equal(oldPassLogin.statusCode, 401);
+
+      const newPassLogin = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'root_soft', password: 'NuevaClaveRootSegura2026!' },
+      });
+      assert.equal(newPassLogin.statusCode, 200);
+
+      const activityAfterPw = await app.inject({
+        method: 'GET',
+        url: '/api/admin/activity?scope=access',
+        headers: { cookie: rotatedRootCookie },
+      });
+      assert.equal(activityAfterPw.statusCode, 200);
+      const pwAuditItem = (
+        activityAfterPw.json().items as Array<{
+          actionLabel: string;
+          detail?: string;
+        }>
+      ).find((item) => item.actionLabel === 'Contraseña actualizada');
+      assert.ok(pwAuditItem, 'La actividad debe registrar el cambio de contraseña');
+      assert.match(String(pwAuditItem?.detail), /1 otra sesión activa/);
+
+      const pendingReg = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Cuenta Perfil Pendiente',
+          username: 'perfil_pendiente_1',
+          password: 'ClaveInicial123',
+          accessType: 'COM',
+        },
+      });
+      assert.equal(pendingReg.statusCode, 200);
+      const pendingCookie = pendingReg.headers['set-cookie']?.toString().split(';')[0] ?? '';
+
+      const pendingProfileWs = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fcuenta%2Fperfil',
+        headers: { cookie: pendingCookie },
+      });
+      assert.equal(pendingProfileWs.statusCode, 200);
+      assert.equal(pendingProfileWs.json().workspace.screen, '/cuenta/perfil');
+
+      const usernameMatchPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: pendingCookie },
+        payload: { currentPassword: 'ClaveInicial123', newPassword: 'PERFIL_PENDIENTE_1' },
+      });
+      assert.equal(usernameMatchPw.statusCode, 422);
+      assert.match(String(usernameMatchPw.json().fields?.newPassword), /usuario/i);
+
+      const pendingAliasRes = await app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie: pendingCookie, 'x-request-id': randomUUID() },
+        payload: {
+          type: 'ADD_LOGIN_ACCESS',
+          payload: { accessType: 'ONG', username: 'alias_perfil_ong' },
+        },
+      });
+      assert.equal(pendingAliasRes.statusCode, 200);
+
+      const aliasMatchPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: pendingCookie },
+        payload: { currentPassword: 'ClaveInicial123', newPassword: 'alias_perfil_ong' },
+      });
+      assert.equal(aliasMatchPw.statusCode, 422);
+
+      const memberShortPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: pendingCookie },
+        payload: { currentPassword: 'ClaveInicial123', newPassword: 'Corta12' },
+      });
+      assert.equal(memberShortPw.statusCode, 422);
+
+      const memberOkPw = await app.inject({
+        method: 'POST',
+        url: '/api/account/password',
+        headers: { cookie: pendingCookie },
+        payload: { currentPassword: 'ClaveInicial123', newPassword: 'ClaveNueva8' },
+      });
+      assert.equal(memberOkPw.statusCode, 200);
+      assert.equal(memberOkPw.json().revokedOtherSessions, 0);
     } finally {
       await app.close();
       await pool.end();

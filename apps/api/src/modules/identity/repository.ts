@@ -8,17 +8,21 @@ import {
 } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { z } from 'zod';
-import type {
-  accountState,
-  invitation,
-  login,
-  register,
-  selectContext,
-  selectPrimaryRole,
+import {
+  adminPassword,
+  password as memberPassword,
+  type accountState,
+  type changePassword,
+  type invitation,
+  type login,
+  type register,
+  type selectContext,
+  type selectPrimaryRole,
 } from '@alivia/contracts/api';
 import { audit } from '../audit/repository.ts';
 import { ensureOrganizationCanDeactivate } from '../organizations/repository.ts';
 import {
+  ApiError,
   fail,
   required,
   transaction,
@@ -309,6 +313,98 @@ export async function logOut(db: PoolClient, token: string) {
 export async function revokeSessions(db: PoolClient, actor: Actor) {
   await db.query('DELETE FROM identity.sessions WHERE user_id=$1', [actor.id]);
   return { ok: true };
+}
+
+function fieldFail(status: number, message: string, field: string): never {
+  throw Object.assign(new ApiError(status, message), { fields: { [field]: message } });
+}
+
+export async function changeOwnPassword(
+  pool: Pool,
+  currentToken: string | undefined,
+  input: z.infer<typeof changePassword>,
+) {
+  if (!currentToken || !/^[A-Za-z0-9_-]{43}$/.test(currentToken))
+    fail(401, 'Inicia sesión con una cuenta activa.');
+  const tokenHash = hash(currentToken);
+  const {
+    rows: [row],
+  } = await pool.query<UserRow & { salt: string; password_hash: string }>(
+    `SELECT u.id,u.name,u.username,u.admin,u.admin_level,u.primary_role,c.salt,c.password_hash
+     FROM identity.sessions s
+     JOIN identity.users u ON u.id=s.user_id
+     JOIN identity.credentials c ON c.user_id=u.id
+     WHERE s.token_hash=$1 AND s.expires_at>now() AND u.state='ACTIVE'`,
+    [tokenHash],
+  );
+  if (!row) fail(401, 'La sesión venció. Inicia sesión nuevamente.');
+  const candidate = (await derive(input.currentPassword, row.salt, 64)) as Buffer;
+  const stored = Buffer.from(row.password_hash, 'hex');
+  if (!timingSafeEqual(candidate, stored))
+    fieldFail(422, 'La contraseña actual no es correcta.', 'currentPassword');
+  if (input.newPassword === input.currentPassword)
+    fieldFail(422, 'La nueva contraseña debe ser distinta a la actual.', 'newPassword');
+  const minLength = row.admin ? 12 : 8;
+  if (input.newPassword.length < minLength)
+    fieldFail(
+      422,
+      row.admin
+        ? 'La contraseña de administración requiere al menos 12 caracteres.'
+        : 'La contraseña debe tener al menos 8 caracteres.',
+      'newPassword',
+    );
+  const policy = (row.admin ? adminPassword : memberPassword).safeParse(input.newPassword);
+  if (!policy.success) fieldFail(422, 'Elige una contraseña menos predecible.', 'newPassword');
+  const normalizedNew = input.newPassword.trim().toLowerCase();
+  const { rows: aliases } = await pool.query<{ username: string }>(
+    'SELECT username FROM identity.login_aliases WHERE user_id=$1',
+    [row.id],
+  );
+  const ownUsernames = [row.username, ...aliases.map((alias) => alias.username)];
+  if (ownUsernames.some((name) => name.trim().toLowerCase() === normalizedNew))
+    fieldFail(422, 'La contraseña no puede ser igual a tu usuario.', 'newPassword');
+  const nextCredentials = await hashPassword(input.newPassword);
+  return transaction(pool, async (db) => {
+    const {
+      rows: [live],
+    } = await db.query<UserRow & { state: string }>(
+      'SELECT id,name,username,admin,admin_level,primary_role,state FROM identity.users WHERE id=$1 FOR UPDATE',
+      [row.id],
+    );
+    if (!live || live.state !== 'ACTIVE') fail(401, 'La sesión venció. Inicia sesión nuevamente.');
+    const {
+      rows: [liveSession],
+    } = await db.query<{ membership_id: string | null }>(
+      'SELECT membership_id FROM identity.sessions WHERE token_hash=$1 AND user_id=$2 AND expires_at>now() FOR UPDATE',
+      [tokenHash, live.id],
+    );
+    if (!liveSession) fail(401, 'La sesión venció. Inicia sesión nuevamente.');
+    await db.query('UPDATE identity.credentials SET salt=$2,password_hash=$3 WHERE user_id=$1', [
+      live.id,
+      nextCredentials.salt,
+      nextCredentials.passwordHash,
+    ]);
+    const deleted = await db.query('DELETE FROM identity.sessions WHERE user_id=$1', [live.id]);
+    const revokedOtherSessions = Math.max(0, (deleted.rowCount ?? 1) - 1);
+    const nextToken = randomBytes(32).toString('base64url');
+    await db.query(
+      `INSERT INTO identity.sessions (token_hash,user_id,membership_id,expires_at)
+       VALUES ($1,$2,$3,now()+$4*interval '1 second')`,
+      [hash(nextToken), live.id, liveSession.membership_id, sessionMaxAge],
+    );
+    const options = await contexts(db, live.id);
+    const current = live.admin
+      ? undefined
+      : (options.find((c) => c.membershipId === liveSession.membership_id) ??
+        (!liveSession.membership_id
+          ? (options.find((c) => c.role === live.primary_role) ?? options[0])
+          : undefined));
+    const actor = sessionView(live, options, current);
+    await audit(db, actor, 'CONTRASENA_ACTUALIZADA', live.id, {
+      data: { revokedOtherSessions },
+    });
+    return { token: nextToken, actor, revokedOtherSessions };
+  });
 }
 
 export async function changeContext(

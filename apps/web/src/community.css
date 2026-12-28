@@ -2012,8 +2012,41 @@
   align-items: start;
   gap: 22px;
 }
-.profile-grid > .panel {
+.profile-grid > .panel,
+.profile-side-stack > .panel {
   margin-bottom: 0;
+}
+.profile-side-stack {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+}
+.password-change-form {
+  display: grid;
+  gap: 16px;
+}
+.password-field {
+  display: grid;
+  gap: 6px;
+}
+.password-field > label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.password-field input {
+  width: 100%;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+}
+.password-field input:is(:user-invalid, .field-is-invalid) {
+  border-color: var(--danger);
+  background-color: #fff6f5;
+}
+.password-form-actions {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
 }
 .profile-panel-body {
   padding: 20px 22px;

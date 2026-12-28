@@ -53,6 +53,7 @@ const ACCESS_EVENTS = [
   'ORGANIZACION_ESTADO_ACTUALIZADO',
   'RESPONSABLE_CAMBIADO',
   'ADMIN_PROVISIONADO',
+  'CONTRASENA_ACTUALIZADA',
 ] as const;
 
 const OPERATION_EVENTS = [
@@ -342,6 +343,20 @@ function describeAccessEvent(
         actionLabel: 'Inicio de plataforma',
         summary: 'Se activó la cuenta titular de Superadministrador.',
       };
+    case 'CONTRASENA_ACTUALIZADA': {
+      const closed = typeof data.revokedOtherSessions === 'number' ? data.revokedOtherSessions : 0;
+      return {
+        tone: 'teal',
+        actionLabel: 'Contraseña actualizada',
+        summary: 'Actualizó su contraseña de acceso.',
+        detail:
+          closed > 0
+            ? closed === 1
+              ? 'Se cerró 1 otra sesión activa.'
+              : `Se cerraron ${closed} otras sesiones activas.`
+            : undefined,
+      };
+    }
     default:
       return {
         tone: 'neutral',

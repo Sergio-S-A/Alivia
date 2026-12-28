@@ -17,6 +17,7 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 | GET    | `/api/session`               | Sesión actual                                           |
 | POST   | `/api/logout`                | Cierre de la sesión actual                              |
 | POST   | `/api/sessions/revoke`       | Revocación de todas las sesiones de la cuenta           |
+| POST   | `/api/account/password`      | Cambio de contraseña de la cuenta y rotación de sesión  |
 | GET    | `/api/workspace`             | Pantalla y datos autorizados con soporte de `ETag`      |
 | GET    | `/api/admin/activity`        | Historial auditable para Superadministración            |
 | GET    | `/api/admin/activity/export` | Exportación PDF/Excel de actividad administrativa       |
@@ -111,6 +112,7 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 | `/admin/usuarios`                | `AdminAccounts`        |
 | `/admin/brigadas`                | `AdminBrigades`        |
 | `/admin/actividad`               | `AdminActivityPage`    |
+| `/admin/perfil`                  | `ProfilePage`          |
 | `/brigada/alta`                  | `BrigadeAdmissionPage` |
 | `/comuna/brigada-alta`           | `BrigadeAdmissionPage` |
 | `/ong/brigada-alta`              | `BrigadeAdmissionPage` |
@@ -120,6 +122,7 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 | `/brigada/perfil`                | `ProfilePage`          |
 | `/brigada/equipo`                | `BrigadeTeam`          |
 | `/cuenta/dashboard`              | `AccountDashboard`     |
+| `/cuenta/perfil`                 | `ProfilePage`          |
 | `/comuna/alta`                   | `AccountDashboard`     |
 | `/comuna/ong-alta`               | `NgoAdmissionPage`     |
 | `/comuna/centros`                | `CentersPage`          |

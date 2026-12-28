@@ -89,6 +89,10 @@ const area = z.strictObject({
   catalogVersion: text(100),
 });
 export const login = z.strictObject({ username, password: z.string().min(1).max(128) });
+export const changePassword = z.strictObject({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(1).max(128),
+});
 export const register = z.strictObject({
   name: text(180),
   username,

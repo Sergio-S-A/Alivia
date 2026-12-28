@@ -701,6 +701,30 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     reply.clearCookie(identity.sessionCookie, cookie);
     return result;
   });
+  app.post(
+    '/api/account/password',
+    rate(
+      8,
+      '15 minutes',
+      (req) => `web-password:${req.ip}:${hashIdentifier(token(req) ?? 'anon')}`,
+    ),
+    async (request, reply) => {
+      const body = browserInput(c.changePassword, request.body);
+      const changed = await identity.changeOwnPassword(pool, token(request), body);
+      loginGuard.recordSuccess(request.ip, changed.actor.username);
+      reply.setCookie(identity.sessionCookie, changed.token, cookie);
+      return {
+        ok: true,
+        revokedOtherSessions: changed.revokedOtherSessions,
+        message:
+          changed.revokedOtherSessions > 0
+            ? changed.revokedOtherSessions === 1
+              ? 'Contraseña actualizada. Se cerró 1 sesión en otro dispositivo.'
+              : `Contraseña actualizada. Se cerraron ${changed.revokedOtherSessions} sesiones en otros dispositivos.`
+            : 'Contraseña actualizada. Tu sesión sigue activa en este dispositivo.',
+      };
+    },
+  );
   app.get('/api/workspace', async (request, reply) => {
     const { screen } = browserInput(
       z.object({ screen: z.string().max(1200).optional() }),

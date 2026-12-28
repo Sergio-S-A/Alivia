@@ -130,4 +130,33 @@ describe('navegación móvil y consistencia de etiquetas (#6)', () => {
     expect(within(bottomNav).getByRole('link', { name: /Recepciones/ })).toBeTruthy();
     expect(within(bottomNav).queryByRole('link', { name: /Entregas/ })).toBeNull();
   });
+
+  it('Superadmin y cuenta pendiente muestran acceso a Perfil en menú lateral', async () => {
+    window.history.replaceState({}, '', '/admin/usuarios');
+    readWorkspaceMock.mockResolvedValue(makeWorkspace('ADMIN', '/admin/usuarios'));
+
+    render(
+      <MemoryRouter initialEntries={['/admin/usuarios']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const adminSidebar = await screen.findByRole('navigation', { name: 'Secciones' });
+    const adminProfileLink = within(adminSidebar).getByRole('link', { name: 'Perfil' });
+    expect(adminProfileLink.getAttribute('href')).toBe('/admin/perfil');
+
+    cleanup();
+    window.history.replaceState({}, '', '/cuenta/dashboard');
+    readWorkspaceMock.mockResolvedValue(makeWorkspace('PENDING', '/cuenta/dashboard'));
+
+    render(
+      <MemoryRouter initialEntries={['/cuenta/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const pendingSidebar = await screen.findByRole('navigation', { name: 'Secciones' });
+    const pendingProfileLink = within(pendingSidebar).getByRole('link', { name: 'Perfil' });
+    expect(pendingProfileLink.getAttribute('href')).toBe('/cuenta/perfil');
+  });
 });
