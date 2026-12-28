@@ -70,8 +70,6 @@ export const pagination = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(10),
 });
-export type Pagination = z.output<typeof pagination>;
-export const errorBody = z.object({ error: z.string(), code: z.string() });
 export const result = z.object({
   id: uuid,
   version: version.optional(),
@@ -268,23 +266,6 @@ export const signedUpload = z.object({
 });
 export const signedDownload = z.object({ url: z.url(), expiresIn: z.int().positive() });
 
-export const publicEvent = z.object({
-  at: z.iso.datetime(),
-  category: z.enum(['solicitudes', 'aportes', 'traslados', 'entregas', 'incidencias']),
-  type: z.string(),
-  trackingCode: z.string(),
-});
-export const publicCaseStage = z.enum(['open', 'transit', 'delivered', 'closed']);
-export const publicCase = z.object({
-  code: z.string(),
-  district: z.string(),
-  createdAt: z.iso.datetime(),
-  stage: publicCaseStage,
-  lines: z.array(
-    z.object({ productId, name: z.string(), requested: qty, committed: qty, received: qty }),
-  ),
-});
-export const publicTrack = publicCase.extend({ events: z.array(publicEvent) });
 export const publicCode = z.object({
   code: z
     .string()
@@ -305,6 +286,4 @@ export const session = z.object({
   permissions: z.array(permission),
   contexts: z.array(z.object({ membershipId: uuid, organizationId: uuid, name: z.string(), role })),
 });
-export const pageOf = <T extends z.ZodType>(row: T) =>
-  z.object({ page: z.number(), pageSize: z.number(), total: z.number(), items: z.array(row) });
 export const row = z.record(z.string(), z.unknown());

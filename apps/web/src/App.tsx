@@ -4,8 +4,6 @@ import './community.css';
 import './admin.css';
 import { PageBoundary, PageLoadError, PageRecovery } from './PageRecovery';
 import { deferredPage } from './deferred-page';
-import PublicRoute from './PublicRoute';
-import { isPublicTransparencyPath } from './public-route';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { matchPath, useLocation } from 'react-router';
 import { clearOperationalAccount, flushOperationalStorage } from './operational-storage';
@@ -50,14 +48,9 @@ import {
 import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 const Missing = deferredPage('Missing', () => import('./Missing').then((m) => m.default));
-const LandingPage = deferredPage('LandingPage', () =>
-  import('./landing/LandingPage').then((m) => m.default),
-);
-const Login = deferredPage('Login', () => import('./landing/Login').then((m) => m.default));
 const PublicAccess = deferredPage('PublicAccess', () =>
   import('./PublicAccess').then((m) => m.default),
 );
-import { isLoginRoute, sessionMatchesGuidedAccess } from './landing/guided-access';
 import { homePathFor, SESSION_NOTICE_KEY } from './landing/home-path';
 import { LocationProvider } from './LocationContext';
 import AliviaLogo from './AliviaLogo';
@@ -161,7 +154,6 @@ const InvitationAcceptance = deferredPage('InvitationAcceptance', () =>
   import('./CommunityPages').then((m) => m.InvitationAcceptance),
 );
 const publicAccessPaths = ['/registro', '/invitacion', '/configuracion'];
-const isHomePath = (p: string) => p === '/';
 const ProfilePage = deferredPage('ProfilePage', () =>
   import('./ProfilePage').then((m) => m.default),
 );
@@ -182,9 +174,6 @@ function Brand({ light = false, vertical = false }: { light?: boolean; vertical?
 }
 function routeRole(path: string) {
   return path.match(/^\/(comuna|ong|brigada|admin|cuenta)(\/|$)/)?.[1];
-}
-function guidedLoginPathFor(_path: string) {
-  return '/login';
 }
 const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> = {
   ADMIN: [
@@ -590,10 +579,6 @@ export default function App() {
     [toast, setToast] = useState(''),
     [menu, setMenu] = useState(false);
   useEffect(() => {
-    if (isHomePath(path)) {
-      document.title = 'Alivía · La ayuda encuentra su camino';
-      return;
-    }
     document.title = data ? `${sessionRole(data.user)} · Alivía` : 'Alivía';
   }, [data?.user.role, data?.user.adminLevel, path]);
   const inFlight = useRef(false),
@@ -609,7 +594,6 @@ export default function App() {
   const [recoveryState, setRecoveryState] = useState<'waiting' | 'checking' | 'missing'>('waiting');
   const [recoveryLink, setRecoveryLink] = useState<string>();
   const [online, setOnline] = useState(navigator.onLine);
-  const [sessionNotice, setSessionNotice] = useState(false);
   const [slowLoading, setSlowLoading] = useState(false);
   const [slowRefresh, setSlowRefresh] = useState(false);
   const [toastPaused, setToastPaused] = useState(false);
@@ -697,11 +681,7 @@ export default function App() {
       navigate(`/comuna/perfil${window.location.search}${window.location.hash}`, true);
       return;
     }
-    if (
-      publicAccessPaths.includes(current) ||
-      isPublicTransparencyPath(current) ||
-      isHomePath(current)
-    ) {
+    if (publicAccessPaths.includes(current)) {
       setLoading(false);
       return;
     }
@@ -710,19 +690,6 @@ export default function App() {
     try {
       if (!navigator.onLine)
         throw new ApiError('Sin conexión. Vuelve a conectar para consultar esta pantalla.', 0);
-      if (isLoginRoute(current)) {
-        const session = await api<{ user: User }>('/session');
-        if (version !== refreshVersion.current) return;
-        if (sessionMatchesGuidedAccess(session.user, window.location.search, current)) {
-          setLoading(true);
-          refreshVersion.current++;
-          navigate(homePathFor(session.user), true);
-          return;
-        }
-        setData(null);
-        setError(null);
-        return;
-      }
       const screen = current + window.location.search;
       const endpoint = `/api/workspace?screen=${encodeURIComponent(screen)}`;
       const cached = options?.background ? undefined : peekWorkspace<Data>(endpoint);
@@ -775,13 +742,12 @@ export default function App() {
         setError(null);
         const current = window.location.pathname;
         if (routeRole(current) || current === '/acceso-denegado') {
-          setSessionNotice(true);
           try {
             sessionStorage.setItem(SESSION_NOTICE_KEY, '1');
           } catch {
             /* Optional session notice flag. */
           }
-          navigate(guidedLoginPathFor(current), true);
+          navigate('/login', true);
         }
       } else if (e instanceof ApiError && e.status === 403) {
         try {
@@ -803,13 +769,12 @@ export default function App() {
           if (sessionError instanceof ApiError && sessionError.status === 401) {
             clearReadCache();
             setData(null);
-            setSessionNotice(true);
             try {
               sessionStorage.setItem(SESSION_NOTICE_KEY, '1');
             } catch {
               /* Optional session notice flag. */
             }
-            navigate(guidedLoginPathFor(current), true);
+            navigate('/login', true);
           } else setError(sessionError);
         }
       } else setError(e);
@@ -846,15 +811,6 @@ export default function App() {
     backgroundRefresh,
     () => !inFlight.current && !refreshing,
   );
-  useEffect(() => {
-    if (
-      !loading &&
-      data &&
-      isLoginRoute(path) &&
-      sessionMatchesGuidedAccess(data.user, search, path)
-    )
-      navigate(homePathFor(data.user), true);
-  }, [data, path, search, loading]);
   useEffect(() => {
     if (
       !loading &&
@@ -1075,15 +1031,6 @@ export default function App() {
   } catch {
     /* Optional invitation context. */
   }
-  if (isHomePath(path))
-    return (
-      <PageBoundary path={path}>
-        <Suspense fallback={<PageLoading />}>
-          <LandingPage />
-        </Suspense>
-      </PageBoundary>
-    );
-  if (isPublicTransparencyPath(path)) return <PublicRoute path={path} search={search} />;
   if (publicAccessPaths.includes(path))
     return (
       <PageBoundary path={path}>
@@ -1121,14 +1068,9 @@ export default function App() {
         <PageRecovery />
       </main>
     );
-  if (!data || (isLoginRoute(path) && !sessionMatchesGuidedAccess(data.user, search, path)))
+  if (!data)
     return (
       <>
-        {sessionNotice && (
-          <div className="connection-error" role="status">
-            Tu sesión terminó. Inicia sesión para recuperar tus borradores y comprobar envíos.
-          </div>
-        )}
         {error && (
           <div className="connection-error">
             <ErrorBox error={error} />
@@ -1137,27 +1079,7 @@ export default function App() {
             </button>
           </div>
         )}
-        {isLoginRoute(path) ? (
-          <PageBoundary path={path}>
-            <Suspense fallback={<PageLoading />}>
-              <Login
-                search={search}
-                onLogin={async (user) => {
-                  clearReadCache();
-                  setSessionNotice(false);
-                  setError(null);
-                  setLoading(true);
-                  if (user) {
-                    refreshVersion.current++;
-                    navigate(homePathFor(user), true);
-                    return;
-                  }
-                  await refresh();
-                }}
-              />
-            </Suspense>
-          </PageBoundary>
-        ) : onProtectedRoute ? null : (
+        {onProtectedRoute ? null : (
           <main className="public-missing">
             <Brand />
             <Suspense fallback={<PageLoading />}>

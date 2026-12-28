@@ -869,38 +869,6 @@ label > small {
 .skip-link:focus {
   top: 16px;
 }
-.connection-error {
-  padding: 20px;
-}
-.login-page {
-  display: grid;
-  grid-template-columns: 0.93fr 1.07fr;
-  min-height: 100vh;
-}
-.login-box {
-  width: 100%;
-}
-.login-box h2 {
-  font-size: 27px;
-}
-.login-box > p {
-  margin: 10px 0 26px;
-  color: var(--muted);
-  line-height: 1.7;
-}
-.login-box form {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.login-box form input {
-  min-height: 44px;
-}
-.login-submit {
-  width: 100%;
-  margin-top: 3px;
-  min-height: 45px;
-}
 @media (min-width: 1500px) {
   .main-content {
     padding: 32px 44px;
@@ -939,9 +907,6 @@ label > small {
   .flow li {
     flex: initial;
     width: calc(33.333% - 8px);
-  }
-  .login-page {
-    grid-template-columns: 0.85fr 1.15fr;
   }
   .main-content {
     padding: 26px 20px;
@@ -998,15 +963,6 @@ label > small {
   }
   .sidebar-brand {
     margin-bottom: 28px;
-  }
-  .login-page {
-    display: block;
-  }
-  .login-box {
-    max-width: 520px;
-  }
-  .login-box h2 {
-    font-size: 25px;
   }
 }
 @media (max-width: 600px) {
@@ -1232,9 +1188,6 @@ label > small {
   .observation {
     margin: 0 18px;
   }
-  .login-box > p {
-    font-size: 11px;
-  }
   .readonly {
     margin-top: 10px;
   }
@@ -1395,15 +1348,6 @@ td strong {
 }
 .filters > span {
   font-size: 13px;
-}
-.login-box form label {
-  font-size: 13.5px;
-}
-.login-box form input {
-  font-size: 15px;
-}
-.login-box > p {
-  font-size: 14px;
 }
 @media (max-width: 760px) {
   .page-heading h1 {
@@ -1977,8 +1921,7 @@ td.numeric {
 }
 
 /* Readable type and feedback close to the active task. */
-.main-content,
-.login-box {
+.main-content {
   font-size: var(--ui-body);
 }
 .page-heading h1 {
@@ -2134,7 +2077,6 @@ select {
   input,
   select,
   textarea,
-  .login-box form input,
   .filters input,
   .filters select,
   .map-filter-group select {
@@ -2255,9 +2197,6 @@ select {
     bottom: 76px;
     font-size: 14px;
     padding: 12px;
-  }
-  .login-box form label {
-    font-size: 14px;
   }
   .community-reference,
   .assessment-details > summary {
@@ -2408,24 +2347,20 @@ details:not([open]) > :not(summary) {
 .app-shell .details summary {
   color: var(--primary-dark);
 }
-.app-shell .btn,
-.login-page .btn {
+.app-shell .btn {
   border-radius: 8px;
 }
-.app-shell .btn.primary,
-.login-page .btn.primary {
+.app-shell .btn.primary {
   background: #0b6a80;
   border-color: #0b6a80;
   color: #fff;
   box-shadow: none;
 }
-.app-shell .btn.primary:hover:not(:disabled),
-.login-page .btn.primary:hover:not(:disabled) {
+.app-shell .btn.primary:hover:not(:disabled) {
   background: #0a5266;
   border-color: #0a5266;
 }
-.app-shell .btn.secondary,
-.login-page .btn.secondary {
+.app-shell .btn.secondary {
   background: #fff;
   border-color: var(--control-border);
   color: #0a5266;
@@ -2447,8 +2382,6 @@ details:not([open]) > :not(summary) {
 .icon-btn:disabled,
 .app-shell .btn:disabled,
 .app-shell .icon-btn:disabled,
-.login-page .btn:disabled,
-.login-page .icon-btn:disabled,
 .access-page .btn:disabled,
 .access-page .icon-btn:disabled {
   opacity: 1;
@@ -2459,33 +2392,12 @@ details:not([open]) > :not(summary) {
 }
 .app-shell input:focus,
 .app-shell select:focus,
-.app-shell textarea:focus,
-.login-page input:focus {
+.app-shell textarea:focus {
   border-color: #29a9c1;
   box-shadow: 0 0 0 3px #29a9c119;
 }
 .app-shell .form-actions {
   border-top-color: #dce9ed;
-}
-.login-page {
-  background: #f4fafb;
-}
-.login-box {
-  max-width: 500px;
-  padding: 28px;
-  background: #fff;
-  border: 1px solid #d2e3e7;
-  border-radius: 16px;
-  box-shadow: 0 12px 40px #0f2c3605;
-}
-.login-box h2 {
-  font-weight: 600;
-  letter-spacing: -0.04em;
-}
-.login-privacy {
-  background: #f0f8fa;
-  border-color: #d5e8ed;
-  border-radius: 10px;
 }
 @media (max-width: 760px) {
   html {
@@ -2522,12 +2434,6 @@ details:not([open]) > :not(summary) {
   }
   .app-shell .table-wrap tbody tr:hover {
     background: #fff;
-  }
-  .login-box {
-    padding: 8px 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
   }
 }
 
