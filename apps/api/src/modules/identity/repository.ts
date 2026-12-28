@@ -138,6 +138,8 @@ export async function readSession(db: Queryable, token?: string, lock = false) {
   return sessionView(row, options, current);
 }
 
+const MAX_SESSIONS_PER_USER = 5;
+
 async function newSession(db: PoolClient, user: UserRow, previous?: string) {
   const options = await contexts(db, user.id);
   const current = user.admin
@@ -147,10 +149,22 @@ async function newSession(db: PoolClient, user: UserRow, previous?: string) {
   const tokenHash = hash(token);
   if (previous)
     await db.query('DELETE FROM identity.sessions WHERE token_hash=$1', [hash(previous)]);
+  await db.query('DELETE FROM identity.sessions WHERE user_id=$1 AND expires_at<=now()', [user.id]);
   await db.query(
     `INSERT INTO identity.sessions (token_hash,user_id,membership_id,expires_at)
     VALUES ($1,$2,$3,now()+$4*interval '1 second')`,
     [tokenHash, user.id, current?.membershipId ?? null, sessionMaxAge],
+  );
+  await db.query(
+    `DELETE FROM identity.sessions
+     WHERE user_id=$1
+       AND token_hash NOT IN (
+         SELECT token_hash FROM identity.sessions
+         WHERE user_id=$1 AND expires_at>now()
+         ORDER BY expires_at DESC, token_hash DESC
+         LIMIT $2
+       )`,
+    [user.id, MAX_SESSIONS_PER_USER],
   );
   return { token, actor: sessionView(user, options, current) };
 }

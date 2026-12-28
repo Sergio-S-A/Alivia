@@ -78,6 +78,10 @@ export function browserAssets(directory: string, origin: string) {
           .header('X-Frame-Options', 'DENY')
           .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
           .header(
+            'Cross-Origin-Resource-Policy',
+            relative === 'og-preview.jpg' ? 'cross-origin' : 'same-origin',
+          )
+          .header(
             'Cache-Control',
             relative.startsWith('assets/')
               ? 'public, max-age=31536000, immutable'
@@ -92,11 +96,14 @@ export function browserAssets(directory: string, origin: string) {
         if (relative === 'alivia-offline-worker.js') reply.header('CDN-Cache-Control', 'no-store');
         if (isHttpsOrigin || req.protocol === 'https')
           reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-        if (type.startsWith('text/html'))
-          reply.header(
-            'Content-Security-Policy',
-            `default-src 'self'; img-src 'self' data: blob: ${tileOrigin}; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
-          );
+        if (type.startsWith('text/html')) {
+          reply
+            .header('Cross-Origin-Opener-Policy', 'same-origin')
+            .header(
+              'Content-Security-Policy',
+              `default-src 'self'; img-src 'self' data: blob: ${tileOrigin}; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+            );
+        }
         if (etagMatches(req.headers['if-none-match'], activeEtag)) return reply.code(304).send();
         if (useBrotli) return reply.header('Content-Encoding', 'br').send(brotli);
         if (useGzip) return reply.header('Content-Encoding', 'gzip').send(gzip);

@@ -55,6 +55,10 @@ export async function reserveUpload(
     [id],
   );
   if (pending.rows.length) fail(409, 'La recepción ya está finalizada.');
+  await db.query(
+    'DELETE FROM logistics.evidence_files WHERE dispatch_id=$1 AND receipt_id IS NULL AND expires_at<=now()',
+    [id],
+  );
   const fileId = randomUUID();
   await db.query(
     `INSERT INTO logistics.evidence_files

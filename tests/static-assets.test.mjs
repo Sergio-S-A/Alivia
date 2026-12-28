@@ -89,6 +89,7 @@ test('browserAssets omite precarga hero con Save-Data y desactiva caché CDN en 
       );
     writeFileSync(join(dir, 'index.html'), html);
     writeFileSync(join(dir, 'Home.html'), html);
+    writeFileSync(join(dir, 'og-preview.jpg'), Buffer.from([255, 216, 255, 217]));
     writeFileSync(
       join(dir, 'alivia-offline-worker.js'),
       'self.addEventListener("fetch", () => {});',
@@ -125,16 +126,23 @@ test('browserAssets omite precarga hero con Save-Data y desactiva caché CDN en 
     assert.equal(normalHome.status, 200);
     assert.match(normalHome.payload.toString('utf8'), /alivia-landing-hero-640\.webp/);
     assert.equal(normalHome.headers.vary, 'Accept-Encoding, Save-Data');
+    assert.equal(normalHome.headers['cross-origin-opener-policy'], 'same-origin');
+    assert.equal(normalHome.headers['cross-origin-resource-policy'], 'same-origin');
 
     const saveDataHome = call('/', { 'save-data': 'on' });
     assert.equal(saveDataHome.status, 200);
     assert.doesNotMatch(saveDataHome.payload.toString('utf8'), /alivia-landing-hero-640\.webp/);
     assert.equal(saveDataHome.headers.vary, 'Accept-Encoding, Save-Data');
 
+    const ogImage = call('/og-preview.jpg');
+    assert.equal(ogImage.status, 200);
+    assert.equal(ogImage.headers['cross-origin-resource-policy'], 'cross-origin');
+
     const sw = call('/alivia-offline-worker.js');
     assert.equal(sw.status, 200);
     assert.equal(sw.headers['cache-control'], 'no-cache, max-age=0, must-revalidate');
     assert.equal(sw.headers['cdn-cache-control'], 'no-store');
+    assert.equal(sw.headers['cross-origin-resource-policy'], 'same-origin');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

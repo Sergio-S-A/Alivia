@@ -5,6 +5,13 @@ import rateLimit from '@fastify/rate-limit';
 import { ApiError, fail, type Pool } from './infra/database.ts';
 import type { TrustProxySetting } from './infra/config.ts';
 import { createPublicCache } from './infra/read-cache.ts';
+import {
+  createExportLimiter,
+  createLoginGuard,
+  ExportBusyError,
+  type ExportLimiter,
+  type LoginGuard,
+} from './infra/security.ts';
 import type { ObjectStorage } from './infra/storage.ts';
 import { browserRoutes } from './browser/routes.ts';
 import { browserAssets } from './browser/assets.ts';
@@ -20,6 +27,8 @@ interface Options {
   adminUsername?: string;
   trustProxy?: TrustProxySetting;
   publicCacheTtlMs?: number;
+  loginGuard?: LoginGuard;
+  exportLimiter?: ExportLimiter;
 }
 
 export async function buildApp(options: Options) {
@@ -27,6 +36,17 @@ export async function buildApp(options: Options) {
   const publicCache = createPublicCache({
     ttlMs: options.publicCacheTtlMs ?? (process.env.NODE_ENV === 'production' ? 5_000 : 0),
   });
+  const loginGuard = options.loginGuard ?? createLoginGuard();
+  const exportLimiter =
+    options.exportLimiter ??
+    createExportLimiter({
+      cacheTtlMs:
+        options.publicCacheTtlMs !== undefined
+          ? options.publicCacheTtlMs
+          : process.env.NODE_ENV === 'production'
+            ? 30_000
+            : 0,
+    });
   const isHttpsOrigin = new URL(origin).protocol === 'https:';
   const app = Fastify({
     trustProxy: options.trustProxy ?? false,
@@ -59,7 +79,9 @@ export async function buildApp(options: Options) {
     reply
       .header('X-Content-Type-Options', 'nosniff')
       .header('Referrer-Policy', 'no-referrer')
-      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+      .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
+      .header('Cross-Origin-Opener-Policy', 'same-origin')
+      .header('Cross-Origin-Resource-Policy', 'same-origin');
     if (isHttpsOrigin || req.protocol === 'https') {
       reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
@@ -101,6 +123,9 @@ export async function buildApp(options: Options) {
       status = 409;
       message = 'Otra operación está en curso. Reintenta el mismo envío.';
     }
+    if (error instanceof ExportBusyError) {
+      reply.header('Retry-After', String(error.retryAfterSec));
+    }
     if (status >= 500) {
       req.log.error({ code: e.code, name: e.name }, 'Fallo de la operación');
       if (!(e instanceof ApiError)) message = 'El servicio no pudo completar la operación.';
@@ -119,6 +144,6 @@ export async function buildApp(options: Options) {
     );
   }
 
-  browserRoutes(app, { ...options, publicCache });
+  browserRoutes(app, { ...options, publicCache, loginGuard, exportLimiter });
   return app;
 }

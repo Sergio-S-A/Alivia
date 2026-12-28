@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import ExcelJS from 'exceljs';
 import { buildApp } from '../src/app.ts';
+import { createExportLimiter, createLoginGuard } from '../src/infra/security.ts';
 import { connect, type Pool } from '../src/infra/database.ts';
 import { migrate } from '../src/infra/migrate.ts';
 // @ts-expect-error Document generator is shared with V1 report helpers.
@@ -46,7 +47,48 @@ test('API unificada: /docs y /api/v2/* responden 404 y CSRF/cabeceras de segurid
       'max-age=31536000; includeSubDomains',
     );
     assert.equal(csrfRes.headers['x-frame-options'], 'DENY');
+    assert.equal(csrfRes.headers['cross-origin-opener-policy'], 'same-origin');
+    assert.equal(csrfRes.headers['cross-origin-resource-policy'], 'same-origin');
     assert.match(String(csrfRes.headers['permissions-policy']), /geolocation=\(self\)/);
+  } finally {
+    await app.close();
+  }
+});
+
+test('API unificada: loginGuard responde 429 con Retry-After y exportLimiter devuelve 503 al saturarse', async () => {
+  const loginGuard = createLoginGuard({ maxFailuresPerIp: 2, accountThreshold: 2 });
+  const exportLimiter = createExportLimiter({ maxConcurrent: 0, retryAfterSec: 7 });
+  const app = await buildApp({
+    pool: dummyPool,
+    origin: 'https://alivia.example.org',
+    invitationSecret: secret,
+    trustProxy: true,
+    loginGuard,
+    exportLimiter,
+  });
+  try {
+    for (let i = 0; i < 2; i++) {
+      const failRes = await app.inject({
+        method: 'POST',
+        url: '/api/login',
+        payload: { username: 'superadmin', password: 'PasswordIncorrecto123!' },
+      });
+      assert.equal(failRes.statusCode, 401);
+    }
+    const throttled = await app.inject({
+      method: 'POST',
+      url: '/api/login',
+      payload: { username: 'superadmin', password: 'PasswordIncorrecto123!' },
+    });
+    assert.equal(throttled.statusCode, 429);
+    assert.ok(Number(throttled.headers['retry-after']) >= 1);
+
+    const busyExport = await app.inject({
+      method: 'GET',
+      url: '/api/public/transactions?format=pdf',
+    });
+    assert.equal(busyExport.statusCode, 503);
+    assert.equal(busyExport.headers['retry-after'], '7');
   } finally {
     await app.close();
   }
