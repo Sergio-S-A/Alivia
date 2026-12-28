@@ -870,6 +870,19 @@
   overflow-wrap: anywhere;
 }
 
+.continuity-notice-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.continuity-notice-inline .btn.text {
+  padding: 4px 2px;
+  min-height: 32px;
+}
+
 @media (max-width: 760px) {
   .mobile-bar {
     min-height: 50px;

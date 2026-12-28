@@ -611,6 +611,7 @@ export default function App() {
   const [online, setOnline] = useState(navigator.onLine);
   const [sessionNotice, setSessionNotice] = useState(false);
   const [slowLoading, setSlowLoading] = useState(false);
+  const [slowRefresh, setSlowRefresh] = useState(false);
   const [toastPaused, setToastPaused] = useState(false);
   const liveSnapshot = useRef<{
     userId: string;
@@ -625,6 +626,14 @@ export default function App() {
     const timer = window.setTimeout(() => setSlowLoading(true), 4000);
     return () => window.clearTimeout(timer);
   }, [loading]);
+  useEffect(() => {
+    if (!refreshing || loading || !online || !data) {
+      setSlowRefresh(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowRefresh(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [refreshing, loading, online, data]);
   useEffect(() => {
     if (!toast || recoveryLink || toastPaused) return;
     const timer = setTimeout(() => setToast(''), 4500);
@@ -1269,6 +1278,16 @@ export default function App() {
                       )
                     </>
                   )}
+                </div>
+              )}
+              {!unavailable && slowRefresh && (
+                <div className="continuity-notice continuity-notice-inline" role="status">
+                  <span>
+                    La conexión está lenta. Mostramos la última información mientras actualizamos…
+                  </span>
+                  <button type="button" className="btn text" onClick={refresh}>
+                    Reintentar
+                  </button>
                 </div>
               )}
               {invited && data.user.role !== 'PENDING' && (

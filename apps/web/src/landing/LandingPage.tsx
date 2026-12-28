@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ChevronDown, Search } from 'lucide-react';
 import Wordmark from './Wordmark';
 import PrivacyNotice from '../PrivacyNotice';
 import { Link, navigate } from '../navigation';
+import { useConstrainedNetwork } from '../network-profile';
 import './landing.css';
 
 const STEPS = [
@@ -259,6 +260,8 @@ function TrackingForm() {
 }
 
 export default function LandingPage() {
+  const constrainedNetwork = useConstrainedNetwork();
+
   useEffect(() => {
     document.title = 'Alivía · La ayuda encuentra su camino';
   }, []);
@@ -306,17 +309,19 @@ export default function LandingPage() {
                 <TrackingForm />
               </div>
             </div>
-            <img
-              className="lp-panorama"
-              src="/brand/alivia-landing-hero.webp"
-              srcSet="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w"
-              sizes="(max-width: 1440px) 100vw, 1440px"
-              width={1440}
-              height={720}
-              fetchPriority="high"
-              decoding="async"
-              alt="Ilustración: una brigada lleva agua del almacén hasta una comunidad en Piura."
-            />
+            {!constrainedNetwork && (
+              <img
+                className="lp-panorama"
+                src="/brand/alivia-landing-hero.webp"
+                srcSet="/brand/alivia-landing-hero-640.webp 640w, /brand/alivia-landing-hero-960.webp 960w, /brand/alivia-landing-hero.webp 1440w"
+                sizes="(max-width: 1440px) 100vw, 1440px"
+                width={1440}
+                height={720}
+                fetchPriority="high"
+                decoding="async"
+                alt="Ilustración: una brigada lleva agua del almacén hasta una comunidad en Piura."
+              />
+            )}
             <a className="lp-mobile-more lp-link" href="#como-funciona">
               Conoce Alivía <ArrowDown size={16} aria-hidden="true" />
             </a>

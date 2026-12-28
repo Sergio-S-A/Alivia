@@ -12,6 +12,7 @@ import {
 } from './administrative-cache';
 import { useTerritoryCheck } from './useTerritoryCheck';
 import { CommunityDialog } from './CommunityFeedback';
+import { useConstrainedNetwork } from './network-profile';
 
 const LocationPicker = lazy(() => import('./LocationPicker'));
 
@@ -72,13 +73,15 @@ export function PlaceFields({
   alwaysVisible?: boolean;
   hideReference?: boolean;
 }) {
-  const [requested, setRequested] = useState(alwaysVisible);
+  const constrainedNetwork = useConstrainedNetwork();
+  const effectiveAlwaysVisible = alwaysVisible && !constrainedNetwork;
+  const [requested, setRequested] = useState(effectiveAlwaysVisible);
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState('');
   const [detectedLabel, setDetectedLabel] = useState('');
   const mapRegion = useRef<HTMLDivElement>(null);
   const point = draftPoint(value);
-  const showMap = alwaysVisible || requested;
+  const showMap = effectiveAlwaysVisible || requested;
   const territoryCheck = useTerritoryCheck(administrativeArea, point);
 
   function pickCoordinates(position: Point, fromGps = false) {
@@ -144,24 +147,14 @@ export function PlaceFields({
         </label>
       )}
 
-      {!alwaysVisible && (
-        <button
-          type="button"
-          className="btn secondary"
-          aria-expanded={showMap}
-          onClick={() => setRequested(!requested)}
-        >
-          {showMap ? 'Ocultar mapa' : 'Seleccionar en el mapa'}
-        </button>
-      )}
-
-      {showMap && (
-        <div className="place-map" ref={mapRegion}>
-          <div className="place-map-bar">
-            <p className="field-hint">
-              Marca el punto de entrega. Si usas tu ubicación, se guardará como destino al enviar el
-              formulario.
-            </p>
+      {!effectiveAlwaysVisible && (
+        <div className="place-map-bar">
+          <p className="field-hint">
+            {constrainedNetwork
+              ? 'Conexión lenta detectada: puedes usar tu ubicación sin cargar el mapa o abrirlo cuando lo necesites.'
+              : 'Marca el punto de entrega o usa tu ubicación actual.'}
+          </p>
+          <div className="form-actions">
             <button
               type="button"
               className="btn secondary place-locate-btn"
@@ -171,12 +164,45 @@ export function PlaceFields({
               <LocateFixed size={15} aria-hidden="true" />
               {locating ? 'Ubicando…' : 'Usar mi ubicación'}
             </button>
+            <button
+              type="button"
+              className="btn secondary"
+              aria-expanded={showMap}
+              onClick={() => setRequested(!requested)}
+            >
+              {showMap ? 'Ocultar mapa' : 'Seleccionar en el mapa'}
+            </button>
           </div>
           {geoError && <p className="field-error">{geoError}</p>}
+        </div>
+      )}
+
+      {showMap && (
+        <div className="place-map" ref={mapRegion}>
+          {effectiveAlwaysVisible && (
+            <>
+              <div className="place-map-bar">
+                <p className="field-hint">
+                  Marca el punto de entrega. Si usas tu ubicación, se guardará como destino al
+                  enviar el formulario.
+                </p>
+                <button
+                  type="button"
+                  className="btn secondary place-locate-btn"
+                  disabled={locating}
+                  onClick={useCurrentLocation}
+                >
+                  <LocateFixed size={15} aria-hidden="true" />
+                  {locating ? 'Ubicando…' : 'Usar mi ubicación'}
+                </button>
+              </div>
+              {geoError && <p className="field-error">{geoError}</p>}
+            </>
+          )}
           <Suspense fallback={<p role="status">Cargando mapa…</p>}>
             <LocationPicker
               onReady={
-                alwaysVisible
+                effectiveAlwaysVisible
                   ? undefined
                   : () =>
                       mapRegion.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })

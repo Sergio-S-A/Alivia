@@ -9,6 +9,10 @@ import PublicRoute from './PublicRoute';
 import { isPublicTransparencyPath } from './public-route';
 import { isLoginRoute } from './landing/guided-access';
 import { loadAppShell, preloadAppWorkspace } from './app-preload';
+import { subscribeNetworkProfile, syncNetworkDocumentFlag } from './network-profile';
+
+syncNetworkDocumentFlag();
+subscribeNetworkProfile(syncNetworkDocumentFlag);
 
 const LandingPage = lazy(() => import('./landing/LandingPage'));
 const LoginRoute = lazy(() => import('./LoginRoute'));

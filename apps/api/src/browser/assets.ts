@@ -58,10 +58,13 @@ export function browserAssets(directory: string, origin: string) {
         statSync(file, { throwIfNoEntry: false })?.isFile()
       ) {
         const isHome = page && path === '/';
+        const saveData =
+          typeof req.headers['save-data'] === 'string' &&
+          req.headers['save-data'].trim().toLowerCase() === 'on';
         const { body, brotli, gzip, etag, brotliEtag, gzipEtag } = staticAsset(
           file,
           origin,
-          isHome,
+          isHome && !saveData,
         );
         const encodingHeader =
           typeof req.headers['accept-encoding'] === 'string' ? req.headers['accept-encoding'] : '';
@@ -71,7 +74,7 @@ export function browserAssets(directory: string, origin: string) {
         reply
           .type(type)
           .header('ETag', activeEtag)
-          .header('Vary', 'Accept-Encoding')
+          .header('Vary', isHome ? 'Accept-Encoding, Save-Data' : 'Accept-Encoding')
           .header('X-Frame-Options', 'DENY')
           .header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)')
           .header(

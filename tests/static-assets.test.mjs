@@ -77,3 +77,65 @@ test('sirve variantes del build y regenera las que no correspondan al contenido'
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('browserAssets omite precarga hero con Save-Data y desactiva caché CDN en el Service Worker', async () => {
+  const { browserAssets } = await import('../apps/api/src/browser/assets.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'alivia-browser-assets-'));
+  try {
+    const html =
+      '<!doctype html><html><head><meta property="og:url" content="/" /></head><body><div id="root"></div></body></html>'.replace(
+        '</head>',
+        '\n  </head>',
+      );
+    writeFileSync(join(dir, 'index.html'), html);
+    writeFileSync(join(dir, 'Home.html'), html);
+    writeFileSync(
+      join(dir, 'alivia-offline-worker.js'),
+      'self.addEventListener("fetch", () => {});',
+    );
+
+    const handler = browserAssets(dir, 'https://alivia-peru.com');
+    function call(url, headers = {}) {
+      const resHeaders = {};
+      let status = 200;
+      let payload;
+      const reply = {
+        type(value) {
+          resHeaders['content-type'] = value;
+          return reply;
+        },
+        header(name, value) {
+          resHeaders[name.toLowerCase()] = value;
+          return reply;
+        },
+        code(value) {
+          status = value;
+          return reply;
+        },
+        send(value) {
+          payload = value;
+          return reply;
+        },
+      };
+      handler({ method: 'GET', url, protocol: 'https', headers }, reply);
+      return { status, headers: resHeaders, payload };
+    }
+
+    const normalHome = call('/');
+    assert.equal(normalHome.status, 200);
+    assert.match(normalHome.payload.toString('utf8'), /alivia-landing-hero-640\.webp/);
+    assert.equal(normalHome.headers.vary, 'Accept-Encoding, Save-Data');
+
+    const saveDataHome = call('/', { 'save-data': 'on' });
+    assert.equal(saveDataHome.status, 200);
+    assert.doesNotMatch(saveDataHome.payload.toString('utf8'), /alivia-landing-hero-640\.webp/);
+    assert.equal(saveDataHome.headers.vary, 'Accept-Encoding, Save-Data');
+
+    const sw = call('/alivia-offline-worker.js');
+    assert.equal(sw.status, 200);
+    assert.equal(sw.headers['cache-control'], 'no-cache, max-age=0, must-revalidate');
+    assert.equal(sw.headers['cdn-cache-control'], 'no-store');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

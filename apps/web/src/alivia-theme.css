@@ -24,6 +24,14 @@
   line-height: 1.55;
   font-weight: 400;
 }
+:root[data-save-data='1'] {
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
 :root {
   --ui-body: clamp(15.5px, 0.22vw + 13px, 17px);
   --ui-label: clamp(14.5px, 0.18vw + 12.2px, 16px);
