@@ -8,6 +8,7 @@ const readWorkspaceMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../src/workspace-query', () => ({
   readWorkspace: readWorkspaceMock,
+  peekWorkspace: vi.fn(() => undefined),
   clearReadCache: vi.fn(),
   invalidateWorkspace: vi.fn(),
 }));

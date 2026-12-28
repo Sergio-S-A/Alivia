@@ -121,6 +121,7 @@
 .unified-login .login-box input {
   inline-size: 100%;
   min-block-size: 48px;
+  padding: 10px 12px;
   font: inherit;
   font-size: max(1rem, 1em);
   border: 1px solid var(--control-border);

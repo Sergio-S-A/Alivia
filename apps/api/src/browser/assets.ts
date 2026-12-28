@@ -27,8 +27,11 @@ export function browserAssets(directory: string, origin: string) {
   if (!existsSync(join(directory, 'index.html')))
     throw new Error('Compila la web con npm run build.');
   const entry = (name: string) => (existsSync(join(directory, name)) ? name : 'index.html');
+  const home = entry('Home.html');
+  const login = entry('Login.html');
   const tracking = entry('PublicTracking.html');
   const movements = entry('PublicTransactions.html');
+  const appShell = entry('App.html');
   const tileOrigin = new URL(process.env.MAP_TILE_URL ?? 'https://tile.openstreetmap.org/').origin;
   const isHttpsOrigin = new URL(origin).protocol === 'https:';
   return (req: FastifyRequest, reply: FastifyReply) => {
@@ -38,11 +41,15 @@ export function browserAssets(directory: string, origin: string) {
         route.test(path) && !/^\/(?:admin\/emergencias|ong\/propuestas)(?:\/|$)/.test(path);
       const relative = !page
         ? path.slice(1)
-        : /^\/rastrear(?:\/|$)/.test(path)
-          ? tracking
-          : path === '/movimientos' || path === '/transacciones'
-            ? movements
-            : 'index.html';
+        : path === '/'
+          ? home
+          : path === '/login'
+            ? login
+            : /^\/rastrear(?:\/|$)/.test(path)
+              ? tracking
+              : path === '/movimientos' || path === '/transacciones'
+                ? movements
+                : appShell;
       const file = join(directory, relative);
       const type = mime[extname(relative)];
       if (
@@ -75,8 +82,11 @@ export function browserAssets(directory: string, origin: string) {
                 ? 'public, max-age=604800, stale-while-revalidate=86400'
                 : relative === 'og-preview.jpg'
                   ? 'public, max-age=86400'
-                  : 'no-cache',
+                  : relative === 'alivia-offline-worker.js'
+                    ? 'no-cache, max-age=0, must-revalidate'
+                    : 'no-cache',
           );
+        if (relative === 'alivia-offline-worker.js') reply.header('CDN-Cache-Control', 'no-store');
         if (isHttpsOrigin || req.protocol === 'https')
           reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         if (type.startsWith('text/html'))

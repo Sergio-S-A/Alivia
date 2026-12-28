@@ -41,7 +41,12 @@ import {
 } from './command-recovery';
 import { api, ApiError, post } from './api';
 import { Alert, Empty, ErrorBox, Link, navigate, prefixes, WorkspaceRefreshContext } from './ui';
-import { readWorkspace, clearReadCache, invalidateWorkspace } from './workspace-query';
+import {
+  readWorkspace,
+  peekWorkspace,
+  clearReadCache,
+  invalidateWorkspace,
+} from './workspace-query';
 import { useWorkspaceUpdates } from './useWorkspaceUpdates';
 import { WorkspacePagination } from './WorkspaceControls';
 const Missing = deferredPage('Missing', () => import('./Missing').then((m) => m.default));
@@ -53,6 +58,7 @@ const PublicAccess = deferredPage('PublicAccess', () =>
   import('./PublicAccess').then((m) => m.default),
 );
 import { isLoginRoute, sessionMatchesGuidedAccess } from './landing/guided-access';
+import { homePathFor, SESSION_NOTICE_KEY } from './landing/home-path';
 import { LocationProvider } from './LocationContext';
 import AliviaLogo from './AliviaLogo';
 import EnvironmentNotice, { EnvironmentProvider } from './EnvironmentNotice';
@@ -179,11 +185,6 @@ function routeRole(path: string) {
 }
 function guidedLoginPathFor(_path: string) {
   return '/login';
-}
-function homePathFor(user: User) {
-  return user.role === 'ADMIN' && user.adminLevel === 'OPERATOR'
-    ? '/admin/comunidades'
-    : `${prefixes[user.role]}/dashboard`;
 }
 const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> = {
   ADMIN: [
@@ -609,12 +610,21 @@ export default function App() {
   const [recoveryLink, setRecoveryLink] = useState<string>();
   const [online, setOnline] = useState(navigator.onLine);
   const [sessionNotice, setSessionNotice] = useState(false);
+  const [slowLoading, setSlowLoading] = useState(false);
   const [toastPaused, setToastPaused] = useState(false);
   const liveSnapshot = useRef<{
     userId: string;
     pendingReceipts: number;
     memberships: number;
   } | null>(null);
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoading(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
   useEffect(() => {
     if (!toast || recoveryLink || toastPaused) return;
     const timer = setTimeout(() => setToast(''), 4500);
@@ -672,7 +682,7 @@ export default function App() {
       previous?.focus({ preventScroll: true });
     };
   }, [menu]);
-  const refresh = useCallback(async () => {
+  const runRefresh = useCallback(async (options?: { background?: boolean }) => {
     const current = window.location.pathname;
     if (current === '/comuna/comunidad') {
       navigate(`/comuna/perfil${window.location.search}${window.location.hash}`, true);
@@ -705,8 +715,14 @@ export default function App() {
         return;
       }
       const screen = current + window.location.search;
+      const endpoint = `/api/workspace?screen=${encodeURIComponent(screen)}`;
+      const cached = options?.background ? undefined : peekWorkspace<Data>(endpoint);
+      if (cached) {
+        setData((prev) => (prev && prev.user.id !== cached.user.id ? prev : cached));
+        setLoading(false);
+      }
       const [result] = await Promise.all([
-        readWorkspace<Data>(`/api/workspace?screen=${encodeURIComponent(screen)}`),
+        readWorkspace<Data>(endpoint, options),
         preloadScreen(current),
       ]);
       if (
@@ -751,6 +767,11 @@ export default function App() {
         const current = window.location.pathname;
         if (routeRole(current) || current === '/acceso-denegado') {
           setSessionNotice(true);
+          try {
+            sessionStorage.setItem(SESSION_NOTICE_KEY, '1');
+          } catch {
+            /* Optional session notice flag. */
+          }
           navigate(guidedLoginPathFor(current), true);
         }
       } else if (e instanceof ApiError && e.status === 403) {
@@ -774,6 +795,11 @@ export default function App() {
             clearReadCache();
             setData(null);
             setSessionNotice(true);
+            try {
+              sessionStorage.setItem(SESSION_NOTICE_KEY, '1');
+            } catch {
+              /* Optional session notice flag. */
+            }
             navigate(guidedLoginPathFor(current), true);
           } else setError(sessionError);
         }
@@ -785,6 +811,8 @@ export default function App() {
       }
     }
   }, []);
+  const refresh = useCallback(() => runRefresh(), [runRefresh]);
+  const backgroundRefresh = useCallback(() => runRefresh({ background: true }), [runRefresh]);
   useEffect(() => {
     void refresh();
   }, [refresh, path, search, online]);
@@ -806,7 +834,7 @@ export default function App() {
   useWorkspaceUpdates(
     data?.workspace.screen === currentScreen ? currentScreen : null,
     userId ? `${owner}:${workspace}` : undefined,
-    refresh,
+    backgroundRefresh,
     () => !inFlight.current && !refreshing,
   );
   useEffect(() => {
@@ -1066,10 +1094,15 @@ export default function App() {
   const onProtectedRoute = Boolean(routeRole(path) || path === '/acceso-denegado');
   if (loading || (!data && !error && onProtectedRoute))
     return (
-      <div className="loading-screen">
+      <div className="loading-screen" role="status" aria-live="polite">
         <Brand vertical />
         <Loader2 className="spin" />
         <p>Preparando tu espacio…</p>
+        {slowLoading && (
+          <p className="loading-slow-hint">
+            La conexión está lenta. Seguimos intentando sin cerrar tu sesión.
+          </p>
+        )}
       </div>
     );
   if (!data && error instanceof PageLoadError)

@@ -8,7 +8,7 @@ const compile = (source) =>
     ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }),
   ).toString('base64');
 const api = compile(readFileSync(new URL('../apps/web/src/api.ts', import.meta.url), 'utf8'));
-const { cachedRead, clearReadCache, invalidateWorkspace } = await import(
+const { cachedRead, peekReadCache, clearReadCache, invalidateWorkspace } = await import(
   compile(
     readFileSync(new URL('../apps/web/src/read-cache.ts', import.meta.url), 'utf8').replace(
       "'./api'",
@@ -98,6 +98,29 @@ test('mover el mapa cancela la consulta anterior sin bloquear la siguiente', asy
     await assert.rejects(old, (error) => error.name === 'AbortError');
     assert.equal(next.viewport, 'new');
     assert.equal(calls, 2);
+  } finally {
+    clearReadCache();
+    globalThis.fetch = original;
+  }
+});
+
+test('peekReadCache lee snapshot en memoria y cachedRead propaga priority low en segundo plano', async () => {
+  const original = globalThis.fetch;
+  let seenPriority;
+  try {
+    clearReadCache();
+    assert.equal(peekReadCache('/api/workspace?screen=%2Fcomuna%2Fdashboard'), undefined);
+    globalThis.fetch = async (_, options) => {
+      seenPriority = options.priority;
+      return new Response('{"ok":true}', { headers: { ETag: '"p1"' } });
+    };
+    const data = await cachedRead('/api/workspace?screen=%2Fcomuna%2Fdashboard', 0, undefined, {
+      priority: 'low',
+    });
+    assert.equal(seenPriority, 'low');
+    assert.deepEqual(peekReadCache('/api/workspace?screen=%2Fcomuna%2Fdashboard'), data);
+    invalidateWorkspace();
+    assert.equal(peekReadCache('/api/workspace?screen=%2Fcomuna%2Fdashboard'), undefined);
   } finally {
     clearReadCache();
     globalThis.fetch = original;

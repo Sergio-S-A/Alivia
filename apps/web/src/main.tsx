@@ -3,40 +3,35 @@ import './measurement';
 import ReactDOM from 'react-dom/client';
 import './alivia-theme.css';
 import './base.css';
-import LandingPage from './landing/LandingPage';
 import { PageBoundary, PageRecovery } from './PageRecovery';
 import { getLocationRoute, subscribeLocation } from './navigation';
 import PublicRoute from './PublicRoute';
 import { isPublicTransparencyPath } from './public-route';
+import { isLoginRoute } from './landing/guided-access';
+import { loadAppShell, preloadAppWorkspace } from './app-preload';
 
-const AppShell = lazy(() => import('./AppShell'));
+const LandingPage = lazy(() => import('./landing/LandingPage'));
+const LoginRoute = lazy(() => import('./LoginRoute'));
+const AppShell = lazy(loadAppShell);
 
-let storageReady: Promise<void> | undefined;
+const SLOW_LOAD_NOTICE_MS = 4000;
 
-function ensureOperationalStorage() {
-  if (!storageReady) {
-    storageReady = Promise.all([import('./operational-storage'), import('./command-recovery')])
-      .then(
-        async ([
-          { initializeOperationalStorage, operationalStorage },
-          { configureCommandStorage },
-        ]) => {
-          await initializeOperationalStorage();
-          configureCommandStorage(operationalStorage);
-        },
-      )
-      .catch((error: unknown) => {
-        storageReady = undefined;
-        throw error;
-      });
-  }
-  return storageReady;
-}
+function AppLoadingFallback({ message = 'Cargando Alivía…' }: { message?: string }) {
+  const [slow, setSlow] = useState(false);
 
-function AppLoadingFallback() {
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_LOAD_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="loading-screen" role="status" aria-live="polite">
-      <p>Cargando Alivía…</p>
+      <p>{message}</p>
+      {slow && (
+        <p className="loading-slow-hint">
+          La conexión está lenta. Seguimos cargando sin cerrar tu sesión.
+        </p>
+      )}
     </div>
   );
 }
@@ -48,7 +43,8 @@ function DeferredAppRoute({ pathname }: { pathname: string }) {
   useEffect(() => {
     let active = true;
     setFailed(false);
-    void ensureOperationalStorage()
+    // Download AppShell and initialize local operational storage in parallel.
+    void preloadAppWorkspace()
       .then(() => {
         if (active) setReady(true);
       })
@@ -81,9 +77,26 @@ function RootRouter() {
   const route = useSyncExternalStore(subscribeLocation, getLocationRoute, () => '/');
   const query = route.indexOf('?');
   const pathname = query === -1 ? route : route.slice(0, query);
-  if (pathname === '/') return <LandingPage />;
-  if (isPublicTransparencyPath(pathname))
-    return <PublicRoute path={pathname} search={query === -1 ? '' : route.slice(query)} />;
+  const search = query === -1 ? '' : route.slice(query);
+  if (pathname === '/') {
+    return (
+      <PageBoundary path={pathname}>
+        <Suspense fallback={<AppLoadingFallback />}>
+          <LandingPage />
+        </Suspense>
+      </PageBoundary>
+    );
+  }
+  if (isPublicTransparencyPath(pathname)) return <PublicRoute path={pathname} search={search} />;
+  if (isLoginRoute(pathname)) {
+    return (
+      <PageBoundary path={pathname}>
+        <Suspense fallback={<AppLoadingFallback message="Abriendo acceso…" />}>
+          <LoginRoute search={search} />
+        </Suspense>
+      </PageBoundary>
+    );
+  }
   return <DeferredAppRoute pathname={pathname} />;
 }
 

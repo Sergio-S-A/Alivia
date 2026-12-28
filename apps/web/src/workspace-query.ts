@@ -3,14 +3,23 @@ import {
   cachedRead,
   clearReadCache as clear,
   invalidateWorkspace as invalidate,
+  peekReadCache,
 } from './read-cache';
 
-export async function readWorkspace<T>(path: string): Promise<T> {
+export function peekWorkspace<T>(path: string): T | undefined {
+  return peekReadCache<T>(path);
+}
+
+export async function readWorkspace<T>(
+  path: string,
+  options?: { background?: boolean },
+): Promise<T> {
+  const fetchOptions = options?.background ? ({ priority: 'low' } as const) : undefined;
   try {
-    return await cachedRead<T>(path, 0);
+    return await cachedRead<T>(path, 0, undefined, fetchOptions);
   } catch (error) {
     if (error instanceof ApiError && error.status >= 500) {
-      return cachedRead<T>(path, 0);
+      return cachedRead<T>(path, 0, undefined, fetchOptions);
     }
     throw error;
   }

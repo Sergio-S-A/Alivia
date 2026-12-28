@@ -133,3 +133,87 @@ test('el worker conserva un único documento público y deja fuera API, mapas y 
   assert.equal(emit('/piura-districts.geojson', 'GET', 'cors'), undefined);
   assert.equal(emit('https://mapa.test/tesela.png'), undefined);
 });
+
+test('el worker cae a continuidad tras timeout en red zombi y acota la caché de assets', async () => {
+  const registered = new Map();
+  const origin = 'https://alivia.test';
+  const publicFallback = 'Documento público de continuidad';
+  const assetStore = new Map();
+  let scheduledCallback;
+  const worker = readFileSync(
+    new URL('../apps/web/public/alivia-offline-worker.js', import.meta.url),
+    'utf8',
+  );
+  runInNewContext(worker, {
+    self: {
+      location: { origin },
+      addEventListener: (event, fn) => registered.set(event, fn),
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} },
+    },
+    caches: {
+      open: async (name) =>
+        name === 'alivia-continuidad-v1'
+          ? {
+              add: async () => {},
+              match: async (path) =>
+                path === origin + '/alivia-sin-conexion.html'
+                  ? new Response(publicFallback)
+                  : undefined,
+            }
+          : {
+              match: async (req) => assetStore.get(req.url),
+              put: async (req, res) => {
+                assetStore.set(req.url, res);
+              },
+              keys: async () => [...assetStore.keys()].map((url) => ({ url })),
+              delete: async (req) => assetStore.delete(req.url),
+            },
+      keys: async () => [],
+      delete: async () => true,
+    },
+    Response,
+    Request,
+    URL,
+    setTimeout: (fn) => {
+      scheduledCallback = fn;
+      return 1;
+    },
+    clearTimeout: () => {},
+    fetch: (req) => {
+      if (req.mode === 'navigate') return new Promise(() => {});
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        type: 'basic',
+        clone() {
+          return { ok: true, status: 200, type: 'basic' };
+        },
+      });
+    },
+  });
+
+  let navResponse;
+  registered.get('fetch')({
+    request: { url: new URL('/login', origin).href, method: 'GET', mode: 'navigate' },
+    respondWith: (value) => {
+      navResponse = value;
+    },
+  });
+  scheduledCallback();
+  assert.equal(await (await navResponse).text(), publicFallback);
+
+  for (let i = 0; i < 65; i++) {
+    let assetPromise;
+    registered.get('fetch')({
+      request: { url: `${origin}/assets/chunk-${i}.js`, method: 'GET', mode: 'cors' },
+      respondWith: (value) => {
+        assetPromise = value;
+      },
+    });
+    await assetPromise;
+  }
+  assert.equal(assetStore.size, 60);
+  assert.equal(assetStore.has(`${origin}/assets/chunk-0.js`), false);
+  assert.equal(assetStore.has(`${origin}/assets/chunk-64.js`), true);
+});

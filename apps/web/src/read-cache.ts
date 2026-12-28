@@ -21,7 +21,15 @@ export function invalidateWorkspace() {
       entries.delete(key);
     }
 }
-export async function cachedRead<T>(path: string, maxAge = 0, signal?: AbortSignal): Promise<T> {
+export function peekReadCache<T>(path: string): T | undefined {
+  return entries.get(path)?.value as T | undefined;
+}
+export async function cachedRead<T>(
+  path: string,
+  maxAge = 0,
+  signal?: AbortSignal,
+  options?: { priority?: 'high' | 'low' },
+): Promise<T> {
   if (signal?.aborted) throw new DOMException('Consulta sustituida.', 'AbortError');
   const cached = entries.get(path);
   if (cached && maxAge && Date.now() - cached.at < maxAge) return cached.value as T;
@@ -30,14 +38,16 @@ export async function cachedRead<T>(path: string, maxAge = 0, signal?: AbortSign
   const promise = (async () => {
     let response: Response;
     try {
-      response = await fetch(path, {
+      const requestInit: RequestInit & { priority?: 'high' | 'low' } = {
         credentials: 'same-origin',
         cache: 'no-store',
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(25000)])
           : AbortSignal.timeout(25000),
         headers: cached?.etag ? { 'If-None-Match': cached.etag } : {},
-      });
+        ...(options?.priority ? { priority: options.priority } : {}),
+      };
+      response = await fetch(path, requestInit);
     } catch {
       if (signal?.aborted) throw new DOMException('Consulta sustituida.', 'AbortError');
       throw new ApiError(
