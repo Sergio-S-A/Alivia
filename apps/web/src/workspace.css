@@ -891,13 +891,13 @@
   }
 
   .mobile-bar > .mobile-menu {
-    width: auto;
+    width: 40px;
     min-width: 40px;
+    height: 40px;
     min-height: 40px;
     flex: 0 0 auto;
-    gap: 5px;
-    padding: 6px 10px;
-    font-size: 0.8125rem;
+    padding: 0;
+    justify-content: center;
   }
 
   .page-heading {

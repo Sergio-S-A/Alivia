@@ -204,8 +204,8 @@ const nav: Record<Role, { path: string; label: string; icon: typeof Truck }[]> =
   ],
   ONG: [
     { path: '/ong/dashboard', label: 'Inicio', icon: LayoutDashboard },
-    { path: '/ong/solicitudes', label: 'Solicitudes', icon: HandHeart },
-    { path: '/ong/despachos', label: 'Seguimiento', icon: Truck },
+    { path: '/ong/solicitudes', label: 'Atender', icon: HandHeart },
+    { path: '/ong/despachos', label: 'Entregas', icon: Truck },
     { path: '/ong/inventario', label: 'Inventario', icon: Boxes },
     { path: '/ong/equipo', label: 'Equipo', icon: Users },
     { path: '/ong/perfil', label: 'Perfil', icon: UserCircle },
@@ -390,7 +390,7 @@ function MobileBottomNav({ data, path }: { data: Data; path: string }) {
             : [{ path: '/comuna/solicitudes', label: 'Solicitudes', icon: ClipboardList }]),
           {
             path: '/comuna/recepciones',
-            label: 'Entregas',
+            label: 'Recepciones',
             icon: PackageCheck,
             count: data.workspace.summary.pendingReceipts,
           },
@@ -410,7 +410,7 @@ function MobileBottomNav({ data, path }: { data: Data; path: string }) {
             { path: '/ong/despachos', label: 'Entregas', icon: Truck },
             {
               path: '/ong/inventario',
-              label: 'Stock',
+              label: 'Inventario',
               icon: Boxes,
               match: (p) => p.startsWith('/ong/inventario') || p === '/ong/almacenes',
             },
@@ -1177,13 +1177,15 @@ export default function App() {
               <AliviaLogo />
               <SessionIdentity data={data} />
               <button
+                type="button"
                 className="mobile-menu btn secondary"
                 onClick={() => setMenu(true)}
+                aria-label="Abrir menú"
+                title="Abrir menú"
                 aria-expanded={menu}
                 aria-controls="navigation-panel"
               >
-                <Menu size={17} aria-hidden="true" />
-                Menú
+                <Menu size={19} aria-hidden="true" />
               </button>
               <EnvironmentNotice />
             </header>
