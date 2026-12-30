@@ -28,6 +28,7 @@ import {
 } from '../infra/read-cache.ts';
 import type { ObjectStorage } from '../infra/storage.ts';
 import * as identity from '../modules/identity/repository.ts';
+import * as notifications from '../modules/notifications/repository.ts';
 import { idempotent } from '../modules/audit/repository.ts';
 import { queryAdminActivity } from '../modules/audit/activity.ts';
 import {
@@ -752,6 +753,44 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       };
     },
   );
+  app.get('/api/notifications/summary', rate(120), async (request, reply) => {
+    const actor = await useActor(request);
+    reply.header('Cache-Control', 'no-store');
+    return readOnly(pool, (db) => notifications.getNotificationSummary(db, actor));
+  });
+  app.get('/api/notifications', rate(60), async (request, reply) => {
+    const actor = await useActor(request);
+    const { limit } = browserInput(
+      z.object({ limit: z.coerce.number().int().min(1).max(50).optional().default(25) }),
+      request.query,
+    );
+    reply.header('Cache-Control', 'no-store');
+    return readOnly(pool, (db) => notifications.listNotifications(db, actor, limit));
+  });
+  app.post('/api/notifications/:id/read', rate(120), async (request) => {
+    const actor = await useActor(request);
+    const { id } = browserInput(z.object({ id: c.uuid }), request.params);
+    return notifications.markNotificationRead(pool, actor, id);
+  });
+  app.post('/api/notifications/read-all', rate(60), async (request) => {
+    const actor = await useActor(request);
+    return notifications.markAllNotificationsRead(pool, actor);
+  });
+  app.get('/api/account/notification-preferences', rate(60), async (request, reply) => {
+    const actor = await useActor(request);
+    reply.header('Cache-Control', 'no-store');
+    return readOnly(pool, (db) => notifications.getNotificationPreferences(db, actor));
+  });
+  app.post('/api/account/notification-preferences', rate(30), async (request) => {
+    const actor = await useActor(request);
+    const body = browserInput(notifications.updateNotificationPreferencesSchema, request.body);
+    const preferences = await notifications.saveNotificationPreferences(pool, actor, body);
+    return {
+      ok: true,
+      preferences,
+      message: 'Preferencias de notificaciones guardadas.',
+    };
+  });
   app.get('/api/workspace', async (request, reply) => {
     const { screen } = browserInput(
       z.object({ screen: z.string().max(1200).optional() }),
@@ -804,6 +843,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       );
     }
     let committedActor: Actor | undefined;
+    let newlyExecuted = false;
     const saved = await transaction(pool, async (db) => {
       const currentToken = token(request);
       const actor = await identity.readSession(db, currentToken, true);
@@ -818,8 +858,9 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
         actor,
         key,
         { transport: 'web', type, payload, workspace: workspace(actor) },
-        () =>
-          browserCommand(
+        () => {
+          newlyExecuted = true;
+          return browserCommand(
             db,
             actor,
             currentToken!,
@@ -828,10 +869,24 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
             secret,
             storage,
             preconfirmedEvidenceIds,
-          ),
+          );
+        },
       );
     });
     invalidatePublic();
+    if (committedActor && newlyExecuted) {
+      try {
+        await notifications.dispatchActionNotifications(
+          pool,
+          committedActor,
+          type,
+          payload as Record<string, unknown>,
+          saved as Record<string, unknown>,
+        );
+      } catch (err) {
+        request.log.warn({ err, type }, 'Fallo no bloqueante al generar notificaciones');
+      }
+    }
     if (
       committedActor &&
       isInvitationCommand(type) &&

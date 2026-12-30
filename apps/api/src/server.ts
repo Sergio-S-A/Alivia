@@ -25,6 +25,7 @@ try {
     EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0013_public_code_aliases.sql')
     AND EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0014_national_territory.sql')
     AND EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0015_national_scale.sql')
+    AND EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0016_notifications.sql')
     AND has_table_privilege('logistics.public_code_aliases','SELECT')
     AND has_sequence_privilege('logistics.request_code_seq','USAGE,UPDATE')
     AND has_sequence_privilege('logistics.dispatch_code_seq','USAGE,UPDATE') AS ready`);

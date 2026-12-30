@@ -1836,3 +1836,592 @@ test(
     }
   },
 );
+
+test(
+  'notificaciones in-app: ciclo completo multi-rol, preferencias territoriales, lectura e idempotencia',
+  { skip: !databaseUrl },
+  async () => {
+    const url = new URL(databaseUrl!);
+    const tempDb = 'alivia_notif_' + randomUUID().replaceAll('-', '').slice(0, 16);
+    const system = connect(url.href, { max: 2 });
+    await system.query('CREATE DATABASE ' + tempDb);
+    url.pathname = '/' + tempDb;
+    const pool = connect(url.href, { max: 4 });
+    await migrate(pool);
+    const setupToken = 'setup-notif-' + randomUUID();
+    const secret = 'notif-secret-' + randomUUID();
+    const app = await buildApp({
+      pool,
+      origin: 'http://127.0.0.1:4191',
+      invitationSecret: secret,
+      setupToken,
+      adminUsername: 'root_notif',
+    });
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      String(res.headers['set-cookie'] ?? '').split(';')[0];
+    const action = (
+      cookie: string,
+      type: string,
+      payload: Record<string, unknown>,
+      reqId = randomUUID(),
+    ) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie, 'x-request-id': reqId },
+        payload: { type, payload },
+      });
+    const listNotifs = async (cookie: string) => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/notifications?limit=25',
+        headers: { cookie },
+      });
+      assert.equal(res.statusCode, 200);
+      return res.json() as {
+        unreadCount: number;
+        items: {
+          id: string;
+          category: string;
+          tone: string;
+          title: string;
+          body: string;
+          href: string;
+          readAt: string | null;
+        }[];
+      };
+    };
+    const summaryNotifs = async (cookie: string) => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/notifications/summary',
+        headers: { cookie },
+      });
+      assert.equal(res.statusCode, 200);
+      return res.json() as {
+        unreadCount: number;
+        latestId: string | null;
+        latestAt: string | null;
+      };
+    };
+    try {
+      const deptsRes = await app.inject({ method: 'GET', url: '/api/territory/departments' });
+      const catalogVersion = deptsRes.json().metadata.version as string;
+      const piuraArea = {
+        countryCode: 'PE',
+        departmentCode: '20',
+        provinceCode: '2001',
+        districtCode: '200101',
+        catalogVersion,
+      };
+      const cuscoArea = {
+        countryCode: 'PE',
+        departmentCode: '08',
+        provinceCode: '0801',
+        districtCode: '080101',
+        catalogVersion,
+      };
+
+      // 1. Admin setup
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { token: setupToken, name: 'Admin Notif', password: 'PasswordNotifAdmin2026!' },
+      });
+      assert.equal(setupRes.statusCode, 200);
+      const adminCookie = cookieOf(setupRes);
+
+      // 2. Register COM Piura, ONG Piura, ONG Cusco, BRI Piura, BRI 2 Piura, and rejected COM
+      const register = async (
+        name: string,
+        username: string,
+        accessType: 'COM' | 'ONG' | 'BRI',
+      ) => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/register',
+          payload: { name, username, password: 'PasswordNotif123!', accessType },
+        });
+        assert.equal(res.statusCode, 200);
+        return cookieOf(res);
+      };
+      const comCookie = await register('Líder Piura', 'com_piura_n', 'COM');
+      const rejectedComCookie = await register('Líder Observada', 'com_obs_n', 'COM');
+      const ongPiuraCookie = await register('ONG Piura', 'ong_piura_n', 'ONG');
+      const ongCuscoCookie = await register('ONG Cusco', 'ong_cusco_n', 'ONG');
+      const bri1Cookie = await register('Brigada 1', 'bri1_piura_n', 'BRI');
+      const bri2Cookie = await register('Brigada 2', 'bri2_piura_n', 'BRI');
+
+      const admCom = await action(comCookie, 'SUBMIT_COMMUNITY', {
+        name: 'Avifap Piura',
+        administrativeArea: piuraArea,
+        position: [-5.1945, -80.6328],
+        reference: 'Plaza de Armas Piura',
+        locationConfirmed: true,
+        population: 180,
+      });
+      assert.equal(admCom.statusCode, 200);
+      const admRejected = await action(rejectedComCookie, 'SUBMIT_COMMUNITY', {
+        name: 'Comunidad Incompleta',
+        administrativeArea: piuraArea,
+        position: [-5.1945, -80.6328],
+        reference: 'Piura',
+        locationConfirmed: true,
+      });
+      assert.equal(admRejected.statusCode, 200);
+
+      const admOngPiura = await action(ongPiuraCookie, 'SUBMIT_NGO', {
+        name: 'Abbacol Perú',
+        administrativeArea: piuraArea,
+        contact: '999000111',
+      });
+      const admOngCusco = await action(ongCuscoCookie, 'SUBMIT_NGO', {
+        name: 'Andes Solidarios Cusco',
+        administrativeArea: cuscoArea,
+        contact: '999000222',
+      });
+      const admBri1 = await action(bri1Cookie, 'SUBMIT_BRIGADE', {
+        name: 'Brigada Norte 1',
+        administrativeArea: piuraArea,
+        zone: 'Piura',
+        contact: '999000333',
+      });
+      const admBri2 = await action(bri2Cookie, 'SUBMIT_BRIGADE', {
+        name: 'Brigada Norte 2',
+        administrativeArea: piuraArea,
+        zone: 'Castilla',
+        contact: '999000444',
+      });
+
+      // Admin received pending admission notifications
+      const adminNotifs = await listNotifs(adminCookie);
+      assert.equal(adminNotifs.unreadCount, 6);
+      assert.ok(
+        adminNotifs.items.some(
+          (n) => n.category === 'admissions' && n.body.includes('Avifap Piura'),
+        ),
+      );
+
+      // Admin approves active orgs and observes rejected community
+      assert.equal(
+        (await action(adminCookie, 'REVIEW_ADMISSION', { id: admCom.json().id, approve: true }))
+          .statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(adminCookie, 'REVIEW_ADMISSION', {
+            id: admRejected.json().id,
+            approve: false,
+            reason: 'Falta precisar dirección.',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (await action(adminCookie, 'REVIEW_NGO', { id: admOngPiura.json().id, approve: true }))
+          .statusCode,
+        200,
+      );
+      assert.equal(
+        (await action(adminCookie, 'REVIEW_NGO', { id: admOngCusco.json().id, approve: true }))
+          .statusCode,
+        200,
+      );
+      const revBri1 = await action(adminCookie, 'REVIEW_BRIGADE', {
+        id: admBri1.json().id,
+        approve: true,
+      });
+      const revBri2 = await action(adminCookie, 'REVIEW_BRIGADE', {
+        id: admBri2.json().id,
+        approve: true,
+      });
+      assert.equal(revBri1.statusCode, 200);
+      assert.equal(revBri2.statusCode, 200);
+      const bri2OrgId = revBri2.json().organizationId as string;
+
+      // Applicants got approval/observation notifications
+      const comAfterApproval = await listNotifs(comCookie);
+      assert.ok(
+        comAfterApproval.items.some((n) => n.category === 'accountUpdates' && n.tone === 'success'),
+      );
+      const obsNotifs = await listNotifs(rejectedComCookie);
+      assert.ok(
+        obsNotifs.items.some((n) => n.category === 'accountUpdates' && n.tone === 'warning'),
+      );
+
+      // Mark single notification read + mark-all read for admin
+      const firstAdminNotifId = adminNotifs.items[0].id;
+      const readOne = await app.inject({
+        method: 'POST',
+        url: `/api/notifications/${firstAdminNotifId}/read`,
+        headers: { cookie: adminCookie },
+      });
+      assert.equal(readOne.statusCode, 200);
+      assert.equal(readOne.json().unreadCount, 5);
+      const readAll = await app.inject({
+        method: 'POST',
+        url: '/api/notifications/read-all',
+        headers: { cookie: adminCookie },
+      });
+      assert.equal(readAll.statusCode, 200);
+      assert.equal(readAll.json().unreadCount, 0);
+      assert.equal((await summaryNotifs(adminCookie)).unreadCount, 0);
+
+      // 3. Preferences GET, validation errors (422), and regional scoping for CREATE_REQUEST
+      const ongCuscoPrefsRes = await app.inject({
+        method: 'GET',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+      });
+      assert.equal(ongCuscoPrefsRes.statusCode, 200);
+      assert.equal(ongCuscoPrefsRes.json().ownDepartmentCode, '08');
+      assert.equal(ongCuscoPrefsRes.json().mailChannelAvailable, false);
+      assert.equal(ongCuscoPrefsRes.json().emailEnabled, false);
+
+      const badEmail = await app.inject({
+        method: 'POST',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+        payload: {
+          categories: {},
+          departments: [],
+          emailEnabled: false,
+          emailAddress: 'no-es-correo',
+          emailMode: 'smart',
+        },
+      });
+      assert.equal(badEmail.statusCode, 422);
+
+      const missingEmail = await app.inject({
+        method: 'POST',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+        payload: {
+          categories: {},
+          departments: [],
+          emailEnabled: true,
+          emailAddress: null,
+          emailMode: 'smart',
+        },
+      });
+      assert.equal(missingEmail.statusCode, 422);
+
+      // Request #1 in Piura (idempotent retry must NOT duplicate)
+      const reqIdempotencyKey = randomUUID();
+      const reqPayload = {
+        lines: [{ productId: 'agua', quantity: 20 }],
+        population: 180,
+        situation: 'Corte de agua tras lluvias',
+        justification: 'Abastecimiento urgente',
+        destinationVersion: 1,
+        destinationConfirmed: true,
+      };
+      const req1 = await action(comCookie, 'CREATE_REQUEST', reqPayload, reqIdempotencyKey);
+      assert.equal(req1.statusCode, 200);
+      const req1Id = req1.json().id as string;
+      const req1Retry = await action(comCookie, 'CREATE_REQUEST', reqPayload, reqIdempotencyKey);
+      assert.equal(req1Retry.statusCode, 200);
+
+      // ONG Piura receives 1 newRequests notification; ONG Cusco receives 0 (different department)
+      const ongPiuraNotifs = await listNotifs(ongPiuraCookie);
+      assert.equal(ongPiuraNotifs.items.filter((n) => n.category === 'newRequests').length, 1);
+      const ongCuscoBefore = await listNotifs(ongCuscoCookie);
+      assert.equal(ongCuscoBefore.items.filter((n) => n.category === 'newRequests').length, 0);
+
+      // ONG Cusco switches preference to ALL Peru -> receives notification for Request #2 in Piura
+      const saveAllPeru = await app.inject({
+        method: 'POST',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+        payload: {
+          categories: { newRequests: true },
+          departments: ['ALL'],
+          emailEnabled: false,
+          emailAddress: null,
+          emailMode: 'smart',
+        },
+      });
+      assert.equal(saveAllPeru.statusCode, 200);
+      assert.deepEqual(saveAllPeru.json().preferences.departments, ['ALL']);
+
+      const req2 = await action(comCookie, 'CREATE_REQUEST', {
+        lines: [{ productId: 'frazada', quantity: 10 }],
+        population: 180,
+        situation: 'Lluvias nocturnas',
+        justification: 'Abrigo para familias',
+        destinationVersion: 1,
+        destinationConfirmed: true,
+      });
+      assert.equal(req2.statusCode, 200);
+      const req2Id = req2.json().id as string;
+
+      const ongCuscoAfter = await listNotifs(ongCuscoCookie);
+      assert.equal(ongCuscoAfter.items.filter((n) => n.category === 'newRequests').length, 1);
+
+      // 4. Full logistics notification cycle on req1 (commit -> prepare -> claim -> withdraw -> incident -> resume -> handoff -> return -> accept return -> arrive -> receive partial/diff -> authorize replacement)
+      const whRes = await action(ongPiuraCookie, 'SAVE_WAREHOUSE', {
+        name: 'Almacén Piura Centro',
+        position: [-5.192, -80.629],
+        reference: 'Av. Grau Piura',
+        locationConfirmed: true,
+      });
+      assert.equal(whRes.statusCode, 200);
+      const whId = whRes.json().id as string;
+
+      assert.equal(
+        (
+          await action(ongPiuraCookie, 'ADD_STOCK_BATCH', {
+            warehouseId: whId,
+            items: [
+              { productId: 'agua', quantity: 100, expiry: '2028-12-31' },
+              { productId: 'frazada', quantity: 50, expiry: null },
+            ],
+          })
+        ).statusCode,
+        200,
+      );
+
+      const commit1 = await action(ongPiuraCookie, 'COMMIT_SUPPORT', {
+        id: req1Id,
+        version: 1,
+        warehouseId: whId,
+        lines: [{ productId: 'agua', quantity: 20 }],
+      });
+      assert.equal(commit1.statusCode, 200);
+      const assignment1Id = commit1.json().id as string;
+
+      const prep1 = await action(ongPiuraCookie, 'PREPARE_DELIVERY', {
+        id: assignment1Id,
+        version: 1,
+        confirmed: true,
+      });
+      assert.equal(prep1.statusCode, 200);
+
+      // Community notified of commit & prepare; Brigade 1 notified of available pickup
+      const comAfterPrep = await listNotifs(comCookie);
+      assert.ok(comAfterPrep.items.some((n) => n.title.includes('Apoyo comprometido')));
+      assert.ok(comAfterPrep.items.some((n) => n.title.includes('Ayuda lista para recojo')));
+      const bri1AfterPrep = await listNotifs(bri1Cookie);
+      assert.ok(bri1AfterPrep.items.some((n) => n.category === 'availablePickups'));
+
+      const claim1 = await action(bri1Cookie, 'CLAIM_DELIVERY', {
+        id: assignment1Id,
+        version: 2,
+        capacityConfirmed: true,
+      });
+      assert.equal(claim1.statusCode, 200);
+      const dispatch1Id = claim1.json().id as string;
+
+      assert.equal(
+        (
+          await action(bri1Cookie, 'VERIFY_ROUTE', {
+            id: dispatch1Id,
+            version: 1,
+            available: true,
+            source: 'Verificación de campo antes del retiro',
+            location: 'Av. Grau Piura',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'WITHDRAW', {
+            id: dispatch1Id,
+            version: 2,
+            complete: true,
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'DISPATCH_INCIDENT', {
+            id: dispatch1Id,
+            version: 3,
+            kind: 'RUTA_BLOQUEADA',
+            reason: 'Puente inundado temporalmente',
+            location: 'Puente Sánchez Cerro',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'OFFER_HANDOFF', {
+            id: dispatch1Id,
+            version: 4,
+            brigadeId: bri2OrgId,
+            reason: 'Necesitamos apoyo con camioneta 4x4',
+            location: 'Puente Sánchez Cerro',
+          })
+        ).statusCode,
+        200,
+      );
+      const bri2Notifs = await listNotifs(bri2Cookie);
+      assert.ok(bri2Notifs.items.some((n) => n.category === 'handoffs' && n.tone === 'urgent'));
+
+      assert.equal(
+        (
+          await action(bri1Cookie, 'VERIFY_ROUTE', {
+            id: dispatch1Id,
+            version: 5,
+            available: true,
+            source: 'Policía de tránsito confirmó paso libre',
+            location: 'Av. Grau',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'RESUME_DISPATCH', {
+            id: dispatch1Id,
+            version: 6,
+            reason: 'Vía despejada',
+            location: 'Av. Grau',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'REQUEST_RETURN', {
+            id: dispatch1Id,
+            version: 7,
+            reason: 'Sobró 2 bidones sin entregar',
+            location: 'Almacén Piura Centro',
+            lines: [{ productId: 'agua', quantity: 2 }],
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(ongPiuraCookie, 'ACCEPT_RETURN', {
+            id: dispatch1Id,
+            version: 8,
+            reason: 'Bidones recibidos intactos en almacén',
+          })
+        ).statusCode,
+        200,
+      );
+      assert.equal(
+        (
+          await action(bri1Cookie, 'ARRIVE', {
+            id: dispatch1Id,
+            version: 9,
+            location: 'Plaza de Armas Piura',
+          })
+        ).statusCode,
+        200,
+      );
+      // Partial then final receipt with 1 damaged unit -> triggers replacement authorization
+      const rxPartial = await action(comCookie, 'RECEIVE', {
+        id: dispatch1Id,
+        version: 0,
+        final: false,
+        observation: 'Conteo inicial',
+        lines: [{ productId: 'agua', conforming: 10, missing: 0, damaged: 0, wrong: 0 }],
+      });
+      assert.equal(rxPartial.statusCode, 200);
+      const rxFinal = await action(comCookie, 'RECEIVE', {
+        id: dispatch1Id,
+        version: 1,
+        final: true,
+        observation: '1 bidón roto en traslado',
+        lines: [
+          {
+            productId: 'agua',
+            conforming: 7,
+            missing: 0,
+            damaged: 1,
+            wrong: 0,
+            reason: 'Bidón rajado',
+          },
+        ],
+      });
+      assert.equal(rxFinal.statusCode, 200);
+      const receiptId = rxFinal.json().receiptId as string;
+      const authRep = await action(comCookie, 'AUTHORIZE_REPLACEMENT', {
+        id: receiptId,
+        version: 2,
+        reason: 'Se requiere reponer bidón dañado',
+      });
+      assert.equal(authRep.statusCode, 200);
+
+      // Failed withdrawal scenario on req2 -> notifies ONG & COM with RETIRO_IMPOSIBLE
+      const commit2 = await action(ongPiuraCookie, 'COMMIT_SUPPORT', {
+        id: req2Id,
+        version: 1,
+        warehouseId: whId,
+        lines: [{ productId: 'frazada', quantity: 10 }],
+      });
+      assert.equal(commit2.statusCode, 200);
+      const assignment2Id = commit2.json().id as string;
+      assert.equal(
+        (
+          await action(ongPiuraCookie, 'PREPARE_DELIVERY', {
+            id: assignment2Id,
+            version: 1,
+            confirmed: true,
+          })
+        ).statusCode,
+        200,
+      );
+      const claim2 = await action(bri1Cookie, 'CLAIM_DELIVERY', {
+        id: assignment2Id,
+        version: 2,
+        capacityConfirmed: true,
+      });
+      assert.equal(claim2.statusCode, 200);
+      const dispatch2Id = claim2.json().id as string;
+      assert.equal(
+        (
+          await action(bri1Cookie, 'WITHDRAW', {
+            id: dispatch2Id,
+            version: 1,
+            complete: false,
+            lines: [{ productId: 'frazada', quantity: 0 }],
+            reason: 'Almacén cerrado por emergencia local',
+          })
+        ).statusCode,
+        200,
+      );
+
+      // Verify notifications arrived across ONG, BRI, COM
+      const ongFinal = await listNotifs(ongPiuraCookie);
+      assert.ok(ongFinal.items.some((n) => n.title.includes('Traslado asumido')));
+      assert.ok(ongFinal.items.some((n) => n.title.includes('Incidencia en ruta')));
+      assert.ok(ongFinal.items.some((n) => n.title.includes('Devolución solicitada')));
+      assert.ok(ongFinal.items.some((n) => n.title.includes('Reposición autorizada')));
+      assert.ok(ongFinal.items.some((n) => n.title.includes('Retiro imposible')));
+
+      const bri1Final = await listNotifs(bri1Cookie);
+      assert.ok(bri1Final.items.some((n) => n.title.includes('Devolución confirmada')));
+      assert.ok(bri1Final.items.some((n) => n.title.includes('Reposición autorizada')));
+
+      const comFinal = await listNotifs(comCookie);
+      assert.ok(comFinal.items.some((n) => n.title.includes('La brigada llegó al punto')));
+      assert.ok(comFinal.items.some((n) => n.title.includes('Retiro fallido en almacén')));
+
+      // Verify tables live in schema `identity` (compatible with Oracle production alivia_app grants)
+      const schemaCheck = await pool.query<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = 'identity'
+           AND table_name IN ('notifications', 'notification_preferences')
+         ORDER BY table_name`,
+      );
+      assert.deepEqual(
+        schemaCheck.rows.map((r) => r.table_name),
+        ['notification_preferences', 'notifications'],
+      );
+    } finally {
+      await app.close();
+      await pool.end();
+      await system.query('DROP DATABASE IF EXISTS ' + tempDb + ' WITH (FORCE)');
+      await system.end();
+    }
+  },
+);

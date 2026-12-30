@@ -4,12 +4,14 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Data, PageProps, Role } from '../src/types';
 
+const apiMock = vi.hoisted(() => vi.fn());
 const postMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../src/api', async () => {
   const actual = await vi.importActual<typeof import('../src/api')>('../src/api');
   return {
     ...actual,
+    api: apiMock,
     post: postMock,
   };
 });
@@ -59,8 +61,30 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const defaultPrefs = {
+  categories: {
+    newRequests: true,
+    supportUpdates: true,
+    deliveryUpdates: true,
+    incidents: true,
+    availablePickups: true,
+    handoffs: true,
+    admissions: true,
+    accountUpdates: true,
+  },
+  departments: [],
+  ownDepartmentCode: null,
+  ownDepartmentName: null,
+  emailEnabled: false,
+  emailAddress: null,
+  emailMode: 'smart',
+  mailChannelAvailable: false,
+  pushChannelAvailable: false,
+};
+
 describe('ProfilePage cambio de contraseña web', () => {
   it('renderiza perfil de Superadmin con política de 12 caracteres y actualiza contraseña', async () => {
+    apiMock.mockResolvedValue(defaultPrefs);
     postMock.mockResolvedValue({
       ok: true,
       revokedOtherSessions: 1,
@@ -116,6 +140,7 @@ describe('ProfilePage cambio de contraseña web', () => {
   });
 
   it('muestra error de campo del servidor y enfoca contraseña actual cuando falla', async () => {
+    apiMock.mockResolvedValue(defaultPrefs);
     postMock.mockRejectedValue(
       new ApiError('La contraseña actual no es correcta.', 422, {
         currentPassword: 'La contraseña actual no es correcta.',
@@ -142,6 +167,7 @@ describe('ProfilePage cambio de contraseña web', () => {
   });
 
   it('redirige el foco al primer campo inválido al enviar vacío', () => {
+    apiMock.mockResolvedValue(defaultPrefs);
     render(
       <MemoryRouter>
         <ProfilePage {...makeProps('ADMIN', { adminLevel: 'OPERATOR' })} />

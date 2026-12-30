@@ -56,6 +56,7 @@ import { LocationProvider } from './LocationContext';
 import AliviaLogo from './AliviaLogo';
 import EnvironmentNotice, { EnvironmentProvider } from './EnvironmentNotice';
 import SessionIdentity, { sessionRole } from './SessionIdentity';
+import NotificationBell from './NotificationBell';
 import { workspaceContexts } from './workspace-contexts';
 const OperationCase = deferredPage('OperationCase', () =>
   import('./OperationCase').then((m) => m.default),
@@ -1146,6 +1147,7 @@ export default function App() {
             >
               <AliviaLogo />
               <SessionIdentity data={data} />
+              <NotificationBell data={data} />
               <button
                 type="button"
                 className="mobile-menu btn secondary"

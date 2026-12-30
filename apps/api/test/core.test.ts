@@ -290,6 +290,7 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
       '0013_public_code_aliases.sql',
       '0014_national_territory.sql',
       '0015_national_scale.sql',
+      '0016_notifications.sql',
     ],
   );
   await assert.rejects(

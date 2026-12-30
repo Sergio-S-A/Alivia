@@ -6,6 +6,19 @@ import type { Data, Role } from '../src/types';
 
 const readWorkspaceMock = vi.hoisted(() => vi.fn());
 
+vi.mock('../src/api', async () => {
+  const actual = await vi.importActual<typeof import('../src/api')>('../src/api');
+  return {
+    ...actual,
+    api: vi.fn(async (path: string) =>
+      path.startsWith('/notifications/summary')
+        ? { unreadCount: 0, latestId: null, latestAt: null }
+        : { unreadCount: 0, items: [] },
+    ),
+    post: vi.fn(async () => ({ ok: true, unreadCount: 0 })),
+  };
+});
+
 vi.mock('../src/workspace-query', () => ({
   readWorkspace: readWorkspaceMock,
   peekWorkspace: vi.fn(() => undefined),
