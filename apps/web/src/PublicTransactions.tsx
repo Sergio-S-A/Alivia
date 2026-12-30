@@ -18,6 +18,7 @@ import Wordmark from './landing/Wordmark';
 import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
+import { PERU_DEPARTMENTS, departmentLabel } from './peru-departments';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   datePresets,
@@ -520,11 +521,12 @@ export default function PublicTransactions({ search }: { search: string }) {
   }
 
   const hasSearch = Boolean(filters.q);
+  const hasDepartment = Boolean(filters.department);
   const hasDate = Boolean(filters.from || filters.to);
   const hasCustomSort = filters.sort !== 'recent';
   const hasCategory = filters.category !== 'all';
-  const hasAnyFilter = hasSearch || hasDate || hasCategory || hasCustomSort;
-  const toolsCount = (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
+  const hasAnyFilter = hasSearch || hasDepartment || hasDate || hasCategory || hasCustomSort;
+  const toolsCount = (hasDepartment ? 1 : 0) + (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
   const dateChip = formatDateRangeChip(filters.from, filters.to);
   const activePreset = detectDatePreset(filters.from, filters.to);
 
@@ -534,6 +536,7 @@ export default function PublicTransactions({ search }: { search: string }) {
   const buildExportUrl = (format: 'xlsx' | 'pdf' | 'csv') => {
     const params = new URLSearchParams({ format });
     if (filters.category !== 'all') params.set('category', filters.category);
+    if (filters.department) params.set('department', filters.department);
     if (filters.q) params.set('q', filters.q);
     if (filters.sort !== 'recent') params.set('sort', filters.sort);
     if (filters.from) params.set('from', filters.from);
@@ -697,6 +700,9 @@ export default function PublicTransactions({ search }: { search: string }) {
                   {hasSearch ? 'Resultados' : 'Movimientos'}
                   {data && <span className="rt-count"> ({num(data.pagination.total)})</span>}
                 </h2>
+                {hasDepartment && (
+                  <span className="rt-filter-chip">{departmentLabel(filters.department)}</span>
+                )}
                 {hasSearch && <span className="rt-filter-chip rt-search-chip">«{filters.q}»</span>}
               </div>
 
@@ -715,6 +721,22 @@ export default function PublicTransactions({ search }: { search: string }) {
                 )}
 
                 <div className="rt-desktop-tools">
+                  <label className="rt-select-field">
+                    <span>Departamento</span>
+                    <select
+                      aria-label="Filtrar movimientos por departamento"
+                      value={filters.department}
+                      onChange={(event) => change({ department: event.target.value })}
+                    >
+                      <option value="">Todo el Perú</option>
+                      {PERU_DEPARTMENTS.map((dept) => (
+                        <option key={dept.code} value={dept.code}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
                   <label className="rt-select-field">
                     <span>Orden</span>
                     <select
@@ -951,6 +973,24 @@ export default function PublicTransactions({ search }: { search: string }) {
                   >
                     <X size={18} aria-hidden="true" />
                   </button>
+                </div>
+
+                <div className="rt-sheet-section">
+                  <label className="rt-select-field">
+                    <span>Departamento</span>
+                    <select
+                      aria-label="Filtrar movimientos por departamento"
+                      value={filters.department}
+                      onChange={(event) => change({ department: event.target.value })}
+                    >
+                      <option value="">Todo el Perú</option>
+                      {PERU_DEPARTMENTS.map((dept) => (
+                        <option key={dept.code} value={dept.code}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
 
                 <div className="rt-sheet-section">

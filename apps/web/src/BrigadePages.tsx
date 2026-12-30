@@ -27,6 +27,8 @@ import {
   tabKeys,
 } from './ui';
 import { useWorkspaceFilter } from './WorkspaceControls';
+import { AdminDepartmentFilter } from './RegionScopeBar';
+import { departmentLabel } from './peru-departments';
 import { AddPersonalAccess } from './IdentityPages';
 import { AccountStatus, isRootAdmin } from './IdentityFields';
 import {
@@ -133,7 +135,7 @@ export function BrigadeAdmissionPage(p: PageProps) {
             <Alert tone="warning">El registro anterior fue rechazado: {last.reason}</Alert>
           )}
           <BrigadeFields
-            piuraOnly
+            territoryRequired
             key={pending?.id ?? last?.id ?? 'new'}
             initial={last?.state === 'REJECTED' ? last.profile : undefined}
             draftKey={`${p.data.user.id}:brigade-admission`}
@@ -424,13 +426,25 @@ export function BrigadeTeam(p: PageProps) {
   );
 }
 export function AdminBrigades(p: PageProps) {
-  const pending = p.data.brigadeAdmissions?.filter((a) => a.state === 'PENDING') ?? [],
+  const [department, setDepartment] = useWorkspaceFilter('department', '');
+  const matchesDept = (code?: string) => !department || code === department;
+  const pending =
+      p.data.brigadeAdmissions?.filter(
+        (a) => a.state === 'PENDING' && matchesDept(a.profile?.administrativeArea?.departmentCode),
+      ) ?? [],
     history =
       p.data.brigadeAdmissions
-        ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
+        ?.filter(
+          (a) =>
+            ['APPROVED', 'REJECTED'].includes(a.state) &&
+            matchesDept(a.profile?.administrativeArea?.departmentCode),
+        )
         .slice()
         .reverse() ?? [];
-  const registeredCount = p.data.brigades.length;
+  const filteredBrigades = p.data.brigades.filter((b) =>
+    matchesDept(b.administrativeArea?.departmentCode),
+  );
+  const registeredCount = filteredBrigades.length;
   const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
   const [tab, setTab] = useWorkspaceFilter('tab', defaultTab),
     current = ['pending', 'registered', 'invitations', 'history'].includes(tab) ? tab : defaultTab;
@@ -444,8 +458,11 @@ export function AdminBrigades(p: PageProps) {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const rows = current === 'pending' ? pending : history;
-  const safeBrigadePage = Math.min(page, Math.max(1, Math.ceil(p.data.brigades.length / pageSize)));
-  const visibleBrigades = p.data.brigades.slice(
+  const safeBrigadePage = Math.min(
+    page,
+    Math.max(1, Math.ceil(filteredBrigades.length / pageSize)),
+  );
+  const visibleBrigades = filteredBrigades.slice(
     (safeBrigadePage - 1) * pageSize,
     safeBrigadePage * pageSize,
   );
@@ -466,8 +483,12 @@ export function AdminBrigades(p: PageProps) {
       ? [
           formatPlace(brigade.administrativeArea.districtName),
           formatPlace(brigade.administrativeArea.provinceName),
+          departmentLabel(
+            brigade.administrativeArea.departmentCode,
+            formatPlace(brigade.administrativeArea.departmentName),
+          ),
         ]
-          .filter(Boolean)
+          .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
           .join(' · ')
       : formatPlace(brigade?.zone) || brigade?.zone;
   function showDetails(id: string) {
@@ -510,6 +531,14 @@ export function AdminBrigades(p: PageProps) {
       />
       <ErrorBox error={error} reveal={!profile} />
       <AdminAccessNavigation active="brigadas" />
+      <AdminDepartmentFilter
+        value={department}
+        onChange={(next) => {
+          setDepartment(next);
+          setPage(1);
+        }}
+        total={current === 'registered' ? registeredCount : rows.length}
+      />
       <div
         className="tabs registration-tabs"
         role="tablist"
@@ -554,8 +583,8 @@ export function AdminBrigades(p: PageProps) {
         ) : current === 'registered' ? (
           <>
             <Panel>
-              {!p.data.brigades.length && (
-                <p className="empty-inline">Aún no hay brigadas registradas.</p>
+              {!filteredBrigades.length && (
+                <p className="empty-inline">No hay brigadas registradas con ese criterio.</p>
               )}
               {visibleBrigades.map((brigade) => (
                 <AdminRecord
@@ -599,7 +628,7 @@ export function AdminBrigades(p: PageProps) {
             </Panel>
             <ListPagination
               page={safeBrigadePage}
-              totalItems={p.data.brigades.length}
+              totalItems={filteredBrigades.length}
               pageSize={pageSize}
               onPageChange={setPage}
               itemLabel="brigadas"

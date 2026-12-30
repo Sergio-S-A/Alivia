@@ -6,6 +6,8 @@ import type { Admission, Commune, PageProps, User } from './types';
 import { isRootAdmin } from './IdentityFields';
 import { InviteForm, InvitationsList } from './CommunityPages';
 import { ListPagination } from './ListPagination';
+import { AdminDepartmentFilter } from './RegionScopeBar';
+import { departmentLabel } from './peru-departments';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import {
   Alert,
@@ -28,8 +30,12 @@ const territory = (community?: Commune) =>
     ? [
         formatPlace(community.administrativeArea.districtName),
         formatPlace(community.administrativeArea.provinceName),
+        departmentLabel(
+          community.administrativeArea.departmentCode,
+          formatPlace(community.administrativeArea.departmentName),
+        ),
       ]
-        .filter(Boolean)
+        .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
         .join(' · ')
     : formatPlace(community?.locality || community?.zone) || undefined;
 
@@ -134,13 +140,25 @@ function CommunityDetails({
 }
 
 export function AdminCommunities(p: PageProps) {
-  const pending = p.data.admissions?.filter((a) => a.state === 'PENDING') ?? [];
+  const [department, setDepartment] = useWorkspaceFilter('department', '');
+  const matchesDept = (code?: string) => !department || code === department;
+  const pending =
+    p.data.admissions?.filter(
+      (a) => a.state === 'PENDING' && matchesDept(a.profile?.administrativeArea?.departmentCode),
+    ) ?? [];
   const history =
     p.data.admissions
-      ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
+      ?.filter(
+        (a) =>
+          ['APPROVED', 'REJECTED'].includes(a.state) &&
+          matchesDept(a.profile?.administrativeArea?.departmentCode),
+      )
       .slice()
       .reverse() ?? [];
-  const registeredCount = p.data.communes.length;
+  const filteredCommunes = p.data.communes.filter((c) =>
+    matchesDept(c.administrativeArea?.departmentCode),
+  );
+  const registeredCount = filteredCommunes.length;
   const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
   const [tab, selectTab] = useWorkspaceFilter('tab', defaultTab);
   const currentTab = ['pending', 'registered', 'invitations', 'history'].includes(tab)
@@ -193,6 +211,11 @@ export function AdminCommunities(p: PageProps) {
       />
       <ErrorBox error={error} reveal={!detail} />
       <AdminAccessNavigation active="comunidades" />
+      <AdminDepartmentFilter
+        value={department}
+        onChange={setDepartment}
+        total={currentTab === 'registered' ? registeredCount : rows.length}
+      />
       <div
         className="tabs registration-tabs"
         role="tablist"
@@ -232,7 +255,7 @@ export function AdminCommunities(p: PageProps) {
         aria-labelledby={`registration-tab-${currentTab}`}
       >
         {currentTab === 'registered' ? (
-          <RegisteredCommunities {...p} />
+          <RegisteredCommunities {...p} communes={filteredCommunes} />
         ) : currentTab === 'invitations' ? (
           <Panel>
             <InvitationsList {...p} includeClosed />
@@ -348,7 +371,7 @@ export function AdminCommunities(p: PageProps) {
   );
 }
 
-function RegisteredCommunities(p: PageProps) {
+function RegisteredCommunities(p: PageProps & { communes: Commune[] }) {
   const root = isRootAdmin(p.data.user);
   const [selected, setSelected] = useState<Commune | null>(null),
     [status, setStatus] = useState<Commune | null>(null),
@@ -357,8 +380,8 @@ function RegisteredCommunities(p: PageProps) {
     [detailId, setDetailId] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 10;
-  const safePage = Math.min(page, Math.max(1, Math.ceil(p.data.communes.length / pageSize)));
-  const visible = p.data.communes.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const safePage = Math.min(page, Math.max(1, Math.ceil(p.communes.length / pageSize)));
+  const visible = p.communes.slice((safePage - 1) * pageSize, safePage * pageSize);
   const detail = p.data.communes.find((c) => c.id === detailId);
   const representative = (id: string) =>
     p.data.team?.find((m) => m.communeId === id && m.active && m.role === 'REPRESENTATIVE')?.person;
@@ -366,8 +389,8 @@ function RegisteredCommunities(p: PageProps) {
     <>
       <ErrorBox error={error} />
       <Panel>
-        {!p.data.communes.length && (
-          <p className="empty-inline">Aún no hay comunidades registradas.</p>
+        {!p.communes.length && (
+          <p className="empty-inline">No hay comunidades registradas con ese criterio.</p>
         )}
         {visible.map((community) => (
           <AdminRecord
@@ -413,7 +436,7 @@ function RegisteredCommunities(p: PageProps) {
       </Panel>
       <ListPagination
         page={safePage}
-        totalItems={p.data.communes.length}
+        totalItems={p.communes.length}
         pageSize={pageSize}
         onPageChange={setPage}
         itemLabel="comunidades"

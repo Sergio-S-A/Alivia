@@ -68,7 +68,7 @@ export function BrigadeFields({
   label,
   save,
   cancel,
-  piuraOnly = false,
+  territoryRequired = false,
 }: {
   initial?: Partial<Brigade>;
   draftKey: string;
@@ -76,10 +76,10 @@ export function BrigadeFields({
   label: string;
   save: (body: unknown) => Promise<unknown>;
   cancel?: () => void;
-  piuraOnly?: boolean;
+  territoryRequired?: boolean;
 }) {
   const editing = initial?.version !== undefined;
-  const requiresTerritory = piuraOnly || editing;
+  const requiresTerritory = territoryRequired || editing;
   const [draft, setDraft, clear, warning, draftState] = useDraft(draftKey, {
     name: initial?.name ?? '',
     zone: initial?.zone ?? '',
@@ -125,7 +125,7 @@ export function BrigadeFields({
           required
           pattern=".*\S.*"
           maxLength={180}
-          placeholder="Ej. Brigada Logística Piura Sur"
+          placeholder="Ej. Brigada Logística Regional"
           value={draft.name}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         />
@@ -137,7 +137,7 @@ export function BrigadeFields({
           required={!usesTerritory}
           pattern={usesTerritory ? undefined : '.*\\S.*'}
           maxLength={200}
-          placeholder="Ej. Castilla, Piura y Catacaos"
+          placeholder="Ej. Cusco, San Sebastián y Wanchaq"
           value={draft.zone}
           onChange={(event) => setDraft({ ...draft, zone: event.target.value })}
         />
@@ -166,7 +166,6 @@ export function BrigadeFields({
       )}
       {usesTerritory && (
         <TerritorySelector
-          piuraOnly={requiresTerritory}
           value={draft.administrativeArea}
           change={(administrativeArea) => setDraft({ ...draft, administrativeArea })}
           error={error}

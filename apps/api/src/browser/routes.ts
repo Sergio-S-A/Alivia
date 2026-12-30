@@ -38,7 +38,11 @@ import {
 } from '../modules/audit/activity-export.mjs';
 import { need, requireRootAdmin, type Actor } from '../modules/identity/permissions.ts';
 import { signedDownload } from '../modules/receipts/repository.ts';
-import { locatePiuraPoint, searchPiuraTerritory } from '../modules/territory/repository.ts';
+import {
+  locatePeruPoint,
+  peruBounds,
+  searchPeruTerritory,
+} from '../modules/territory/repository.ts';
 import { receiptDocument } from '../modules/transparency/read.ts';
 import {
   publicTransactionsToCsv,
@@ -127,6 +131,7 @@ const casesQueryShape = z.object({
   pageSize: z.coerce.number().int().min(1).max(48).optional(),
   q: z.string().trim().max(60).optional(),
   stage: z.enum(['all', 'open', 'transit', 'delivered']).optional(),
+  department: c.departmentCode.optional(),
   sort: z.enum(['recent', 'oldest', 'updated']).optional(),
   from: isoDateParam,
   to: isoDateParam,
@@ -139,6 +144,7 @@ const transactionsQueryShape = z.object({
   category: z
     .enum(['all', 'solicitudes', 'aportes', 'reservas', 'traslados', 'entregas', 'incidencias'])
     .optional(),
+  department: c.departmentCode.optional(),
   sort: z.enum(['recent', 'oldest']).optional(),
   from: isoDateParam,
   to: isoDateParam,
@@ -187,9 +193,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     maxAge: identity.sessionMaxAge,
   };
   const map = {
-    bounds: administrativeList('departments').items.find(
-      (item: { code: string }) => item.code === '20',
-    ).bounds,
+    bounds: peruBounds,
     tileUrl: process.env.MAP_TILE_URL ?? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution:
       process.env.MAP_TILE_ATTRIBUTION ??
@@ -285,6 +289,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       pageSize: query.pageSize ?? 12,
       q: (query.q ?? '').toLowerCase(),
       stage: query.stage && query.stage !== 'all' ? query.stage : '',
+      department: query.department ?? '',
       sort: query.sort && query.sort !== 'recent' ? query.sort : '',
       from,
       to,
@@ -319,8 +324,15 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
         const format = query.format;
         const exportLimit = format === 'pdf' ? PUBLIC_PDF_MOVEMENTS_LIMIT : PUBLIC_EXPORT_LIMIT;
         const exportedAt = new Date();
+        const deptName = query.department
+          ? (administrativeList('departments').items as Array<{ code: string; name: string }>).find(
+              (item) => item.code === query.department,
+            )?.name
+          : undefined;
         const exportFilters = {
           category: normalizedCategory || undefined,
+          department: query.department || undefined,
+          departmentName: deptName,
           q: query.q || undefined,
           sort: query.sort ?? 'recent',
           from: from || undefined,
@@ -371,6 +383,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
         pageSize: query.pageSize ?? 20,
         q: (query.q ?? '').toLowerCase(),
         category: normalizedCategory,
+        department: query.department ?? '',
         sort: query.sort && query.sort !== 'recent' ? query.sort : '',
         from,
         to,
@@ -466,19 +479,27 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   });
 
   app.get('/api/territory/search', rate(120), (request, reply) => {
-    const { q } = browserInput(
-      z.object({ q: z.string().trim().max(120).optional() }),
+    const { q, department } = browserInput(
+      z.object({
+        q: z.string().trim().max(120).optional(),
+        department: c.departmentCode.optional(),
+      }),
       request.query,
     );
-    return sendStaticJson(request, reply, searchPiuraTerritory(q ?? ''), TERRITORY_CACHE_CONTROL);
+    return sendStaticJson(
+      request,
+      reply,
+      searchPeruTerritory(q ?? '', department),
+      TERRITORY_CACHE_CONTROL,
+    );
   });
   app.get('/api/territory/locate', rate(120), (request, reply) => {
     const { lat, lng } = browserInput(pointSchema, request.query);
-    return sendStaticJson(request, reply, locatePiuraPoint(lat, lng), 'no-store');
+    return sendStaticJson(request, reply, locatePeruPoint(lat, lng), 'no-store');
   });
   app.post('/api/territory/locate', rate(120), async (request) => {
     const { lat, lng } = browserInput(pointSchema, request.body);
-    return locatePiuraPoint(lat, lng);
+    return locatePeruPoint(lat, lng);
   });
   app.get('/api/territory/:level', rate(90), (request, reply) => {
     const { level } = browserInput(
@@ -489,7 +510,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       z.object({
         parent: z
           .string()
-          .regex(/^20(?:\d\d)?$/)
+          .regex(/^(?:0[1-9]|1[0-9]|2[0-5])(?:\d\d)?$/)
           .optional(),
       }),
       request.query,
@@ -503,7 +524,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
   });
   app.get('/api/territory/district/:code', rate(90), (request, reply) => {
     const { code } = browserInput(
-      z.object({ code: z.string().regex(/^20\d{4}$/) }),
+      z.object({ code: z.string().regex(/^(?:0[1-9]|1[0-9]|2[0-5])\d{4}$/) }),
       request.params,
     );
     return sendStaticJson(request, reply, districtGeometry(code), TERRITORY_CACHE_CONTROL);

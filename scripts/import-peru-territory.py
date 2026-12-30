@@ -1,7 +1,9 @@
 """Build the versioned Peru reference from the INEI IDE GeoPackages.
 
 Input files: DEPARTAMENTO.gpkg, PROVINCIA.gpkg, DISTRITO.gpkg and the three
-original .rar downloads. No interpolation, rounding or polygon simplification.
+original .rar downloads. Supports optional Douglas-Peucker simplification
+(--simplify) to keep all 25 departmental geometry archives compact for low-RAM
+servers and low-bandwidth mobile clients.
 The application uses the generated files; Python is only an import tool.
 """
 import argparse
@@ -70,10 +72,70 @@ def rows(path, table):
         return [dict(row) for row in db.execute(f'SELECT * FROM "{table}"')]
 
 
+def _sq_seg_dist(point, start, end):
+    x, y = start
+    dx, dy = end[0] - x, end[1] - y
+    if dx != 0 or dy != 0:
+        t = ((point[0] - x) * dx + (point[1] - y) * dy) / (dx * dx + dy * dy)
+        if t > 1:
+            x, y = end
+        elif t > 0:
+            x += dx * t
+            y += dy * t
+    return (point[0] - x) ** 2 + (point[1] - y) ** 2
+
+
+def _douglas_peucker(points, sq_tol):
+    if len(points) <= 2:
+        return points
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        a, b = stack.pop()
+        max_d, idx = 0.0, -1
+        for i in range(a + 1, b):
+            d = _sq_seg_dist(points[i], points[a], points[b])
+            if d > max_d:
+                max_d, idx = d, i
+        if max_d > sq_tol and idx != -1:
+            keep[idx] = True
+            stack.append((a, idx))
+            stack.append((idx, b))
+    return [points[i] for i, flag in enumerate(keep) if flag]
+
+
+def simplify_ring(ring, tolerance):
+    if tolerance <= 0:
+        return ring
+    if len(ring) <= 5:
+        out = [[round(x, 5), round(y, 5)] for x, y in ring]
+        out[-1] = out[0]
+        return out
+    simplified = _douglas_peucker(ring[:-1], tolerance * tolerance)
+    if len(simplified) < 3:
+        simplified = [ring[0], ring[len(ring) // 3], ring[(2 * len(ring)) // 3]]
+    out = [[round(x, 5), round(y, 5)] for x, y in simplified]
+    out.append(out[0])
+    return out
+
+
+def simplify_geometry(geometry, tolerance):
+    if tolerance <= 0:
+        return geometry
+    if geometry["type"] == "Polygon":
+        return {"type": "Polygon", "coordinates": [simplify_ring(r, tolerance) for r in geometry["coordinates"]]}
+    return {
+        "type": "MultiPolygon",
+        "coordinates": [[simplify_ring(r, tolerance) for r in poly] for poly in geometry["coordinates"]],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--output", type=Path, default=Path("apps/api/src/data/peru"))
+    parser.add_argument("--simplify", type=float, default=0.0, help="Douglas-Peucker tolerance in degrees (e.g. 0.0004 ~44m)")
     args = parser.parse_args()
     sources = []
     for name in ["Departamento", "Provincia", "Distrito"]:
@@ -106,7 +168,11 @@ def main():
                 target[code]["provinceCode"] = code[:4]
                 if provinces[code[:4]]["name"] != row["nombprov"]:
                     raise ValueError("Province names differ between original layers")
-                geometries[row["ccdd"]][code] = {"type": "Feature", "properties": {"code": code, "name": name, "catalogVersion": version, "source": row["fuente"]}, "geometry": geometry}
+                geometries[row["ccdd"]][code] = {
+                    "type": "Feature",
+                    "properties": {"code": code, "name": name, "catalogVersion": version, "source": row["fuente"]},
+                    "geometry": simplify_geometry(geometry, args.simplify),
+                }
     args.output.mkdir(parents=True, exist_ok=True)
     geometry_files = []
     for department, features in sorted(geometries.items()):
@@ -116,6 +182,7 @@ def main():
         geometry_files.append({"file": path.name, "sha256": sha(path), "bytes": path.stat().st_size, "districts": len(features)})
     metadata = {"version": version, "country": {"code": "PE", "name": "Perú"}, "publisher": "INEI", "edition": "2023", "capturedAt": datetime.now(timezone.utc).isoformat(), "portal": "https://ide.inei.gob.pe/", "referenceOnly": True,
                 "limitation": "Edición 2023 según el portal de descarga. Límites distritales de referencia; no delimitan una comunidad ni certifican el estado territorial vigente.",
+                **({"simplificationToleranceDeg": args.simplify} if args.simplify > 0 else {}),
                 "sources": sources, "counts": {"departments": len(departments), "provinces": len(provinces), "districts": len(districts)}, "geometryFiles": geometry_files}
     catalog = {"metadata": metadata, "departments": list(departments.values()), "provinces": list(provinces.values()), "districts": list(districts.values())}
     (args.output / "catalog.json").write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n")

@@ -671,12 +671,20 @@ export interface PageInfo {
   total: number;
   totalPages: number;
 }
+export interface RegionSummary {
+  ownDepartmentCode: string | null;
+  ownDepartmentName: string | null;
+  activeDepartment: string;
+  localCount: number;
+  nationalCount: number;
+}
 export interface Workspace {
   requestWarnings?: (Pick<Request, 'id' | 'code' | 'communeId' | 'emergencyId' | 'createdAt'> & {
     balance: Pick<Balance, 'productId' | 'unsatisfied'>[];
   })[];
   receiptGroups?: { pending: number; expected: number; completed: number };
   receiptSection?: 'pending' | 'expected' | 'completed';
+  regionSummary?: RegionSummary;
   tasks?: { requests: string[]; proposals: string[]; assignments: string[]; dispatches: string[] };
   emergencyContext?: string;
   lotOptions: Pick<

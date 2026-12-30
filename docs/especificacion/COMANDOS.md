@@ -30,7 +30,7 @@ Los recursos de consulta pública se abren sin sesión. Las consultas de trabajo
 
 `POST /api/action` recibe `type` y `payload`. Requiere `X-Request-ID`. Con el mismo identificador, autor y contenido, un reintento devuelve la respuesta que se confirmó anteriormente. `X-Workspace` y `X-Operation` protegen cambios de espacio e instalación.
 
-`SUBMIT_COMMUNITY`, `SUBMIT_NGO` y `SUBMIT_BRIGADE` requieren `administrativeArea` con un código oficial de Piura. `COMMIT_SUPPORT` recibe el identificador y versión de la solicitud, el almacén y las cantidades por producto. Valida el saldo, los topes y la disponibilidad antes de reservar.
+`SUBMIT_COMMUNITY`, `SUBMIT_NGO` y `SUBMIT_BRIGADE` requieren `administrativeArea` con un código oficial UBIGEO del Perú (25 departamentos, 196 provincias, 1,890 distritos). `COMMIT_SUPPORT` recibe el identificador y versión de la solicitud, el almacén y las cantidades por producto. Valida el saldo, los topes y la disponibilidad antes de reservar.
 
 | Comando                        | Estado    | Implementación                                                          |
 | ------------------------------ | --------- | ----------------------------------------------------------------------- |

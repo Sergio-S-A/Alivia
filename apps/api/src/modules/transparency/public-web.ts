@@ -126,6 +126,7 @@ interface CaseRow {
   community_name: string;
   commune_name: string;
   province_name: string;
+  department_code: string;
   department_name: string;
   created_at: Date;
   updated_at: Date;
@@ -374,6 +375,7 @@ case_rows AS (
     o.name AS community_name,
     t.name AS commune_name,
     p.name AS province_name,
+    dep.code AS department_code,
     dep.name AS department_name,
     r.created_at,
     greatest(
@@ -494,7 +496,7 @@ function classifyCase(row: CaseRow) {
     code: row.code,
     dispatchCodes,
     communeName: row.commune_name || 'Comunidad',
-    zone: row.department_name || 'Piura',
+    zone: row.department_name || 'Perú',
     emergencyId: null,
     emergencyName: null,
     stage,
@@ -632,6 +634,7 @@ export async function queryPublicCasesSql(
     page?: number;
     pageSize?: number;
     stage?: string;
+    department?: string;
     q?: string;
     sort?: string;
     from?: string;
@@ -643,6 +646,10 @@ export async function queryPublicCasesSql(
     ALLOWED_CASE_STAGES.has(params.stage) &&
     params.stage !== 'all'
       ? params.stage
+      : null;
+  const department =
+    typeof params.department === 'string' && /^(?:0[1-9]|1[0-9]|2[0-5])$/.test(params.department)
+      ? params.department
       : null;
   const term = typeof params.q === 'string' ? params.q.trim().slice(0, 60) : '';
   const q = PUBLIC_CODE_REGEX.test(term)
@@ -701,6 +708,7 @@ export async function queryPublicCasesSql(
         )
         AND ($5::date IS NULL OR created_at >= ($5::date::timestamp AT TIME ZONE 'America/Lima'))
         AND ($6::date IS NULL OR created_at < (($6::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
+        AND ($7::text IS NULL OR department_code = $7)
     ),
     counted AS (SELECT count(*)::int AS total_count FROM filtered),
     bounds AS (
@@ -745,7 +753,7 @@ export async function queryPublicCasesSql(
       WHERE rev.request_id = s.id AND rev.changed_at > r.confirmed_at
     )
     ORDER BY ${orderSql.outer}`,
-    [stage, pattern, pageSize, requestedPage, fromDate, toDate],
+    [stage, pattern, pageSize, requestedPage, fromDate, toDate, department],
   );
 
   const [counts] = rows;
@@ -761,7 +769,7 @@ export async function queryPublicCasesSql(
       communityName: row.community_name,
       provinceName: row.province_name,
       departmentName: row.department_name,
-      zone: row.department_name || 'Piura',
+      zone: row.department_name || 'Perú',
       receiptConfirmedAt: iso(row.receipt_confirmed_at),
     })),
     pagination: {
@@ -795,6 +803,7 @@ interface ProductLedgerRawRow {
   community_name: string | null;
   district_name: string;
   province_name: string | null;
+  department_code: string | null;
   department_name: string | null;
   dispatch_code: string | null;
   product_id: string | null;
@@ -829,6 +838,7 @@ function buildProductLedgerCte(baseWhereSql: string) {
         o.name AS community_name,
         t.name AS district_name,
         p.name AS province_name,
+        dep.code AS department_code,
         dep.name AS department_name,
         coalesce(d_direct.id, d_receipt.id, d_assign.id) AS dispatch_id,
         coalesce(d_direct.public_code, d_receipt.public_code, d_assign.public_code) AS dispatch_code,
@@ -1031,6 +1041,7 @@ function buildProductLedgerCte(baseWhereSql: string) {
         el.community_name,
         el.district_name,
         el.province_name,
+        el.department_code,
         el.department_name,
         el.dispatch_code,
         ln.item->>'productId' AS product_id,
@@ -1450,6 +1461,7 @@ export async function queryPublicTransactionsSql(
     page?: number;
     pageSize?: number;
     category?: string;
+    department?: string;
     q?: string;
     sort?: string;
     from?: string;
@@ -1465,6 +1477,10 @@ export async function queryPublicTransactionsSql(
       ? params.category
       : null;
   const category = rawCategory === 'reservas' ? 'aportes' : rawCategory;
+  const department =
+    typeof params.department === 'string' && /^(?:0[1-9]|1[0-9]|2[0-5])$/.test(params.department)
+      ? params.department
+      : null;
   const term = typeof params.q === 'string' ? params.q.trim().slice(0, 60) : '';
   const q = PUBLIC_CODE_REGEX.test(term)
     ? (await resolveCode(db, term.toUpperCase())).toLowerCase()
@@ -1511,6 +1527,7 @@ export async function queryPublicTransactionsSql(
   };
   const matchSql = `
     ($4::text IS NULL OR pr.public_category = $4)
+      AND ($13::text IS NULL OR pr.department_code = $13)
       AND (
         $5::text IS NULL
         OR lower(pr.request_code) LIKE $5 ESCAPE '\\'
@@ -1558,6 +1575,7 @@ export async function queryPublicTransactionsSql(
     matchDefaultIncident,
     matchObservedDelivery,
     matchConfirmedDelivery,
+    department,
   ];
 
   const isExport = Boolean(params.csv || params.exportLimit);
@@ -1568,7 +1586,7 @@ export async function queryPublicTransactionsSql(
     const { rows } = await db.query<ProductLedgerRawRow>(
       `${cte}
        SELECT pr.* FROM product_rows pr WHERE ${matchSql}
-       ORDER BY ${orderSql} LIMIT $13`,
+       ORDER BY ${orderSql} LIMIT $14`,
       [...filterValues, exportCap + 1],
     );
     fetchedRows = rows;
@@ -2193,7 +2211,7 @@ export async function queryPublicTrackingSql(db: Queryable, rawCode: string) {
     communeName: reqRow.district_name || 'Comunidad',
     provinceName: reqRow.province_name,
     departmentName: reqRow.department_name,
-    zone: reqRow.department_name || 'Piura',
+    zone: reqRow.department_name || 'Perú',
     emergencyId: null,
     emergencyName: null,
     emergencyState: null,

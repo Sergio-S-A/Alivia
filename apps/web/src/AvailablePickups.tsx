@@ -8,11 +8,15 @@ import {
   LineItems,
   Link,
   communeName,
+  formatPlace,
   navigate,
   ngoName,
 } from './ui';
 import { CommunityDialog } from './CommunityFeedback';
 import DeliveryDestination from './DeliveryDestination';
+import { RegionScopeBar } from './RegionScopeBar';
+import { departmentLabel } from './peru-departments';
+import { setWorkspaceFilters } from './WorkspaceControls';
 import { canBrigade } from './responder-permissions';
 
 export function PickupOffers({
@@ -26,6 +30,15 @@ export function PickupOffers({
     [error, setError] = useState<unknown>();
   const rows = data.availablePickups ?? [],
     current = rows.find((x) => x.id === selected?.id);
+  const regionSummary = data.workspace.regionSummary;
+  const communeLocation = (communeId: string) => {
+    const commune = data.communes.find((c) => c.id === communeId);
+    const area = commune?.administrativeArea;
+    if (!area) return formatPlace(commune?.zone);
+    const district = formatPlace(area.districtName);
+    const dept = departmentLabel(area.departmentCode, formatPlace(area.departmentName));
+    return [district, dept].filter(Boolean).join(' · ');
+  };
   const changed = Boolean(
     selected && (!current || current.version !== selected.version || !current.usable),
   );
@@ -47,33 +60,58 @@ export function PickupOffers({
     <>
       {rows.length ? (
         <div className="pickup-offers">
-          {(preview ? rows.slice(0, 3) : rows).map((item) => (
-            <article className="pickup-offer" key={item.id}>
-              <div>
-                <strong>{communeName(data, item.communeId)}</strong>
-                <small>
-                  {ngoName(data, item.ngoId)} ·{' '}
-                  {data.warehouses.find((w) => w.id === item.warehouseId)?.name}
-                </small>
-                <LineItems data={data} lines={item.lines} />
-                {!item.usable && <p>La ONG debe revisar los productos antes del recojo.</p>}
-              </div>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => {
-                  setSelected(structuredClone(item));
-                  setConfirmed(false);
-                  setError(undefined);
-                }}
-              >
-                Ver carga
-              </button>
-            </article>
-          ))}
+          {(preview ? rows.slice(0, 3) : rows).map((item) => {
+            const place = communeLocation(item.communeId);
+            return (
+              <article className="pickup-offer" key={item.id}>
+                <div>
+                  <strong>{communeName(data, item.communeId)}</strong>
+                  {place && <small className="pickup-offer-place">{place}</small>}
+                  <small>
+                    {ngoName(data, item.ngoId)} ·{' '}
+                    {data.warehouses.find((w) => w.id === item.warehouseId)?.name}
+                  </small>
+                  <LineItems data={data} lines={item.lines} />
+                  {!item.usable && <p>La ONG debe revisar los productos antes del recojo.</p>}
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => {
+                    setSelected(structuredClone(item));
+                    setConfirmed(false);
+                    setError(undefined);
+                  }}
+                >
+                  Ver carga
+                </button>
+              </article>
+            );
+          })}
         </div>
       ) : (
-        !preview && <Empty title="No hay ayuda preparada para recoger" />
+        !preview && (
+          <Empty
+            title={
+              regionSummary && regionSummary.activeDepartment !== 'all'
+                ? `No hay ayuda preparada en ${departmentLabel(regionSummary.activeDepartment, regionSummary.ownDepartmentName)}`
+                : 'No hay ayuda preparada para recoger'
+            }
+            action={
+              regionSummary &&
+              regionSummary.activeDepartment !== 'all' &&
+              regionSummary.nationalCount > 0 ? (
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => setWorkspaceFilters({ department: 'all' })}
+                >
+                  Ver ayuda en todo el Perú ({regionSummary.nationalCount})
+                </button>
+              ) : undefined
+            }
+          />
+        )
       )}
       {preview && rows.length > 0 && (
         <Link className="btn text" to="/brigada/disponibles">
@@ -156,6 +194,10 @@ export default function AvailablePickups(p: PageProps) {
   return (
     <>
       <Header title="Ayuda disponible" back="/brigada/dashboard" />
+      <RegionScopeBar
+        summary={p.data.workspace.regionSummary}
+        label="Filtrar ayuda disponible por departamento"
+      />
       <PickupOffers {...p} />
     </>
   );

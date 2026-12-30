@@ -4,6 +4,8 @@ export const PUBLIC_PDF_TRACK_LOG_LIMIT: number;
 
 export interface PublicMovementsExportFilters {
   category?: string;
+  department?: string;
+  departmentName?: string;
   q?: string;
   sort?: 'recent' | 'oldest' | string;
   from?: string;

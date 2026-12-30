@@ -207,6 +207,11 @@
   margin-top: 2px;
 }
 
+.territory-select-grid select:user-invalid {
+  border-color: var(--danger);
+  background-color: #fff6f5;
+}
+
 .password-input-wrap {
   position: relative;
   display: flex;

@@ -308,14 +308,80 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
   let requestIds = null,
     dispatchIds = null,
     receiptGroups,
-    receiptSection;
-  if (path.endsWith('/disponibles') && data.availablePickups)
-    data.availablePickups = paginate('availablePickups', data.availablePickups);
+    receiptSection,
+    regionSummary;
+  const requestedDeptParam = search.get('department');
+  const validDeptParam =
+    requestedDeptParam && /^(?:0[1-9]|1[0-9]|2[0-5])$/.test(requestedDeptParam)
+      ? requestedDeptParam
+      : '';
+  const communeDeptById = new Map(
+    data.communes.map((c) => [c.id, c.administrativeArea?.departmentCode ?? '']),
+  );
+  const ngoDeptById = new Map(
+    data.ngos.map((n) => [n.id, n.administrativeArea?.departmentCode ?? '']),
+  );
+  if (
+    user.role === 'BRI' &&
+    (path.endsWith('/disponibles') || path.endsWith('/dashboard')) &&
+    data.availablePickups
+  ) {
+    const ownBrigade = data.brigades.find((b) => b.id === user.entityId);
+    const ownDeptCode = ownBrigade?.administrativeArea?.departmentCode ?? '';
+    const ownDeptName = ownBrigade?.administrativeArea?.departmentName ?? '';
+    const allPickups = data.availablePickups;
+    const matchesDept = (pickup, deptCode) =>
+      !deptCode ||
+      communeDeptById.get(pickup.communeId) === deptCode ||
+      ngoDeptById.get(pickup.ngoId) === deptCode;
+    const localCount = ownDeptCode
+      ? allPickups.filter((pickup) => matchesDept(pickup, ownDeptCode)).length
+      : allPickups.length;
+    const activeDepartment =
+      requestedDeptParam === 'all' ? 'all' : validDeptParam || (ownDeptCode ? ownDeptCode : 'all');
+    if (path.endsWith('/disponibles')) {
+      const filteredPickups =
+        activeDepartment === 'all'
+          ? allPickups
+          : allPickups.filter((pickup) => matchesDept(pickup, activeDepartment));
+      data.availablePickups = paginate('availablePickups', filteredPickups);
+    } else if (ownDeptCode) {
+      const localPickups = allPickups.filter((pickup) => matchesDept(pickup, ownDeptCode));
+      if (localPickups.length > 0) data.availablePickups = localPickups;
+    }
+    regionSummary = {
+      ownDepartmentCode: ownDeptCode || null,
+      ownDepartmentName: ownDeptName || null,
+      activeDepartment,
+      localCount,
+      nationalCount: allPickups.length,
+    };
+  }
   let tasks;
-  if (user.role === 'ONG' && path.endsWith('/solicitudes'))
-    data.requests = data.requests.filter(
+  if (user.role === 'ONG' && path.endsWith('/solicitudes')) {
+    const openRequests = data.requests.filter(
       (r) => r.balance.some((l) => l.unassigned > 0) && isOpenRequest(scope, r),
     );
+    const ownNgo = data.ngos.find((n) => n.id === user.entityId);
+    const ownDeptCode = ownNgo?.administrativeArea?.departmentCode ?? '';
+    const ownDeptName = ownNgo?.administrativeArea?.departmentName ?? '';
+    const localCount = ownDeptCode
+      ? openRequests.filter((r) => communeDeptById.get(r.communeId) === ownDeptCode).length
+      : openRequests.length;
+    const activeDepartment =
+      requestedDeptParam === 'all' ? 'all' : validDeptParam || (ownDeptCode ? ownDeptCode : 'all');
+    data.requests =
+      activeDepartment === 'all'
+        ? openRequests
+        : openRequests.filter((r) => communeDeptById.get(r.communeId) === activeDepartment);
+    regionSummary = {
+      ownDepartmentCode: ownDeptCode || null,
+      ownDepartmentName: ownDeptName || null,
+      activeDepartment,
+      localCount,
+      nationalCount: openRequests.length,
+    };
+  }
   const detail = path.match(/\/(solicitudes|asignaciones|despachos|recepciones)\/([^/]+)$/);
   if (detail && detail[2] !== 'nueva') {
     const collection = {
@@ -493,6 +559,7 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
       ...(tasks ? { tasks } : {}),
       ...(receiptGroups ? { receiptGroups } : {}),
       ...(receiptSection ? { receiptSection } : {}),
+      ...(regionSummary ? { regionSummary } : {}),
     },
   };
 }

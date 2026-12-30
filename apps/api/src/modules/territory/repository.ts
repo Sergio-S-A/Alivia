@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { PIURA_DEPARTMENT_CODE } from '@alivia/contracts/territory-scope.mjs';
 import { pointWithinGeometry } from '@alivia/contracts/territory-point.mjs';
 import type { z } from 'zod';
 import type { admission } from '@alivia/contracts/api';
@@ -13,18 +12,38 @@ interface AreaRow {
   provinceCode?: string;
   bounds: [number, number, number, number];
 }
+
 const catalog: {
   metadata: { version: string };
   departments: AreaRow[];
   provinces: AreaRow[];
   districts: AreaRow[];
 } = JSON.parse(readFileSync(new URL('../../data/peru/catalog.json', import.meta.url), 'utf8'));
-const departments = catalog.departments.filter((row) => row.code === PIURA_DEPARTMENT_CODE);
-const provinces = catalog.provinces.filter((row) => row.departmentCode === PIURA_DEPARTMENT_CODE);
-const districts = catalog.districts.filter((row) => row.departmentCode === PIURA_DEPARTMENT_CODE);
-const districtsByCode = new Map(districts.map((d) => [d.code, d]));
+
+const departments = catalog.departments;
+const provinces = catalog.provinces;
+const districts = catalog.districts;
+const departmentsByCode = new Map(departments.map((d) => [d.code, d]));
 const provincesByCode = new Map(provinces.map((p) => [p.code, p]));
-const piuraDepartment = departments[0];
+const districtsByCode = new Map(districts.map((d) => [d.code, d]));
+const districtsByDepartment = new Map<string, AreaRow[]>();
+for (const district of districts) {
+  const deptCode = district.departmentCode ?? district.code.slice(0, 2);
+  const bucket = districtsByDepartment.get(deptCode);
+  if (bucket) bucket.push(district);
+  else districtsByDepartment.set(deptCode, [district]);
+}
+
+export const peruBounds: [number, number, number, number] = departments.reduce(
+  (acc, dept) => [
+    Math.min(acc[0], dept.bounds[0]),
+    Math.min(acc[1], dept.bounds[1]),
+    Math.max(acc[2], dept.bounds[2]),
+    Math.max(acc[3], dept.bounds[3]),
+  ],
+  [180, 90, -180, -90] as [number, number, number, number],
+);
+
 const normalizeSearch = (value: string) =>
   value
     .normalize('NFD')
@@ -32,77 +51,134 @@ const normalizeSearch = (value: string) =>
     .toLowerCase()
     .trim();
 
-export function searchPiuraTerritory(rawQuery = '') {
+const searchableDistricts = districts.map((district) => {
+  const departmentCode = district.departmentCode ?? district.code.slice(0, 2);
+  const department = departmentsByCode.get(departmentCode);
+  const province = provincesByCode.get(district.provinceCode ?? '');
+  const departmentName = department?.name ?? '';
+  const provinceName = province?.name ?? '';
+  return {
+    entry: {
+      countryCode: 'PE' as const,
+      catalogVersion: catalog.metadata.version,
+      departmentCode,
+      departmentName,
+      provinceCode: district.provinceCode ?? '',
+      provinceName,
+      districtCode: district.code,
+      districtName: district.name,
+      bounds: district.bounds,
+      label: provinceName ? `${district.name}, ${provinceName}` : district.name,
+    },
+    normDistrict: normalizeSearch(district.name),
+    normProvince: normalizeSearch(provinceName),
+    normDepartment: normalizeSearch(departmentName),
+    haystack: normalizeSearch(`${district.name} ${provinceName} ${departmentName}`),
+  };
+});
+
+export function searchPeruTerritory(rawQuery = '', departmentFilter?: string) {
   const query = normalizeSearch(rawQuery);
-  const matches = districts
-    .map((district) => {
-      const province = provincesByCode.get(district.provinceCode ?? '');
-      return {
-        countryCode: 'PE' as const,
-        catalogVersion: catalog.metadata.version,
-        departmentCode: piuraDepartment?.code ?? PIURA_DEPARTMENT_CODE,
-        departmentName: piuraDepartment?.name ?? 'PIURA',
-        provinceCode: district.provinceCode ?? '',
-        provinceName: province?.name ?? '',
-        districtCode: district.code,
-        districtName: district.name,
-        bounds: district.bounds,
-        label: province ? `${district.name}, ${province.name}` : district.name,
-      };
-    })
-    .filter((entry) => {
-      if (!query) return true;
-      const haystack = normalizeSearch(
-        `${entry.districtName} ${entry.provinceName} ${entry.departmentName}`,
-      );
-      return query.split(/\s+/).every((part) => haystack.includes(part));
+  const parts = query ? query.split(/\s+/) : [];
+  const dept = departmentFilter && departmentsByCode.has(departmentFilter) ? departmentFilter : '';
+  const matches = searchableDistricts
+    .filter((item) => {
+      if (dept && item.entry.departmentCode !== dept) return false;
+      if (!parts.length) return true;
+      return parts.every((part) => item.haystack.includes(part));
     })
     .sort((a, b) => {
       if (query) {
-        const aStarts = normalizeSearch(a.districtName).startsWith(query) ? 0 : 1;
-        const bStarts = normalizeSearch(b.districtName).startsWith(query) ? 0 : 1;
+        const aExact = a.normDistrict === query ? 0 : 1;
+        const bExact = b.normDistrict === query ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        const aStarts = a.normDistrict.startsWith(query) ? 0 : 1;
+        const bStarts = b.normDistrict.startsWith(query) ? 0 : 1;
         if (aStarts !== bStarts) return aStarts - bStarts;
+        const aProv =
+          a.normProvince.startsWith(query) || a.normDepartment.startsWith(query) ? 0 : 1;
+        const bProv =
+          b.normProvince.startsWith(query) || b.normDepartment.startsWith(query) ? 0 : 1;
+        if (aProv !== bProv) return aProv - bProv;
       }
-      return a.districtName.localeCompare(b.districtName, 'es');
-    });
-  return { version: catalog.metadata.version, items: matches.slice(0, query ? 12 : 70) };
+      return (
+        a.entry.districtName.localeCompare(b.entry.districtName, 'es') ||
+        a.entry.departmentName.localeCompare(b.entry.departmentName, 'es')
+      );
+    })
+    .slice(0, query ? 15 : dept ? 70 : 25)
+    .map((item) => item.entry);
+  return { version: catalog.metadata.version, items: matches };
 }
 
-export function locatePiuraPoint(latitude: number, longitude: number) {
-  for (const row of districts) {
-    const [west, south, east, north] = row.bounds;
-    if (longitude < west || latitude < south || longitude > east || latitude > north) continue;
-    const feature = districtFeature(row.code);
-    if (feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true) {
-      const province = provincesByCode.get(row.provinceCode ?? '');
-      return {
-        version: catalog.metadata.version,
-        area: {
-          countryCode: 'PE' as const,
-          catalogVersion: catalog.metadata.version,
-          departmentCode: piuraDepartment?.code ?? PIURA_DEPARTMENT_CODE,
-          departmentName: piuraDepartment?.name ?? 'PIURA',
-          provinceCode: row.provinceCode ?? '',
-          provinceName: province?.name ?? '',
-          districtCode: row.code,
-          districtName: row.name,
-          bounds: row.bounds,
-        },
-      };
+type Geometry = Parameters<typeof pointWithinGeometry>[0];
+const MAX_CACHED_DEPARTMENTS = 3;
+const departmentGeometryCache = new Map<string, Record<string, { geometry: Geometry }>>();
+
+function departmentFeatures(deptCode: string) {
+  const cached = departmentGeometryCache.get(deptCode);
+  if (cached) {
+    departmentGeometryCache.delete(deptCode);
+    departmentGeometryCache.set(deptCode, cached);
+    return cached;
+  }
+  if (!departmentsByCode.has(deptCode)) return undefined;
+  if (departmentGeometryCache.size >= MAX_CACHED_DEPARTMENTS) {
+    const oldest = departmentGeometryCache.keys().next().value;
+    if (oldest) departmentGeometryCache.delete(oldest);
+  }
+  const parsed = JSON.parse(
+    gunzipSync(
+      readFileSync(new URL(`../../data/peru/districts-${deptCode}.json.gz`, import.meta.url)),
+    ).toString('utf8'),
+  ) as Record<string, { geometry: Geometry }>;
+  departmentGeometryCache.set(deptCode, parsed);
+  return parsed;
+}
+
+function districtFeature(code: string) {
+  return departmentFeatures(code.slice(0, 2))?.[code];
+}
+
+function withinBounds(
+  bounds: [number, number, number, number],
+  latitude: number,
+  longitude: number,
+) {
+  const [west, south, east, north] = bounds;
+  return longitude >= west && latitude >= south && longitude <= east && latitude <= north;
+}
+
+export function locatePeruPoint(latitude: number, longitude: number) {
+  if (!withinBounds(peruBounds, latitude, longitude)) {
+    return { version: catalog.metadata.version, area: null };
+  }
+  for (const dept of departments) {
+    if (!withinBounds(dept.bounds, latitude, longitude)) continue;
+    const deptDistricts = districtsByDepartment.get(dept.code) ?? [];
+    for (const row of deptDistricts) {
+      if (!withinBounds(row.bounds, latitude, longitude)) continue;
+      const feature = districtFeature(row.code);
+      if (feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true) {
+        const province = provincesByCode.get(row.provinceCode ?? '');
+        return {
+          version: catalog.metadata.version,
+          area: {
+            countryCode: 'PE' as const,
+            catalogVersion: catalog.metadata.version,
+            departmentCode: dept.code,
+            departmentName: dept.name,
+            provinceCode: row.provinceCode ?? '',
+            provinceName: province?.name ?? '',
+            districtCode: row.code,
+            districtName: row.name,
+            bounds: row.bounds,
+          },
+        };
+      }
     }
   }
   return { version: catalog.metadata.version, area: null };
-}
-type Geometry = Parameters<typeof pointWithinGeometry>[0];
-let features: Record<string, { geometry: Geometry }> | undefined;
-
-function districtFeature(code: string) {
-  features ??= JSON.parse(
-    gunzipSync(
-      readFileSync(new URL('../../data/peru/districts-20.json.gz', import.meta.url)),
-    ).toString('utf8'),
-  );
-  return features?.[code];
 }
 
 export function territoryRows(level: 'departments' | 'provinces' | 'districts', parent?: string) {
@@ -125,25 +201,33 @@ export function validateTerritory(
   if (area.catalogVersion !== catalog.metadata.version)
     fail(409, 'Actualiza el catálogo territorial.');
   const row = districtsByCode.get(area.districtCode);
-  if (!row || row.provinceCode !== area.provinceCode)
-    fail(422, 'Selecciona una provincia y distrito de Piura.');
-  if (point) checkPiuraPoint(point, row);
+  if (!row || row.provinceCode !== area.provinceCode || row.departmentCode !== area.departmentCode)
+    fail(422, 'Selecciona un departamento, provincia y distrito válidos del Perú.');
+  if (point) checkPeruPoint(point, row);
   return row;
 }
 
-export function checkPiuraPoint(
+export function checkPeruPoint(
   point: { latitude: number; longitude: number },
   preferred?: AreaRow,
 ) {
   const { latitude, longitude } = point;
+  if (!withinBounds(peruBounds, latitude, longitude))
+    fail(422, 'El punto confirmado queda fuera del territorio peruano.');
   const inside = (row: AreaRow) => {
-    const [west, south, east, north] = row.bounds;
-    if (longitude < west || latitude < south || longitude > east || latitude > north) return false;
+    if (!withinBounds(row.bounds, latitude, longitude)) return false;
     const feature = districtFeature(row.code);
-    return feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true;
+    return Boolean(
+      feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true,
+    );
   };
-  if (!(preferred && inside(preferred)) && !districts.some(inside))
-    fail(422, 'El punto confirmado queda fuera de Piura.');
+  if (preferred && inside(preferred)) return;
+  for (const dept of departments) {
+    if (!withinBounds(dept.bounds, latitude, longitude)) continue;
+    const deptDistricts = districtsByDepartment.get(dept.code) ?? [];
+    if (deptDistricts.some(inside)) return;
+  }
+  fail(422, 'El punto confirmado queda fuera del territorio peruano.');
 }
 
 interface Product {

@@ -21,7 +21,7 @@ import {
   type Permission,
   type Role,
 } from '../identity/permissions.ts';
-import { checkPiuraPoint, validateTerritory } from '../territory/repository.ts';
+import { checkPeruPoint, validateTerritory } from '../territory/repository.ts';
 import { fail, required, type PoolClient, type Queryable } from '../../infra/database.ts';
 
 interface AdmissionRow {
@@ -435,7 +435,7 @@ export async function savePlace(
   const orgId = need(actor, actor.role, actor.role === 'COM' ? 'centers' : 'inventory');
   if ((actor.role === 'COM') !== Boolean(data.function))
     fail(422, 'Selecciona una función válida para el punto de ayuda.');
-  checkPiuraPoint(data.location);
+  checkPeruPoint(data.location);
   const values = [
     data.name,
     data.function ?? null,

@@ -321,12 +321,10 @@ export function CommunityForm({
   busy,
   label,
   territoryRequired = false,
-  piuraOnly = false,
   cancel,
 }: {
   initial?: Commune;
   territoryRequired?: boolean;
-  piuraOnly?: boolean;
   draftKey: string;
   map: MapConfig;
   submit: (payload: unknown) => Promise<unknown>;
@@ -428,7 +426,6 @@ export function CommunityForm({
               }}
               error={error}
               legend="¿Dónde está ubicada?"
-              piuraOnly={piuraOnly}
             />
           ) : (
             <label>
@@ -437,7 +434,7 @@ export function CommunityForm({
                 required
                 pattern=".*\S.*"
                 maxLength={200}
-                placeholder="Ej. Castilla, Piura"
+                placeholder="Ej. Miraflores, Lima o Catacaos, Piura"
                 value={draft.zone}
                 onChange={(e) => setDraft({ ...draft, zone: e.target.value })}
               />

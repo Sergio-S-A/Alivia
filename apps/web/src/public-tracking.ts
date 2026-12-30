@@ -1072,6 +1072,11 @@ export const validCode = (value: string) =>
     value,
   );
 
+const cleanDepartmentParam = (raw: string | null) => {
+  const value = (raw ?? '').trim();
+  return /^(?:0[1-9]|1[0-9]|2[0-5])$/.test(value) ? value : '';
+};
+
 export function directoryFilters(search: string) {
   const params = new URLSearchParams(search);
   const stage = params.get('stage') ?? '';
@@ -1079,6 +1084,7 @@ export function directoryFilters(search: string) {
   const size = Number(params.get('pageSize'));
   return {
     stage: Object.hasOwn(stages, stage) ? stage : 'all',
+    department: cleanDepartmentParam(params.get('department')),
     q: (params.get('q') ?? '').trim().slice(0, 60),
     sort: (Object.hasOwn(caseSorts, sort) ? sort : 'recent') as CaseSort,
     from: cleanDateParam(params.get('from')),
@@ -1090,6 +1096,7 @@ export function directoryFilters(search: string) {
 
 export function suffix({
   stage,
+  department,
   q,
   sort,
   from,
@@ -1099,6 +1106,7 @@ export function suffix({
 }: ReturnType<typeof directoryFilters>) {
   const params = new URLSearchParams();
   if (stage !== 'all') params.set('stage', stage);
+  if (department) params.set('department', department);
   if (q) params.set('q', q);
   if (sort !== 'recent') params.set('sort', sort);
   if (from) params.set('from', from);
@@ -1116,6 +1124,7 @@ export function movementFilters(search: string) {
   const size = Number(params.get('pageSize'));
   return {
     category: (Object.hasOwn(movementCategories, category) ? category : 'all') as MovementCategory,
+    department: cleanDepartmentParam(params.get('department')),
     q: (params.get('q') ?? '').trim().slice(0, 60),
     sort: (Object.hasOwn(movementSorts, sort) ? sort : 'recent') as MovementSort,
     from: cleanDateParam(params.get('from')),
@@ -1127,6 +1136,7 @@ export function movementFilters(search: string) {
 
 export function movementSuffix({
   category,
+  department,
   q,
   sort,
   from,
@@ -1136,6 +1146,7 @@ export function movementSuffix({
 }: ReturnType<typeof movementFilters>) {
   const params = new URLSearchParams();
   if (category !== 'all') params.set('category', category);
+  if (department) params.set('department', department);
   if (q) params.set('q', q);
   if (sort !== 'recent') params.set('sort', sort);
   if (from) params.set('from', from);

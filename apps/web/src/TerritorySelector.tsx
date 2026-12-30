@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { PIURA_DEPARTMENT_CODE } from '@alivia/contracts/territory-scope.mjs';
 import type { AdministrativeArea } from './types';
 import {
   administrativeList,
@@ -17,14 +16,12 @@ export default function TerritorySelector({
   error: fieldError,
   depth = 3,
   legend = 'Ubicación territorial',
-  piuraOnly = false,
 }: {
   value: AdministrativeArea;
   change: (area: AdministrativeArea) => void;
   error?: unknown;
   depth?: number;
   legend?: string;
-  piuraOnly?: boolean;
   referenceText?: string;
 }) {
   const [departments, setDepartments] = useState<AdministrativeOption[]>([]);
@@ -85,25 +82,11 @@ export default function TerritorySelector({
     administrativeList('departments')
       .then((result) => {
         if (!active) return;
-        const options = piuraOnly
-          ? result.items.filter((row) => row.code === PIURA_DEPARTMENT_CODE)
-          : result.items;
-        setDepartments(options);
+        setDepartments(result.items);
         setMetadata(result.metadata);
         if (!result.metadata) return;
         const previous = current.current.value;
-        const fixedDepartment = piuraOnly ? options[0] : undefined;
-        if (fixedDepartment && previous.departmentCode !== fixedDepartment.code) {
-          current.current.change({
-            countryCode: 'PE',
-            departmentCode: fixedDepartment.code,
-            departmentName: fixedDepartment.name,
-            provinceCode: '',
-            districtCode: '',
-            catalogVersion: result.metadata.version,
-            bounds: fixedDepartment.bounds,
-          });
-        } else if (previous.catalogVersion !== result.metadata.version) {
+        if (previous.catalogVersion !== result.metadata.version) {
           current.current.change({ ...previous, catalogVersion: result.metadata.version });
         }
       })
@@ -113,7 +96,7 @@ export default function TerritorySelector({
     return () => {
       active = false;
     };
-  }, [piuraOnly, retry]);
+  }, [retry]);
 
   useEffect(() => {
     let active = true;
@@ -168,7 +151,7 @@ export default function TerritorySelector({
               aria-expanded={suggestionsOpen && suggestions.length > 0}
               aria-controls={listboxId}
               aria-autocomplete="list"
-              placeholder="Buscar distrito o provincia (ej. Catacaos, Sullana…)"
+              placeholder="Buscar distrito, provincia o departamento (ej. Miraflores, Cusco, Catacaos…)"
               value={searchQuery}
               onFocus={() => setSuggestionsOpen(true)}
               onBlur={() => window.setTimeout(() => setSuggestionsOpen(false), 160)}
@@ -221,7 +204,7 @@ export default function TerritorySelector({
           <select
             required
             value={value.departmentCode}
-            disabled={piuraOnly || !departments.length}
+            disabled={!departments.length}
             onChange={(event) => {
               const department = departments.find((row) => row.code === event.target.value);
               change({

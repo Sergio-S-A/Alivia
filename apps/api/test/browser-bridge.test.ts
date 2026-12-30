@@ -1527,3 +1527,215 @@ test(
     }
   },
 );
+
+test(
+  'cobertura nacional Perú (25 departamentos, polígonos distritales, filtros regionales ONG/Brigada y transparencia)',
+  { skip: !databaseUrl },
+  async () => {
+    const url = new URL(databaseUrl!);
+    const tempDb = 'alivia_peru_' + randomUUID().replaceAll('-', '').slice(0, 16);
+    const system = connect(url.href, { max: 2 });
+    await system.query('CREATE DATABASE ' + tempDb);
+    url.pathname = '/' + tempDb;
+    const pool = connect(url.href, { max: 4 });
+    await migrate(pool);
+    const setupToken = 'setup-peru-' + randomUUID();
+    const secret = 'peru-secret-' + randomUUID();
+    const app = await buildApp({
+      pool,
+      origin: 'http://127.0.0.1:4191',
+      invitationSecret: secret,
+      setupToken,
+      adminUsername: 'root_peru',
+    });
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      String(res.headers['set-cookie'] ?? '').split(';')[0];
+    const action = (cookie: string, type: string, payload: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/action',
+        headers: { cookie, 'x-request-id': randomUUID() },
+        payload: { type, payload },
+      });
+    try {
+      // 1. Verificar 25 departamentos y muestra de polígonos de Costa, Sierra y Selva (con LRU cache)
+      const deptsRes = await app.inject({ method: 'GET', url: '/api/territory/departments' });
+      assert.equal(deptsRes.statusCode, 200);
+      assert.equal(deptsRes.json().items.length, 25);
+      const catalogVersion = deptsRes.json().metadata.version as string;
+
+      for (const sampleCode of [
+        '010101',
+        '040101',
+        '070101',
+        '080101',
+        '150101',
+        '160101',
+        '170101',
+        '200101',
+        '210101',
+        '230101',
+        '250101',
+      ]) {
+        const geomRes = await app.inject({
+          method: 'GET',
+          url: `/api/territory/district/${sampleCode}`,
+        });
+        assert.equal(geomRes.statusCode, 200, `Geometría faltante para ${sampleCode}`);
+        assert.equal(geomRes.json().features.length, 1);
+      }
+
+      const searchCusco = await app.inject({
+        method: 'GET',
+        url: '/api/territory/search?q=cusco&department=08',
+      });
+      assert.equal(searchCusco.statusCode, 200);
+      assert.ok(
+        searchCusco
+          .json()
+          .items.some((item: { districtCode: string }) => item.districtCode === '080101'),
+      );
+
+      // 2. Superadmin + Comunidad en Cusco (08) + ONG en Lima (15)
+      const setupRes = await app.inject({
+        method: 'POST',
+        url: '/api/setup',
+        payload: { token: setupToken, name: 'Admin Nacional', password: 'PasswordNacional2026!' },
+      });
+      assert.equal(setupRes.statusCode, 200);
+      const rootCookie = cookieOf(setupRes);
+
+      const regCusco = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Líder Cusco',
+          username: 'com_cusco_nac',
+          password: 'PasswordCusco123',
+          accessType: 'COM',
+        },
+      });
+      const cuscoCookie = cookieOf(regCusco);
+      const admCusco = await action(cuscoCookie, 'SUBMIT_COMMUNITY', {
+        name: 'Comunidad Valle Sagrado',
+        administrativeArea: {
+          countryCode: 'PE',
+          departmentCode: '08',
+          provinceCode: '0801',
+          districtCode: '080101',
+          catalogVersion,
+        },
+        position: [-13.5167, -71.9788],
+        reference: 'Plaza de Armas Cusco',
+        locationConfirmed: true,
+        population: 320,
+      });
+      assert.equal(admCusco.statusCode, 200);
+      const revCusco = await action(rootCookie, 'REVIEW_ADMISSION', {
+        id: admCusco.json().id,
+        approve: true,
+      });
+      assert.equal(revCusco.statusCode, 200);
+
+      const createReqCusco = await action(cuscoCookie, 'CREATE_REQUEST', {
+        lines: [{ productId: 'frazada', quantity: 40 }],
+        population: 320,
+        situation: 'Helada severa en comunidad altoandina',
+        justification: 'Abrigo urgente',
+        destinationVersion: 1,
+        destinationConfirmed: true,
+      });
+      assert.equal(createReqCusco.statusCode, 200);
+
+      const regNgoLima = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'ONG Lima',
+          username: 'ong_lima_nac',
+          password: 'PasswordLima123',
+          accessType: 'ONG',
+        },
+      });
+      const ngoLimaCookie = cookieOf(regNgoLima);
+      const admNgo = await action(ngoLimaCookie, 'SUBMIT_NGO', {
+        name: 'Solidaridad Lima',
+        administrativeArea: {
+          countryCode: 'PE',
+          departmentCode: '15',
+          provinceCode: '1501',
+          districtCode: '150122',
+          catalogVersion,
+        },
+        contact: 'contacto@solidaridadlima.pe',
+      });
+      assert.equal(admNgo.statusCode, 200);
+      assert.equal(
+        (await action(rootCookie, 'REVIEW_NGO', { id: admNgo.json().id, approve: true }))
+          .statusCode,
+        200,
+      );
+
+      // 3. ONG de Lima en /ong/solicitudes: por defecto filtra Lima (0 locales, 1 nacional), ?department=all muestra Cusco
+      const wsDefault = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fong%2Fsolicitudes',
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsDefault.statusCode, 200);
+      assert.equal(wsDefault.json().requests.length, 0);
+      assert.deepEqual(wsDefault.json().workspace.regionSummary, {
+        ownDepartmentCode: '15',
+        ownDepartmentName: 'LIMA',
+        activeDepartment: '15',
+        localCount: 0,
+        nationalCount: 1,
+      });
+
+      const wsNational = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fong%2Fsolicitudes%3Fdepartment%3Dall',
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsNational.statusCode, 200);
+      assert.equal(wsNational.json().requests.length, 1);
+      assert.equal(wsNational.json().workspace.regionSummary.activeDepartment, 'all');
+
+      // 4. Transparencia pública filtrada por departamento (?department=08 vs ?department=20)
+      const pubCuscoCases = await app.inject({
+        method: 'GET',
+        url: '/api/public/cases?department=08',
+      });
+      assert.equal(pubCuscoCases.statusCode, 200);
+      assert.equal(pubCuscoCases.json().items.length, 1);
+      assert.equal(pubCuscoCases.json().items[0].departmentName, 'CUSCO');
+
+      const pubPiuraCases = await app.inject({
+        method: 'GET',
+        url: '/api/public/cases?department=20',
+      });
+      assert.equal(pubPiuraCases.statusCode, 200);
+      assert.equal(pubPiuraCases.json().items.length, 0);
+
+      const pubCuscoTx = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?department=08',
+      });
+      assert.equal(pubCuscoTx.statusCode, 200);
+      assert.equal(pubCuscoTx.json().items.length, 1);
+      assert.equal(pubCuscoTx.json().items[0].departmentName, 'CUSCO');
+
+      const pubPiuraTx = await app.inject({
+        method: 'GET',
+        url: '/api/public/transactions?department=20',
+      });
+      assert.equal(pubPiuraTx.statusCode, 200);
+      assert.equal(pubPiuraTx.json().items.length, 0);
+    } finally {
+      await app.close();
+      await pool.end();
+      await system.query('DROP DATABASE IF EXISTS ' + tempDb + ' WITH (FORCE)');
+      await system.end();
+    }
+  },
+);

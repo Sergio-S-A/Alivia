@@ -32,6 +32,7 @@ import Wordmark from './landing/Wordmark';
 import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
+import { PERU_DEPARTMENTS, departmentLabel } from './peru-departments';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   buildAidSummaries,
@@ -778,11 +779,12 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
   }
 
   const hasSearch = Boolean(filters.q);
+  const hasDepartment = Boolean(filters.department);
   const hasDate = Boolean(filters.from || filters.to);
   const hasCustomSort = filters.sort !== 'recent';
   const hasStage = filters.stage !== 'all';
-  const hasAnyFilter = hasSearch || hasDate || hasStage || hasCustomSort;
-  const toolsCount = (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
+  const hasAnyFilter = hasSearch || hasDepartment || hasDate || hasStage || hasCustomSort;
+  const toolsCount = (hasDepartment ? 1 : 0) + (hasCustomSort ? 1 : 0) + (hasDate ? 1 : 0);
   const dateChip = formatDateRangeChip(filters.from, filters.to);
   const activePreset = detectDatePreset(filters.from, filters.to);
 
@@ -856,6 +858,9 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
               {hasSearch ? 'Resultados' : 'Solicitudes'}
               {data && <span className="rt-count"> ({num(data.pagination.total)})</span>}
             </h2>
+            {hasDepartment && (
+              <span className="rt-filter-chip">{departmentLabel(filters.department)}</span>
+            )}
             {hasSearch && <span className="rt-filter-chip rt-search-chip">«{filters.q}»</span>}
           </div>
 
@@ -874,6 +879,22 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
             )}
 
             <div className="rt-desktop-tools">
+              <label className="rt-select-field">
+                <span>Departamento</span>
+                <select
+                  aria-label="Filtrar solicitudes por departamento"
+                  value={filters.department}
+                  onChange={(event) => change({ department: event.target.value })}
+                >
+                  <option value="">Todo el Perú</option>
+                  {PERU_DEPARTMENTS.map((dept) => (
+                    <option key={dept.code} value={dept.code}>
+                      {dept.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <label className="rt-select-field">
                 <span>Orden</span>
                 <select
@@ -1079,6 +1100,24 @@ function Directory({ filters, target }: { filters: Filters; target: ReturnTarget
               >
                 <X size={18} aria-hidden="true" />
               </button>
+            </div>
+
+            <div className="rt-sheet-section">
+              <label className="rt-select-field">
+                <span>Departamento</span>
+                <select
+                  aria-label="Filtrar solicitudes por departamento"
+                  value={filters.department}
+                  onChange={(event) => change({ department: event.target.value })}
+                >
+                  <option value="">Todo el Perú</option>
+                  {PERU_DEPARTMENTS.map((dept) => (
+                    <option key={dept.code} value={dept.code}>
+                      {dept.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <div className="rt-sheet-section">

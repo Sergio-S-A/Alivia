@@ -1,7 +1,9 @@
 import { assignmentNeedsPreparation } from '@alivia/contracts/assignment-state.mjs';
 import './ngo.css';
 import { selectedRows, ngoAttentionTasks } from './workspace-selection';
-import { WorkspacePagination } from './WorkspaceControls';
+import { WorkspacePagination, setWorkspaceFilters } from './WorkspaceControls';
+import { RegionScopeBar } from './RegionScopeBar';
+import { departmentLabel } from './peru-departments';
 import { ReservationActions, InventoryActions, DispatchActions } from './StabilizationActions';
 import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
@@ -26,6 +28,7 @@ import {
   ConfirmDialog,
   Timeline,
   date,
+  formatPlace,
   num,
   productName,
   unit,
@@ -360,10 +363,20 @@ function NgoSetup({
 
 export function NgoRequestsPage({ data }: PageProps) {
   const action = canNgo(data, 'contributions') ? 'Apoyar esta necesidad' : 'Ver solicitud';
+  const regionSummary = data.workspace.regionSummary;
+  const communeLocation = (communeId: string) => {
+    const commune = data.communes.find((c) => c.id === communeId);
+    const area = commune?.administrativeArea;
+    if (!area) return formatPlace(commune?.zone);
+    const district = formatPlace(area.districtName);
+    const dept = departmentLabel(area.departmentCode, formatPlace(area.departmentName));
+    return [district, dept].filter(Boolean).join(' · ');
+  };
   return (
     <div className="ngo-list-shell">
       <Header title="Atender" />
       <ContributionNavigation active="needs" />
+      <RegionScopeBar summary={regionSummary} label="Filtrar necesidades por departamento" />
       {data.requests.length ? (
         <ul className="ngo-needs-list">
           {data.requests.map((request, index) => {
@@ -386,6 +399,7 @@ export function NgoRequestsPage({ data }: PageProps) {
             const completedCount = request.balance.filter(
               (l) => l.received >= l.requested && l.unsatisfied === 0,
             ).length;
+            const place = communeLocation(request.communeId);
             return (
               <li key={request.id}>
                 <div className="ngo-need">
@@ -395,6 +409,7 @@ export function NgoRequestsPage({ data }: PageProps) {
                       <span className="badge red">Prioridad alta</span>
                     )}
                   </div>
+                  {place && <p className="ngo-need-place">{place}</p>}
                   <p className="community-request-items">
                     {pendingItems.slice(0, 3).map((line) => (
                       <span key={line.productId}>
@@ -447,7 +462,26 @@ export function NgoRequestsPage({ data }: PageProps) {
           })}
         </ul>
       ) : (
-        <Empty title="No hay necesidades pendientes" />
+        <Empty
+          title={
+            regionSummary && regionSummary.activeDepartment !== 'all'
+              ? `No hay necesidades pendientes en ${departmentLabel(regionSummary.activeDepartment, regionSummary.ownDepartmentName)}`
+              : 'No hay necesidades pendientes'
+          }
+          action={
+            regionSummary &&
+            regionSummary.activeDepartment !== 'all' &&
+            regionSummary.nationalCount > 0 ? (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => setWorkspaceFilters({ department: 'all' })}
+              >
+                Ver solicitudes de todo el Perú ({regionSummary.nationalCount})
+              </button>
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

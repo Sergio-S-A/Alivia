@@ -536,7 +536,6 @@ function CommunityAdmissionPage(p: PageProps) {
             draftKey={`${p.data.user.id}:community-admission`}
             map={p.data.map}
             territoryRequired
-            piuraOnly
             busy={p.busy}
             label={
               pending?.state === 'INVITED' ? 'Completar registro y entrar' : 'Enviar solicitud'

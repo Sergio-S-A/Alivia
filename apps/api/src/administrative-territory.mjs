@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fail } from './domain-core.mjs';
 import { pointWithinGeometry } from '@alivia/contracts/territory-point.mjs';
-import { PIURA_DEPARTMENT_CODE } from '@alivia/contracts/territory-scope.mjs';
 
 const catalog = JSON.parse(
   readFileSync(new URL('./data/peru/catalog.json', import.meta.url), 'utf8'),
@@ -47,9 +46,11 @@ export function districtGeometry(code) {
   const district = districts.get(code);
   if (!district) fail('Distrito no disponible.', 404);
   const key = district.departmentCode;
-  if (key !== PIURA_DEPARTMENT_CODE)
-    fail('La geometría distrital está disponible para la región Piura.', 404);
-  if (!geometryCache.has(key)) {
+  const cached = geometryCache.get(key);
+  if (cached) {
+    geometryCache.delete(key);
+    geometryCache.set(key, cached);
+  } else {
     if (geometryCache.size >= 3) geometryCache.delete(geometryCache.keys().next().value);
     const contents = gunzipSync(
       readFileSync(new URL(`./data/peru/districts-${key}.json.gz`, import.meta.url)),
@@ -120,8 +121,6 @@ export function resolveAdministrativeArea(value, position) {
     catalogVersion: administrativeMetadata.version,
     referenceEdition: administrativeMetadata.edition,
     bounds: district.bounds,
-    ...(position && department.code === PIURA_DEPARTMENT_CODE
-      ? { pointWithinReference: pointInDistrict(district.code, position) }
-      : {}),
+    ...(position ? { pointWithinReference: pointInDistrict(district.code, position) } : {}),
   };
 }

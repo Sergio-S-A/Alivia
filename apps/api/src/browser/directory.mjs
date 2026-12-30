@@ -8,8 +8,8 @@ export const iso = (stamp) => (stamp instanceof Date ? stamp.toISOString() : (st
 function area(record) {
   return {
     countryCode: 'PE',
-    departmentCode: '20',
-    departmentName: 'Piura',
+    departmentCode: record.department_code ?? record.district_code.slice(0, 2),
+    departmentName: record.department_name,
     provinceCode: record.district_code.slice(0, 4),
     provinceName: record.province_name,
     districtCode: record.district_code,
@@ -120,9 +120,10 @@ export async function directoryScope(db, actor, secret) {
     CASE WHEN $1 <> 'PUBLIC' THEN o.location_reference END AS location_reference,
     CASE WHEN $1 <> 'PUBLIC' THEN o.locality END AS locality,
     CASE WHEN $1 <> 'PUBLIC' THEN o.population END AS population,
-    d.name AS district_name,p.name AS province_name,m.user_id AS responsible
+    d.name AS district_name,p.name AS province_name,p.department_code,dep.name AS department_name,m.user_id AS responsible
     FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
     JOIN territory.provinces p ON p.code=d.province_code
+    JOIN territory.departments dep ON dep.code=p.department_code
     LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
     ORDER BY o.created_at,o.id`,
     [role],
@@ -181,7 +182,10 @@ export async function directoryScope(db, actor, secret) {
       id: record.id,
       name: role === 'PUBLIC' ? publicName : record.name,
       ...(record.kind === 'ONG' && { short: role === 'PUBLIC' ? 'ONG' : record.name }),
-      zone: role === 'PUBLIC' ? 'Piura' : (record.locality ?? record.district_name),
+      zone:
+        role === 'PUBLIC'
+          ? (record.department_name ?? 'Perú')
+          : (record.locality ?? record.district_name),
       contact: record.contact ?? undefined,
       locality: record.locality ?? undefined,
       population: record.population,
@@ -241,8 +245,10 @@ export async function directoryScope(db, actor, secret) {
   );
   const admissions = await rows(
     db,
-    `SELECT a.*,d.name AS district_name,p.name AS province_name FROM org.admissions a
-    JOIN territory.districts d ON d.code=a.district_code JOIN territory.provinces p ON p.code=d.province_code
+    `SELECT a.*,d.name AS district_name,p.name AS province_name,p.department_code,dep.name AS department_name FROM org.admissions a
+    JOIN territory.districts d ON d.code=a.district_code
+    JOIN territory.provinces p ON p.code=d.province_code
+    JOIN territory.departments dep ON dep.code=p.department_code
     WHERE $1='ADMIN' OR a.applicant_id=$2 ORDER BY a.created_at,a.id`,
     params.slice(0, 2),
   );

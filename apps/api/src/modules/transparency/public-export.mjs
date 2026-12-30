@@ -182,6 +182,12 @@ export function publicMovementsExportFilename(filters = {}, format, exportedAt =
   const parts = ['alivia', 'movimientos'];
   const catSlug = filters.category ? CATEGORY_SLUGS[filters.category] : '';
   if (catSlug) parts.push(catSlug);
+  const deptSlug = filters.departmentName
+    ? slugifyToken(filters.departmentName, 20)
+    : filters.department
+      ? slugifyToken(filters.department, 8)
+      : '';
+  if (deptSlug) parts.push(deptSlug);
   const qSlug = filters.q ? slugifyToken(filters.q, 24) : '';
   if (qSlug) parts.push(qSlug);
   const today = formatLimaYmd(exportedAt);
@@ -219,6 +225,7 @@ export function buildPublicMovementsUrl(origin, filters = {}) {
         ? filters.category
         : '';
   if (publicCategory) params.set('category', publicCategory);
+  if (filters.department) params.set('department', filters.department);
   if (filters.q) params.set('q', filters.q);
   if (filters.sort === 'oldest') params.set('sort', 'oldest');
   if (filters.from) params.set('from', filters.from);

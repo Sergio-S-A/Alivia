@@ -1458,3 +1458,101 @@
     gap: 6px 10px;
   }
 }
+
+.region-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.region-scope-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.region-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.region-scope-pill:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+.region-scope-pill.active {
+  border-color: var(--primary);
+  background: var(--primary-soft, #e6f4f7);
+  color: var(--primary-dark);
+}
+.region-scope-pill b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 76, 92, 0.1);
+  font-size: 12px;
+  font-weight: 700;
+}
+.region-scope-pill.active b {
+  background: var(--primary);
+  color: #fff;
+}
+.region-scope-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.region-scope-select select,
+.admin-region-filter select {
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: max(0.95rem, 14px);
+}
+.admin-region-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-bottom: 14px;
+}
+.admin-region-filter label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.admin-region-count {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ngo-need-place,
+.pickup-offer-place {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}

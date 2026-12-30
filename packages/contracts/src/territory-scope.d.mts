@@ -1,1 +1,2 @@
-export const PIURA_DEPARTMENT_CODE: '20';
+export const PERU_COUNTRY_CODE: 'PE';
+export const PERU_DEPARTMENT_CODE_PATTERN: RegExp;

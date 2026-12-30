@@ -288,6 +288,7 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
       '0011_retire_sqlite_legacy.sql',
       '0012_sequential_public_codes.sql',
       '0013_public_code_aliases.sql',
+      '0014_national_territory.sql',
     ],
   );
   await assert.rejects(
@@ -297,10 +298,26 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
     /provisionada/,
   );
 
-  // Alta fuera de Piura rechazada
+  // Cobertura nacional (25 departamentos, 196 provincias, 1,890 distritos) y rechazo fuera del Perú
+  const allDepts = await get('/territory/departments');
+  assert.equal(allDepts.json().items.length, 25);
+  const limaLocate = await post('/territory/locate', undefined, { lat: -12.0464, lng: -77.0428 });
+  assert.equal(limaLocate.json().area?.departmentCode, '15');
+  assert.equal(limaLocate.json().area?.districtCode, '150101');
+  const cuscoLocate = await post('/territory/locate', undefined, { lat: -13.5167, lng: -71.9788 });
+  assert.equal(cuscoLocate.json().area?.departmentCode, '08');
+  const iquitosLocate = await post('/territory/locate', undefined, { lat: -3.7491, lng: -73.2538 });
+  assert.equal(iquitosLocate.json().area?.departmentCode, '16');
+  const cuscoGeom = await get('/territory/district/080101');
+  assert.equal(cuscoGeom.statusCode, 200);
+  assert.equal(cuscoGeom.json().type, 'FeatureCollection');
+  const quitoLocate = await post('/territory/locate', undefined, { lat: -0.1807, lng: -78.4678 });
+  assert.equal(quitoLocate.json().area, null);
+
+  // Alta fuera del Perú o con UBIGEO inválido rechazada; alta nacional en Cusco aprobada
   const outsideReg = await post('/register', undefined, {
-    name: 'Persona fuera',
-    username: 'fuera_piura',
+    name: 'Persona nacional',
+    username: 'fuera_peru',
     password,
     accessType: 'COM',
   });
@@ -309,15 +326,15 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
     outside,
     'SUBMIT_COMMUNITY',
     {
-      name: 'Lima',
+      name: 'UBIGEO inválido',
       administrativeArea: {
         ...district,
-        departmentCode: '15',
-        provinceCode: '1501',
-        districtCode: '150101',
+        departmentCode: '99',
+        provinceCode: '9901',
+        districtCode: '990101',
       },
       position: [-12.0464, -77.0428],
-      reference: 'Lima',
+      reference: 'Código inexistente',
       locationConfirmed: true,
     },
     422,
@@ -326,14 +343,43 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
     outside,
     'SUBMIT_COMMUNITY',
     {
-      name: 'Ubicación fuera de Piura',
-      administrativeArea: district,
-      position: [-12.0464, -77.0428],
-      reference: 'Lima',
+      name: 'Ubicación fuera de Perú',
+      administrativeArea: {
+        ...district,
+        departmentCode: '15',
+        provinceCode: '1501',
+        districtCode: '150101',
+      },
+      position: [-0.1807, -78.4678],
+      reference: 'Quito',
       locationConfirmed: true,
     },
     422,
   );
+  const cuscoAdm = await action(outside, 'SUBMIT_COMMUNITY', {
+    name: 'Comunidad San Blas',
+    administrativeArea: {
+      ...district,
+      departmentCode: '08',
+      provinceCode: '0801',
+      districtCode: '080101',
+    },
+    position: [-13.5167, -71.9788],
+    reference: 'Plaza Cusco',
+    locationConfirmed: true,
+  });
+  assert.equal(cuscoAdm.statusCode, 200);
+  const cuscoApproved = await action(admin, 'REVIEW_ADMISSION', {
+    id: cuscoAdm.json().id,
+    approve: true,
+  });
+  assert.equal(cuscoApproved.statusCode, 200);
+  const cuscoWs = await get('/workspace?screen=/comuna/dashboard', outside);
+  const cuscoOrg = cuscoWs
+    .json()
+    .communes.find((c: { id: string }) => c.id === cuscoApproved.json().organizationId);
+  assert.equal(cuscoOrg?.administrativeArea?.departmentCode, '08');
+  assert.equal(cuscoOrg?.administrativeArea?.departmentName, 'CUSCO');
 
   // Rechazo de solicitud de alta y reenvío
   const rejectedUser = cookieOf(

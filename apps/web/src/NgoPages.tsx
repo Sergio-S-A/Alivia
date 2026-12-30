@@ -2,6 +2,8 @@ import { sameOrganizationProfile } from '@alivia/contracts/organization-profile.
 import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
 import { useWorkspaceFilter } from './WorkspaceControls';
+import { AdminDepartmentFilter } from './RegionScopeBar';
+import { departmentLabel } from './peru-departments';
 import './community.css';
 import './ngo.css';
 import { lazy, Suspense, useRef, useState } from 'react';
@@ -136,14 +138,13 @@ function NgoFields({
           required
           pattern=".*\S.*"
           maxLength={180}
-          placeholder="Ej. Red Solidaria Piura"
+          placeholder="Ej. Red Solidaria Regional"
           value={draft.name}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         />
         <FieldError error={error} field="name" />
       </label>
       <TerritorySelector
-        piuraOnly
         value={draft.administrativeArea}
         change={(administrativeArea) => setDraft({ ...draft, administrativeArea })}
         error={error}
@@ -155,7 +156,7 @@ function NgoFields({
             required
             pattern=".*\S.*"
             maxLength={200}
-            placeholder="Ej. Castilla, Piura"
+            placeholder="Ej. Miraflores, Lima o Castilla, Piura"
             value={draft.zone}
             onChange={(event) => setDraft({ ...draft, zone: event.target.value })}
           />
@@ -229,7 +230,7 @@ export function NgoAdmissionPage(p: PageProps) {
         description={
           pending?.state === 'PENDING' || approvedNgo
             ? undefined
-            : 'Selecciona el distrito de Piura donde opera tu organización.'
+            : 'Selecciona el departamento y distrito donde opera tu organización.'
         }
       />
       {approvedNgo ? (
@@ -1011,13 +1012,23 @@ function WarehouseForm(
   );
 }
 export function AdminNgos(p: PageProps) {
-  const pending = p.data.ngoAdmissions?.filter((a) => a.state === 'PENDING') ?? [];
+  const [department, setDepartment] = useWorkspaceFilter('department', '');
+  const matchesDept = (code?: string) => !department || code === department;
+  const pending =
+    p.data.ngoAdmissions?.filter(
+      (a) => a.state === 'PENDING' && matchesDept(a.profile?.administrativeArea?.departmentCode),
+    ) ?? [];
   const history =
     p.data.ngoAdmissions
-      ?.filter((a) => ['APPROVED', 'REJECTED'].includes(a.state))
+      ?.filter(
+        (a) =>
+          ['APPROVED', 'REJECTED'].includes(a.state) &&
+          matchesDept(a.profile?.administrativeArea?.departmentCode),
+      )
       .slice()
       .reverse() ?? [];
-  const registeredCount = p.data.ngos.length;
+  const filteredNgos = p.data.ngos.filter((n) => matchesDept(n.administrativeArea?.departmentCode));
+  const registeredCount = filteredNgos.length;
   const defaultTab = pending.length === 0 && registeredCount > 0 ? 'registered' : 'pending';
   const [chosenTab, setTab] = useWorkspaceFilter('tab', defaultTab);
   const tab = ['pending', 'registered', 'invitations', 'history'].includes(chosenTab)
@@ -1033,8 +1044,20 @@ export function AdminNgos(p: PageProps) {
   const [page, setPage] = useState(1);
   const pageSize = 10;
   const rows = tab === 'pending' ? pending : history;
-  const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(p.data.ngos.length / pageSize)));
-  const visibleNgos = p.data.ngos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
+  const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(filteredNgos.length / pageSize)));
+  const visibleNgos = filteredNgos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
+  const ngoLocation = (ngo: Partial<NGO>) =>
+    ngo.administrativeArea
+      ? [
+          formatPlace(ngo.administrativeArea.districtName),
+          departmentLabel(
+            ngo.administrativeArea.departmentCode,
+            formatPlace(ngo.administrativeArea.departmentName),
+          ),
+        ]
+          .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
+          .join(' · ')
+      : formatPlace(ngo.zone) || ngo.zone;
   const organization =
     tab === 'registered' ? p.data.ngos.find((n) => n.id === detailId) : undefined;
   const admission =
@@ -1086,6 +1109,14 @@ export function AdminNgos(p: PageProps) {
       />
       <ErrorBox error={error} reveal={!profile} />
       <AdminAccessNavigation active="ong" />
+      <AdminDepartmentFilter
+        value={department}
+        onChange={(next) => {
+          setDepartment(next);
+          setPage(1);
+        }}
+        total={tab === 'registered' ? registeredCount : rows.length}
+      />
       <div className="tabs registration-tabs" role="tablist" aria-label="ONG" onKeyDown={tabKeys}>
         {(
           [
@@ -1124,7 +1155,9 @@ export function AdminNgos(p: PageProps) {
         ) : tab === 'registered' ? (
           <>
             <Panel>
-              {!p.data.ngos.length && <p className="empty-inline">Aún no hay ONG registradas.</p>}
+              {!filteredNgos.length && (
+                <p className="empty-inline">No hay ONG registradas con ese criterio.</p>
+              )}
               {visibleNgos.map((ngo) => (
                 <AdminRecord
                   key={ngo.id}
@@ -1135,7 +1168,7 @@ export function AdminNgos(p: PageProps) {
                     </span>
                   }
                   facts={[
-                    ['Localidad', formatPlace(ngo.zone) || ngo.zone],
+                    ['Ubicación', ngoLocation(ngo)],
                     ['Responsable', responsible(ngo.id)?.name],
                   ]}
                   onDetails={() => showDetails(ngo.id)}
@@ -1167,7 +1200,7 @@ export function AdminNgos(p: PageProps) {
             </Panel>
             <ListPagination
               page={safeNgoPage}
-              totalItems={p.data.ngos.length}
+              totalItems={filteredNgos.length}
               pageSize={pageSize}
               onPageChange={setPage}
               itemLabel="ONG"

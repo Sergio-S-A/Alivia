@@ -81,11 +81,12 @@ export const coordinates = z.strictObject({
   longitude: z.number().min(-180).max(180),
   reference: text(600),
 });
+export const departmentCode = z.string().regex(/^(?:0[1-9]|1[0-9]|2[0-5])$/);
 const area = z.strictObject({
   countryCode: z.literal('PE'),
-  departmentCode: z.literal('20'),
-  provinceCode: z.string().regex(/^20[0-9]{2}$/),
-  districtCode: z.string().regex(/^20[0-9]{4}$/),
+  departmentCode,
+  provinceCode: z.string().regex(/^(?:0[1-9]|1[0-9]|2[0-5])[0-9]{2}$/),
+  districtCode: z.string().regex(/^(?:0[1-9]|1[0-9]|2[0-5])[0-9]{4}$/),
   catalogVersion: text(100),
 });
 export const login = z.strictObject({ username, password: z.string().min(1).max(128) });

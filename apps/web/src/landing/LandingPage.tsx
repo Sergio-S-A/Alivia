@@ -303,8 +303,8 @@ export default function LandingPage() {
               </h1>
               <div className="lp-hero-side">
                 <p>
-                  Alivía conecta a comunidades, organizaciones y brigadas en Piura para que se sepa
-                  qué ayuda salió y qué recibió la comunidad.
+                  Alivía conecta a comunidades, organizaciones y brigadas en todo el Perú para que
+                  se sepa qué ayuda salió y qué recibió la comunidad.
                 </p>
                 <TrackingForm />
               </div>
@@ -319,7 +319,7 @@ export default function LandingPage() {
                 height={720}
                 fetchPriority="high"
                 decoding="async"
-                alt="Ilustración: una brigada lleva agua del almacén hasta una comunidad en Piura."
+                alt="Ilustración: una brigada lleva agua del almacén hasta una comunidad en el Perú."
               />
             )}
             <a className="lp-mobile-more lp-link" href="#como-funciona">
