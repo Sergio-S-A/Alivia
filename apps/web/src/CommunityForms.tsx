@@ -13,6 +13,7 @@ import {
 import { useTerritoryCheck } from './useTerritoryCheck';
 import { CommunityDialog } from './CommunityFeedback';
 import { useConstrainedNetwork } from './network-profile';
+import { formatAreaLabel } from './peru-departments';
 
 const LocationPicker = lazy(() => import('./LocationPicker'));
 
@@ -97,9 +98,7 @@ export function PlaceFields({
         .then((result) => {
           if (!result.area) return;
           onAutoArea(result.area);
-          setDetectedLabel(
-            [result.area.districtName, result.area.provinceName].filter(Boolean).join(', '),
-          );
+          setDetectedLabel(formatAreaLabel(result.area));
         })
         .catch(() => {});
     }

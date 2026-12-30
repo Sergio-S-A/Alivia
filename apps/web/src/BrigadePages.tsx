@@ -28,7 +28,7 @@ import {
 } from './ui';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { AdminDepartmentFilter } from './RegionScopeBar';
-import { departmentLabel } from './peru-departments';
+import { formatAreaLabel } from './peru-departments';
 import { AddPersonalAccess } from './IdentityPages';
 import { AccountStatus, isRootAdmin } from './IdentityFields';
 import {
@@ -479,18 +479,7 @@ export function AdminBrigades(p: PageProps) {
     ? (p.data.brigadeTeam?.filter((m) => m.brigadeId === registered.id && m.active) ?? [])
     : [];
   const areaLabel = (brigade?: Partial<Brigade>) =>
-    brigade?.administrativeArea
-      ? [
-          formatPlace(brigade.administrativeArea.districtName),
-          formatPlace(brigade.administrativeArea.provinceName),
-          departmentLabel(
-            brigade.administrativeArea.departmentCode,
-            formatPlace(brigade.administrativeArea.departmentName),
-          ),
-        ]
-          .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
-          .join(' · ')
-      : formatPlace(brigade?.zone) || brigade?.zone;
+    formatAreaLabel(brigade?.administrativeArea, brigade?.zone) || brigade?.zone;
   function showDetails(id: string) {
     setError(undefined);
     setDetailId(id);

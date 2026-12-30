@@ -3,7 +3,7 @@ import './ngo.css';
 import { selectedRows, ngoAttentionTasks } from './workspace-selection';
 import { WorkspacePagination, setWorkspaceFilters } from './WorkspaceControls';
 import { RegionScopeBar } from './RegionScopeBar';
-import { departmentLabel } from './peru-departments';
+import { departmentLabel, formatAreaLabel } from './peru-departments';
 import { ReservationActions, InventoryActions, DispatchActions } from './StabilizationActions';
 import { useDraft } from './useDraft';
 import IntegerInput from './IntegerInput';
@@ -28,7 +28,6 @@ import {
   ConfirmDialog,
   Timeline,
   date,
-  formatPlace,
   num,
   productName,
   unit,
@@ -121,7 +120,9 @@ export function OngDashboard({ data }: PageProps) {
   }
   const task = (id: string, requestId: string, lines: Line[], to: string, action: string) => {
     const target = data.requests.find((r) => r.id === requestId);
+    const commune = data.communes.find((c) => c.id === target?.communeId);
     const community = communeName(data, target?.communeId ?? '');
+    const place = commune ? formatAreaLabel(commune.administrativeArea, commune.zone) : '';
     const warehouse = data.warehouses.find(
       (w) => w.id === locations.find((item) => item.id === id)?.warehouseId,
     );
@@ -133,6 +134,7 @@ export function OngDashboard({ data }: PageProps) {
       >
         <div className="ngo-task-info">
           <strong>{community}</strong>
+          {place && <small className="ngo-need-place">{place}</small>}
           <div className="ngo-task-products">
             {lines.slice(0, 3).map((line) => (
               <span key={line.productId}>
@@ -366,11 +368,7 @@ export function NgoRequestsPage({ data }: PageProps) {
   const regionSummary = data.workspace.regionSummary;
   const communeLocation = (communeId: string) => {
     const commune = data.communes.find((c) => c.id === communeId);
-    const area = commune?.administrativeArea;
-    if (!area) return formatPlace(commune?.zone);
-    const district = formatPlace(area.districtName);
-    const dept = departmentLabel(area.departmentCode, formatPlace(area.departmentName));
-    return [district, dept].filter(Boolean).join(' · ');
+    return formatAreaLabel(commune?.administrativeArea, commune?.zone);
   };
   return (
     <div className="ngo-list-shell">

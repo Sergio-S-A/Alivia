@@ -149,6 +149,36 @@ function withinBounds(
   return longitude >= west && latitude >= south && longitude <= east && latitude <= north;
 }
 
+const BORDER_MARGIN_DEG = 0.05;
+
+function withinExpandedBounds(
+  bounds: [number, number, number, number],
+  latitude: number,
+  longitude: number,
+  margin: number,
+) {
+  const [west, south, east, north] = bounds;
+  return (
+    longitude >= west - margin &&
+    latitude >= south - margin &&
+    longitude <= east + margin &&
+    latitude <= north + margin
+  );
+}
+
+export function isPointWithinDistrict(
+  districtCode: string,
+  latitude: number,
+  longitude: number,
+): boolean | null {
+  const row = districtsByCode.get(districtCode);
+  if (!row) return null;
+  if (!withinBounds(row.bounds, latitude, longitude)) return false;
+  const feature = districtFeature(districtCode);
+  if (!feature) return null;
+  return pointWithinGeometry(feature.geometry, [latitude, longitude]) === true;
+}
+
 export function locatePeruPoint(latitude: number, longitude: number) {
   if (!withinBounds(peruBounds, latitude, longitude)) {
     return { version: catalog.metadata.version, area: null };
@@ -203,8 +233,51 @@ export function validateTerritory(
   const row = districtsByCode.get(area.districtCode);
   if (!row || row.provinceCode !== area.provinceCode || row.departmentCode !== area.departmentCode)
     fail(422, 'Selecciona un departamento, provincia y distrito válidos del Perú.');
-  if (point) checkPeruPoint(point, row);
+  if (point) checkDepartmentPoint(point, row);
   return row;
+}
+
+export function checkDepartmentPoint(
+  point: { latitude: number; longitude: number },
+  districtOrCode: AreaRow | string,
+) {
+  const row =
+    typeof districtOrCode === 'string' ? districtsByCode.get(districtOrCode) : districtOrCode;
+  if (!row) {
+    checkPeruPoint(point);
+    return;
+  }
+  const { latitude, longitude } = point;
+  if (!withinBounds(peruBounds, latitude, longitude))
+    fail(422, 'El punto confirmado queda fuera del territorio peruano.');
+
+  const inside = (candidate: AreaRow) => {
+    if (!withinBounds(candidate.bounds, latitude, longitude)) return false;
+    const feature = districtFeature(candidate.code);
+    return Boolean(
+      feature && pointWithinGeometry(feature.geometry, [latitude, longitude]) === true,
+    );
+  };
+
+  if (inside(row)) return;
+
+  const deptCode = row.departmentCode ?? row.code.slice(0, 2);
+  const dept = departmentsByCode.get(deptCode);
+  if (dept && withinBounds(dept.bounds, latitude, longitude)) {
+    const deptDistricts = districtsByDepartment.get(deptCode) ?? [];
+    if (deptDistricts.some(inside)) return;
+  }
+
+  if (withinExpandedBounds(row.bounds, latitude, longitude, BORDER_MARGIN_DEG)) {
+    checkPeruPoint(point);
+    return;
+  }
+
+  checkPeruPoint(point);
+  fail(
+    422,
+    'El punto marcado está demasiado lejos del distrito seleccionado. Ajusta el pin o elige el departamento correcto.',
+  );
 }
 
 export function checkPeruPoint(

@@ -5,6 +5,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useMapFullscreen } from './MapTools';
 import { administrativeGeometry } from './administrative-cache';
+import { useConstrainedNetwork } from './network-profile';
+import { departmentLabel, formatAreaLabel } from './peru-departments';
 import type { AdministrativeArea, MapConfig, MapContext, Point } from './types';
 
 export default function LocationPicker({
@@ -48,17 +50,26 @@ export default function LocationPicker({
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const { fullscreen, toggle } = useMapFullscreen(frame);
+  const constrainedNetwork = useConstrainedNetwork();
   const container = useRef<HTMLDivElement>(null),
     map = useRef<L.Map | null>(null),
+    tilesLayer = useRef<L.TileLayer | null>(null),
     marker = useRef<L.CircleMarker | null>(null),
     pick = useRef(onPick);
   const routeLayer = useRef<L.LayerGroup | null>(null);
   const contextLayer = useRef<L.LayerGroup | null>(null);
   const pickedInMap = useRef(false),
-    previousTerritory = useRef<string | undefined>(undefined);
+    previousTerritory = useRef<string | undefined>(undefined),
+    initialAreaFitted = useRef(false);
   const previousFocus = useRef<string | undefined>(undefined),
     siteSelect = useRef(onSiteSelect);
   const [territoryError, setTerritoryError] = useState(false);
+  const [tilesLoading, setTilesLoading] = useState(true);
+  const [tileErrors, setTileErrors] = useState(0);
+  const [tilesSlow, setTilesSlow] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false,
+  );
+  const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialLayoutPending = useRef(false);
   const initialView = useRef({
     point,
@@ -98,26 +109,91 @@ export default function LocationPicker({
     if (exitFullscreenOnSiteSelect && fullscreen) toggle();
     onSiteSelect?.(id);
   };
+  function armSlowTimer() {
+    if (slowTimer.current) clearTimeout(slowTimer.current);
+    slowTimer.current = setTimeout(() => setTilesSlow(true), 6000);
+  }
+  function clearSlowTimer() {
+    if (slowTimer.current) {
+      clearTimeout(slowTimer.current);
+      slowTimer.current = null;
+    }
+  }
+  function retryTiles() {
+    setTileErrors(0);
+    setTilesSlow(false);
+    setTilesLoading(true);
+    armSlowTimer();
+    tilesLayer.current?.redraw();
+  }
   useEffect(() => {
     initialLayoutPending.current =
       !container.current?.clientWidth || !container.current?.clientHeight;
     const initial = point ?? context?.position;
+    const initialArea = territoryBounds ?? bounds ?? config.bounds;
+    const initialMaxZoom =
+      territoryBounds || bounds
+        ? areas.length > 1 || administrativeArea?.districtCode
+          ? 15
+          : administrativeArea?.provinceCode
+            ? 12
+            : 9
+        : undefined;
     const current = L.map(container.current!, {
       scrollWheelZoom: true,
       zoomAnimation: false,
-    }).setView(initial ?? [-9.2, -75], initial ? 14 : 5);
-    if (!initial && config.bounds)
-      current.fitBounds([
-        [config.bounds[1], config.bounds[0]],
-        [config.bounds[3], config.bounds[2]],
-      ]);
-    L.tileLayer(config.tileUrl, {
+    });
+    if (initial) {
+      current.setView(initial, 14, { animate: false });
+      initialAreaFitted.current = false;
+    } else if (initialArea) {
+      current.fitBounds(
+        [
+          [initialArea[1], initialArea[0]],
+          [initialArea[3], initialArea[2]],
+        ],
+        { padding: [16, 16], maxZoom: initialMaxZoom, animate: false },
+      );
+      initialAreaFitted.current = Boolean(territoryBounds);
+    } else {
+      current.setView([-9.2, -75], 5, { animate: false });
+      initialAreaFitted.current = false;
+    }
+    const offlineAtMount = typeof navigator !== 'undefined' && navigator.onLine === false;
+    setTilesLoading(!offlineAtMount && !initialLayoutPending.current);
+    setTileErrors(0);
+    setTilesSlow(offlineAtMount);
+    if (!offlineAtMount && !initialLayoutPending.current) armSlowTimer();
+    const tiles = L.tileLayer(config.tileUrl, {
       attribution: config.attribution,
+      maxNativeZoom: 18,
       maxZoom: 19,
+      detectRetina: false,
       updateWhenIdle: true,
-      keepBuffer: 1,
+      keepBuffer: constrainedNetwork ? 0 : 1,
       referrerPolicy: 'strict-origin-when-cross-origin',
     }).addTo(current);
+    tilesLayer.current = tiles;
+    tiles.on('loading', () => {
+      setTilesLoading(true);
+      armSlowTimer();
+    });
+    tiles.on('load', () => {
+      clearSlowTimer();
+      setTilesLoading(false);
+      setTilesSlow(false);
+    });
+    tiles.on('tileerror', () => {
+      setTileErrors((count) => count + 1);
+    });
+    const onOffline = () => setTilesSlow(true);
+    const onOnline = () => {
+      setTileErrors(0);
+      setTilesSlow(false);
+      tiles.redraw();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
     L.control
       .scale({ imperial: false, metric: true, position: 'bottomleft', maxWidth: 120 })
       .addTo(current);
@@ -179,9 +255,13 @@ export default function LocationPicker({
       container.current?.focus({ preventScroll: true });
     }
     return () => {
+      clearSlowTimer();
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
       resize.disconnect();
       current.remove();
       map.current = null;
+      tilesLayer.current = null;
       marker.current = null;
       contextLayer.current = null;
     };
@@ -303,7 +383,8 @@ export default function LocationPicker({
       previousTerritory.current !== undefined && previousTerritory.current !== territoryKey;
     previousTerritory.current = territoryKey;
     if (focusKey !== undefined) return;
-    if (territoryBounds && ((!point && !context) || changed)) {
+    if (territoryBounds && ((!point && !context && !initialAreaFitted.current) || changed)) {
+      initialAreaFitted.current = false;
       const [west, south, east, north] = territoryBounds;
       const maxZoom =
         areas.length > 1 || administrativeArea?.districtCode
@@ -378,11 +459,27 @@ export default function LocationPicker({
             : areas.length > 1
               ? `${areas.length} distritos`
               : administrativeArea?.districtCode
-                ? `Distrito: ${administrativeArea.districtName ?? administrativeArea.districtCode}`
+                ? formatAreaLabel(administrativeArea) ||
+                  `Distrito: ${administrativeArea.districtName ?? administrativeArea.districtCode}`
                 : administrativeArea?.provinceCode
                   ? `Provincia: ${administrativeArea.provinceName ?? administrativeArea.provinceCode}`
-                  : `Departamento: ${administrativeArea.departmentName ?? administrativeArea.departmentCode}`}
+                  : `Departamento: ${departmentLabel(administrativeArea.departmentCode, administrativeArea.departmentName) || administrativeArea.departmentCode}`}
         </span>
+      )}
+      {tilesLoading && !tilesSlow && tileErrors === 0 && (
+        <span className="location-tile-loading" aria-hidden="true">
+          Cargando mapa base…
+        </span>
+      )}
+      {(tilesSlow || tileErrors > 0) && (
+        <div className="location-tile-status" role="status" aria-live="polite">
+          <span>
+            Mapa base lento o sin conexión — el límite del distrito y el marcador siguen activos.
+          </span>
+          <button type="button" className="location-tile-retry" onClick={retryTiles}>
+            Reintentar
+          </button>
+        </div>
       )}
       {fullscreen && <EnvironmentNotice map />}
       {fullscreen && caption && (

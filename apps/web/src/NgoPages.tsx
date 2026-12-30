@@ -3,7 +3,7 @@ import AdminAccessNavigation from './AdminAccessNavigation';
 import { AdminDetails, AdminRecord } from './AdminRecord';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import { AdminDepartmentFilter } from './RegionScopeBar';
-import { departmentLabel } from './peru-departments';
+import { formatAreaLabel } from './peru-departments';
 import './community.css';
 import './ngo.css';
 import { lazy, Suspense, useRef, useState } from 'react';
@@ -1047,17 +1047,7 @@ export function AdminNgos(p: PageProps) {
   const safeNgoPage = Math.min(page, Math.max(1, Math.ceil(filteredNgos.length / pageSize)));
   const visibleNgos = filteredNgos.slice((safeNgoPage - 1) * pageSize, safeNgoPage * pageSize);
   const ngoLocation = (ngo: Partial<NGO>) =>
-    ngo.administrativeArea
-      ? [
-          formatPlace(ngo.administrativeArea.districtName),
-          departmentLabel(
-            ngo.administrativeArea.departmentCode,
-            formatPlace(ngo.administrativeArea.departmentName),
-          ),
-        ]
-          .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
-          .join(' · ')
-      : formatPlace(ngo.zone) || ngo.zone;
+    formatAreaLabel(ngo.administrativeArea, ngo.zone) || ngo.zone;
   const organization =
     tab === 'registered' ? p.data.ngos.find((n) => n.id === detailId) : undefined;
   const admission =
@@ -1225,7 +1215,7 @@ export function AdminNgos(p: PageProps) {
                   )
                 }
                 facts={[
-                  ['Localidad', formatPlace(record.profile?.zone) || record.profile?.zone],
+                  ['Ubicación', ngoLocation(record.profile ?? {})],
                   ['Solicitante', record.applicant.name],
                 ]}
                 detailLabel={tab === 'pending' ? 'Revisar' : undefined}

@@ -8,14 +8,13 @@ import {
   LineItems,
   Link,
   communeName,
-  formatPlace,
   navigate,
   ngoName,
 } from './ui';
 import { CommunityDialog } from './CommunityFeedback';
 import DeliveryDestination from './DeliveryDestination';
 import { RegionScopeBar } from './RegionScopeBar';
-import { departmentLabel } from './peru-departments';
+import { departmentLabel, formatAreaLabel } from './peru-departments';
 import { setWorkspaceFilters } from './WorkspaceControls';
 import { canBrigade } from './responder-permissions';
 
@@ -33,11 +32,12 @@ export function PickupOffers({
   const regionSummary = data.workspace.regionSummary;
   const communeLocation = (communeId: string) => {
     const commune = data.communes.find((c) => c.id === communeId);
-    const area = commune?.administrativeArea;
-    if (!area) return formatPlace(commune?.zone);
-    const district = formatPlace(area.districtName);
-    const dept = departmentLabel(area.departmentCode, formatPlace(area.departmentName));
-    return [district, dept].filter(Boolean).join(' · ');
+    return formatAreaLabel(commune?.administrativeArea, commune?.zone);
+  };
+  const originDepartment = (ngoId: string) => {
+    const ngo = data.ngos.find((n) => n.id === ngoId);
+    const area = ngo?.administrativeArea;
+    return area ? departmentLabel(area.departmentCode, area.departmentName) : '';
   };
   const changed = Boolean(
     selected && (!current || current.version !== selected.version || !current.usable),
@@ -62,14 +62,17 @@ export function PickupOffers({
         <div className="pickup-offers">
           {(preview ? rows.slice(0, 3) : rows).map((item) => {
             const place = communeLocation(item.communeId);
+            const warehouseName = data.warehouses.find((w) => w.id === item.warehouseId)?.name;
+            const originDept = originDepartment(item.ngoId);
             return (
               <article className="pickup-offer" key={item.id}>
                 <div>
                   <strong>{communeName(data, item.communeId)}</strong>
                   {place && <small className="pickup-offer-place">{place}</small>}
                   <small>
-                    {ngoName(data, item.ngoId)} ·{' '}
-                    {data.warehouses.find((w) => w.id === item.warehouseId)?.name}
+                    Recogida:{' '}
+                    {[warehouseName, ngoName(data, item.ngoId)].filter(Boolean).join(' · ')}
+                    {originDept ? ` (${originDept})` : ''}
                   </small>
                   <LineItems data={data} lines={item.lines} />
                   {!item.usable && <p>La ONG debe revisar los productos antes del recojo.</p>}
@@ -141,6 +144,7 @@ export function PickupOffers({
           <p>
             Recogida:{' '}
             <strong>{data.warehouses.find((w) => w.id === selected.warehouseId)?.name}</strong>
+            {originDepartment(selected.ngoId) ? ` (${originDepartment(selected.ngoId)})` : ''}
           </p>
           <DeliveryDestination
             data={data}

@@ -7,7 +7,7 @@ import { isRootAdmin } from './IdentityFields';
 import { InviteForm, InvitationsList } from './CommunityPages';
 import { ListPagination } from './ListPagination';
 import { AdminDepartmentFilter } from './RegionScopeBar';
-import { departmentLabel } from './peru-departments';
+import { formatAreaLabel } from './peru-departments';
 import { useWorkspaceFilter } from './WorkspaceControls';
 import {
   Alert,
@@ -19,25 +19,14 @@ import {
   Meta,
   Panel,
   date,
-  formatPlace,
   tabKeys,
 } from './ui';
 
 const LocationPicker = lazy(() => import('./LocationPicker'));
 
 const territory = (community?: Commune) =>
-  community?.administrativeArea
-    ? [
-        formatPlace(community.administrativeArea.districtName),
-        formatPlace(community.administrativeArea.provinceName),
-        departmentLabel(
-          community.administrativeArea.departmentCode,
-          formatPlace(community.administrativeArea.departmentName),
-        ),
-      ]
-        .filter((part, index, list) => Boolean(part) && list.indexOf(part) === index)
-        .join(' · ')
-    : formatPlace(community?.locality || community?.zone) || undefined;
+  formatAreaLabel(community?.administrativeArea, community?.locality || community?.zone) ||
+  undefined;
 
 function CommunityDetails({
   community,

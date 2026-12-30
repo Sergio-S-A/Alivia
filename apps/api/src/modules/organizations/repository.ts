@@ -21,7 +21,11 @@ import {
   type Permission,
   type Role,
 } from '../identity/permissions.ts';
-import { checkPeruPoint, validateTerritory } from '../territory/repository.ts';
+import {
+  checkDepartmentPoint,
+  checkPeruPoint,
+  validateTerritory,
+} from '../territory/repository.ts';
 import { fail, required, type PoolClient, type Queryable } from '../../infra/database.ts';
 
 interface AdmissionRow {
@@ -435,7 +439,16 @@ export async function savePlace(
   const orgId = need(actor, actor.role, actor.role === 'COM' ? 'centers' : 'inventory');
   if ((actor.role === 'COM') !== Boolean(data.function))
     fail(422, 'Selecciona una función válida para el punto de ayuda.');
-  checkPeruPoint(data.location);
+  if (actor.role === 'COM') {
+    const org = await required<{ district_code: string }>(
+      db,
+      'SELECT district_code FROM org.organizations WHERE id=$1',
+      [orgId],
+    );
+    checkDepartmentPoint(data.location, org.district_code);
+  } else {
+    checkPeruPoint(data.location);
+  }
   const values = [
     data.name,
     data.function ?? null,

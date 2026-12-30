@@ -32,7 +32,7 @@ import Wordmark from './landing/Wordmark';
 import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
-import { PERU_DEPARTMENTS, departmentLabel } from './peru-departments';
+import { PERU_DEPARTMENTS, departmentLabel, formatPeruTerritory } from './peru-departments';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   buildAidSummaries,
@@ -497,20 +497,12 @@ function formatTerritory(
   department: string,
   hasCommunity: boolean,
 ) {
-  if (!hasCommunity) {
-    const parts: string[] = [];
-    if (province) parts.push('Provincia de ' + province);
-    if (department && department !== province) parts.push(department);
-    return parts.join(' · ');
-  }
-  const unique: string[] = [];
-  for (const part of [district, province, department]) {
-    if (part && unique.at(-1) !== part) unique.push(part);
-  }
-  if (unique.length === 0) return '';
-  if (unique.length === 1) return 'Distrito de ' + unique[0];
-  if (unique.length === 2) return unique[0] + ', ' + unique[1];
-  return unique[0] + ', ' + unique[1] + ' · ' + unique[2];
+  return formatPeruTerritory(
+    district,
+    province,
+    department ? departmentLabel(undefined, department) : '',
+    hasCommunity,
+  );
 }
 
 function CoverageLegend() {

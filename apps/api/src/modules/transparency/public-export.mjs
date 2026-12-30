@@ -140,22 +140,47 @@ export function formatPlaceText(raw) {
     .join(' ');
 }
 
+function normalizePlaceKey(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function samePlace(a, b) {
+  return Boolean(a && b && normalizePlaceKey(a) === normalizePlaceKey(b));
+}
+
 function formatTerritory(districtRaw, provinceRaw, departmentRaw, hasCommunity) {
   const district = formatPlaceText(districtRaw);
   const province = formatPlaceText(provinceRaw);
   const department = formatPlaceText(departmentRaw);
-  const parts = [];
-  if (hasCommunity && district) parts.push(district);
-  if (province && province !== district) {
-    parts.push(province);
-  } else if (!hasCommunity && province) {
-    parts.push(`Provincia de ${province}`);
+  if (!hasCommunity) {
+    if (province && department) {
+      if (samePlace(province, department)) return `Provincia y Dpto. de ${department}`;
+      return `Provincia de ${province} · ${department}`;
+    }
+    if (province) return `Provincia de ${province}`;
+    if (department) return department;
+    return district;
   }
-  const base = parts.join(', ');
-  if (department && department !== province && department !== district) {
-    return base ? `${base} · ${department}` : department;
+  const unique = [];
+  for (const part of [district, province, department]) {
+    if (!part) continue;
+    const idx = unique.findIndex((item) => samePlace(item, part));
+    if (idx === -1) unique.push(part);
+    else if (part !== unique[idx] && /[áéíóúñÁÉÍÓÚÑ]/.test(part)) unique[idx] = part;
   }
-  return base || district;
+  if (unique.length === 0) return '';
+  if (unique.length === 1) {
+    if (district && department && samePlace(district, department)) {
+      return `Distrito de ${unique[0]} · Dpto. ${unique[0]}`;
+    }
+    return district ? `Distrito de ${unique[0]}` : unique[0];
+  }
+  if (unique.length === 2) return `${unique[0]}, ${unique[1]}`;
+  return `${unique[0]}, ${unique[1]} · ${unique[2]}`;
 }
 
 function slugifyToken(raw, maxLen = 24) {

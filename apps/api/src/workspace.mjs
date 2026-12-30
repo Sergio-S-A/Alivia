@@ -408,6 +408,10 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
           byRequestPriority(a, b),
       )
       .slice(0, 6);
+    const ownNgoDept =
+      user.role === 'ONG'
+        ? (data.ngos.find((n) => n.id === user.entityId)?.administrativeArea?.departmentCode ?? '')
+        : '';
     const active = data.requests
       .filter(
         (r) =>
@@ -415,7 +419,14 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
           (user.role !== 'ONG' ||
             (isOpenRequest(scope, r) && r.balance.some((l) => l.unassigned > 0))),
       )
-      .sort(compareAttention)
+      .sort((a, b) => {
+        if (ownNgoDept) {
+          const aLocal = communeDeptById.get(a.communeId) === ownNgoDept ? 0 : 1;
+          const bLocal = communeDeptById.get(b.communeId) === ownNgoDept ? 0 : 1;
+          if (aLocal !== bLocal) return aLocal - bLocal;
+        }
+        return compareAttention(a, b);
+      })
       .slice(0, 6);
     requestIds = new Set([
       ...active.map((r) => r.id),

@@ -356,6 +356,25 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
     },
     422,
   );
+  // Punto en otro departamento lejano (Cusco seleccionado con pin en Lima) rechazado con 422
+  const farDeptRes = await action(
+    outside,
+    'SUBMIT_COMMUNITY',
+    {
+      name: 'Comunidad incoherente',
+      administrativeArea: {
+        ...district,
+        departmentCode: '08',
+        provinceCode: '0801',
+        districtCode: '080101',
+      },
+      position: [-12.0464, -77.0428],
+      reference: 'Centro de Lima',
+      locationConfirmed: true,
+    },
+    422,
+  );
+  assert.match(farDeptRes.json().error ?? '', /demasiado lejos/i);
   const cuscoAdm = await action(outside, 'SUBMIT_COMMUNITY', {
     name: 'Comunidad San Blas',
     administrativeArea: {
@@ -380,6 +399,20 @@ test('contratos, autenticación, roles, invitaciones y altas verificadas de Piur
     .communes.find((c: { id: string }) => c.id === cuscoApproved.json().organizationId);
   assert.equal(cuscoOrg?.administrativeArea?.departmentCode, '08');
   assert.equal(cuscoOrg?.administrativeArea?.departmentName, 'CUSCO');
+  assert.equal(cuscoOrg?.administrativeArea?.pointWithinReference, true);
+  // Centro comunal de Cusco en otro departamento (Lima) rechazado con 422
+  await action(
+    outside,
+    'SAVE_CENTER',
+    {
+      name: 'Centro lejano',
+      function: 'Recepción',
+      position: [-12.0464, -77.0428],
+      reference: 'Lima',
+      locationConfirmed: true,
+    },
+    422,
+  );
 
   // Rechazo de solicitud de alta y reenvío
   const rejectedUser = cookieOf(

@@ -133,6 +133,7 @@ interface RawEventRow {
   target_org_kind: Role | null;
   request_community_name: string | null;
   request_district_name: string | null;
+  request_department_name: string | null;
   issuer_name: string | null;
   issuer_admin_level: AdminLevel | null;
 }
@@ -366,6 +367,21 @@ function describeAccessEvent(
   }
 }
 
+function formatOperationPlace(districtRaw?: string | null, departmentRaw?: string | null) {
+  const district = formatDistrict(districtRaw);
+  const department = formatDistrict(departmentRaw);
+  if (!district && !department) return undefined;
+  if (!department) return district;
+  if (!district) return department;
+  const norm = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  if (norm(district) === norm(department)) return `Distrito de ${district}, Dpto. ${department}`;
+  return `${district}, ${department}`;
+}
+
 function describeOperationEvent(
   row: RawEventRow,
 ): Omit<
@@ -374,11 +390,11 @@ function describeOperationEvent(
 > {
   const data = row.data ?? {};
   const community = row.request_community_name;
-  const district = formatDistrict(row.request_district_name);
+  const place = formatOperationPlace(row.request_district_name, row.request_department_name);
   const placeSuffix = community
-    ? ` para ${community}${district ? ` (${district})` : ''}`
-    : district
-      ? ` en ${district}`
+    ? ` para ${community}${place ? ` (${place})` : ''}`
+    : place
+      ? ` en ${place}`
       : '';
   const org = row.org_name;
 
@@ -387,7 +403,7 @@ function describeOperationEvent(
       return {
         tone: 'teal',
         actionLabel: 'Solicitud registrada',
-        summary: `${org ?? community ?? 'Una comunidad'} registró una solicitud de ayuda${district ? ` en ${district}` : ''}.`,
+        summary: `${org ?? community ?? 'Una comunidad'} registró una solicitud de ayuda${place ? ` en ${place}` : ''}.`,
       };
     case 'SOLICITUD_CORREGIDA':
       return {
@@ -654,6 +670,7 @@ export async function queryAdminActivity(
        target_o.kind AS target_org_kind,
        req_com.name AS request_community_name,
        req_dist.name AS request_district_name,
+       req_dep.name AS request_department_name,
        issuer_u.name AS issuer_name,
        issuer_u.admin_level AS issuer_admin_level
      FROM audit.events e
@@ -674,6 +691,8 @@ export async function queryAdminActivity(
      LEFT JOIN logistics.requests req ON req.id = e.request_id
      LEFT JOIN org.organizations req_com ON req_com.id = req.community_id
      LEFT JOIN territory.districts req_dist ON req_dist.code = req_com.district_code
+     LEFT JOIN territory.provinces req_prov ON req_prov.code = req_dist.province_code
+     LEFT JOIN territory.departments req_dep ON req_dep.code = req_prov.department_code
      LEFT JOIN identity.users issuer_u
        ON e.event_type IN ('ALTA_POR_INVITACION', 'GESTOR_REGISTRADO')
       AND (e.data->>'issuer') ~ '^[0-9a-fA-F-]{36}$'

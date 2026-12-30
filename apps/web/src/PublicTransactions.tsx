@@ -18,7 +18,7 @@ import Wordmark from './landing/Wordmark';
 import PublicExportMenu from './PublicExportMenu';
 import PublicPagination from './PublicPagination';
 import { useDatePopoverFocus, useMobileFilterFocus } from './public-filter-focus';
-import { PERU_DEPARTMENTS, departmentLabel } from './peru-departments';
+import { PERU_DEPARTMENTS, departmentLabel, formatPeruTerritory } from './peru-departments';
 import { Link, formatPlace, navigate, num } from './ui';
 import {
   datePresets,
@@ -63,18 +63,12 @@ function territoryLine(
   department: string,
   hasCommunity: boolean,
 ) {
-  const parts: string[] = [];
-  if (hasCommunity && district) parts.push(district);
-  if (province && province !== district) {
-    parts.push(province);
-  } else if (!hasCommunity && province) {
-    parts.push('Provincia de ' + province);
-  }
-  const base = parts.join(', ');
-  if (department && department !== province && department !== district) {
-    return base ? `${base} · ${department}` : department;
-  }
-  return base;
+  return formatPeruTerritory(
+    district,
+    province,
+    department ? departmentLabel(undefined, department) : '',
+    hasCommunity,
+  );
 }
 
 function displayUnit(name: string, unit?: string | null) {

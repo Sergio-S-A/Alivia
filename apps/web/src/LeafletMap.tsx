@@ -160,7 +160,9 @@ export default function GeoMap({
     setMapInstance(instance);
     fitKey.current = '';
     const layer = L.tileLayer(config.tileUrl, {
+      maxNativeZoom: 18,
       maxZoom: 19,
+      detectRetina: false,
       attribution: config.attribution,
       updateWhenIdle: true,
       keepBuffer: 1,

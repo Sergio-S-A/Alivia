@@ -1,11 +1,20 @@
 import { administrativeMetadata } from '../administrative-territory.mjs';
 import { enrollmentInvitation, signInvite } from '../modules/identity/repository.ts';
 import { rolePermissions } from '../modules/identity/permissions.ts';
+import { isPointWithinDistrict } from '../modules/territory/repository.ts';
 
 export const rows = async (db, text, values = []) => (await db.query(text, values)).rows;
 export const iso = (stamp) => (stamp instanceof Date ? stamp.toISOString() : (stamp ?? undefined));
 
 function area(record) {
+  const hasPoint =
+    record.latitude !== null &&
+    record.latitude !== undefined &&
+    record.longitude !== null &&
+    record.longitude !== undefined;
+  const pointWithinReference = hasPoint
+    ? isPointWithinDistrict(record.district_code, Number(record.latitude), Number(record.longitude))
+    : null;
   return {
     countryCode: 'PE',
     departmentCode: record.department_code ?? record.district_code.slice(0, 2),
@@ -15,6 +24,7 @@ function area(record) {
     districtCode: record.district_code,
     districtName: record.district_name,
     catalogVersion: administrativeMetadata.version,
+    ...(pointWithinReference !== null ? { pointWithinReference } : {}),
   };
 }
 

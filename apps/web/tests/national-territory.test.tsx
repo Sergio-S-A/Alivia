@@ -19,7 +19,12 @@ vi.mock('../src/navigation', () => ({
 import { NgoRequestsPage } from '../src/OngPages';
 import AvailablePickups from '../src/AvailablePickups';
 import { RegionScopeBar } from '../src/RegionScopeBar';
-import { PERU_DEPARTMENTS, departmentLabel } from '../src/peru-departments';
+import {
+  PERU_DEPARTMENTS,
+  departmentLabel,
+  formatAreaLabel,
+  formatPeruTerritory,
+} from '../src/peru-departments';
 import { directoryFilters, movementFilters, movementSuffix, suffix } from '../src/public-tracking';
 
 afterEach(() => {
@@ -35,6 +40,24 @@ describe('cobertura nacional Perú y filtros regionales', () => {
     expect(departmentLabel('15')).toBe('Lima');
     expect(departmentLabel('20')).toBe('Piura');
     expect(departmentLabel('16')).toBe('Loreto');
+    expect(formatPeruTerritory('Cusco', 'Cusco', 'Cusco', true)).toBe(
+      'Distrito de Cusco · Dpto. Cusco',
+    );
+    expect(formatPeruTerritory('Cusco', 'Cusco', 'Cusco', false)).toBe(
+      'Provincia y Dpto. de Cusco',
+    );
+    expect(formatPeruTerritory('Catacaos', 'Piura', 'Piura', true)).toBe('Catacaos, Piura');
+    expect(formatPeruTerritory('Chulucanas', 'Morropón', 'Piura', true)).toBe(
+      'Chulucanas, Morropón · Piura',
+    );
+    expect(
+      formatAreaLabel({
+        districtName: 'HUANUCO',
+        provinceName: 'HUANUCO',
+        departmentCode: '10',
+        departmentName: 'HUANUCO',
+      }),
+    ).toBe('Distrito de Huánuco · Dpto. Huánuco');
   });
 
   it('RegionScopeBar inicia en departamento propio y ofrece botón Todo el Perú a 1 clic', () => {
@@ -142,7 +165,22 @@ describe('cobertura nacional Perú y filtros regionales', () => {
             },
           },
         ],
-        ngos: [{ id: 'ngo-1', name: 'ONG Andina' }],
+        ngos: [
+          {
+            id: 'ngo-1',
+            name: 'ONG Andina',
+            administrativeArea: {
+              countryCode: 'PE',
+              departmentCode: '08',
+              departmentName: 'CUSCO',
+              provinceCode: '0801',
+              provinceName: 'CUSCO',
+              districtCode: '080101',
+              districtName: 'CUSCO',
+              catalogVersion: 'v1',
+            },
+          },
+        ],
         warehouses: [{ id: 'w-1', name: 'Almacén Cusco', ngoId: 'ngo-1' }],
         brigades: [{ id: 'bri-1', name: 'Brigada Lima' }],
         products: [{ id: 'agua', name: 'Agua potable', unit: 'bidón' }],
@@ -182,7 +220,8 @@ describe('cobertura nacional Perú y filtros regionales', () => {
     await waitFor(() => {
       expect(screen.getByText('Comunidad San Blas')).toBeTruthy();
     });
-    expect(screen.getByText('Cusco · Cusco')).toBeTruthy();
+    expect(screen.getByText('Distrito de Cusco · Dpto. Cusco')).toBeTruthy();
+    expect(screen.getByText('Recogida: Almacén Cusco · ONG Andina (Cusco)')).toBeTruthy();
   });
 
   it('filtros públicos /rastrear y /movimientos validan y serializan ?department=01..25', () => {

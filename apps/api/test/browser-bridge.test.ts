@@ -1676,6 +1676,51 @@ test(
         200,
       );
 
+      // ONG de Lima puede registrar un almacén operativo en Cusco (cobertura nacional de almacenes)
+      const crossDeptWarehouse = await action(ngoLimaCookie, 'SAVE_WAREHOUSE', {
+        name: 'Almacén Regional Cusco',
+        position: [-13.5167, -71.9788],
+        reference: 'Av. El Sol Cusco',
+        locationConfirmed: true,
+      });
+      assert.equal(crossDeptWarehouse.statusCode, 200);
+
+      // Comunidad en Cusco con pin en otro distrito del mismo departamento marca pointWithinReference = false para revisión admin
+      const regDrift = await app.inject({
+        method: 'POST',
+        url: '/api/register',
+        payload: {
+          name: 'Líder Desviado',
+          username: 'com_cusco_drift',
+          password: 'PasswordCusco123',
+          accessType: 'COM',
+        },
+      });
+      const driftCookie = cookieOf(regDrift);
+      const driftAdm = await action(driftCookie, 'SUBMIT_COMMUNITY', {
+        name: 'Comunidad San Jerónimo declarada en Cusco',
+        administrativeArea: {
+          countryCode: 'PE',
+          departmentCode: '08',
+          provinceCode: '0801',
+          districtCode: '080101',
+          catalogVersion,
+        },
+        position: [-13.545, -71.885],
+        reference: 'San Jerónimo, Cusco',
+        locationConfirmed: true,
+      });
+      assert.equal(driftAdm.statusCode, 200);
+      const adminWs = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fadmin%2Fcomunidades',
+        headers: { cookie: rootCookie },
+      });
+      const pendingDrift = adminWs
+        .json()
+        .admissions.find((a: { id: string }) => a.id === driftAdm.json().id);
+      assert.equal(pendingDrift?.profile?.administrativeArea?.pointWithinReference, false);
+
       // 3. ONG de Lima en /ong/solicitudes: por defecto filtra Lima (0 locales, 1 nacional), ?department=all muestra Cusco
       const wsDefault = await app.inject({
         method: 'GET',
