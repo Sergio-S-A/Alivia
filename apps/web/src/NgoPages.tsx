@@ -29,7 +29,6 @@ import {
   Meta,
   Panel,
   date,
-  formatPlace,
   navigate,
   prefixes,
   tabKeys,
@@ -366,7 +365,7 @@ export function NgoProfile(p: PageProps & { embedded?: boolean }) {
         <section className="organization-profile">
           <Meta
             items={[
-              ['Localidad', formatPlace(ngo.zone) || 'Sin registrar'],
+              ['Ubicación', formatAreaLabel(ngo.administrativeArea, ngo.zone) || 'Sin registrar'],
               ['Contacto', ngo.contact ?? 'Sin registrar'],
             ]}
           />
@@ -1236,7 +1235,10 @@ export function AdminNgos(p: PageProps) {
                     string,
                   ][])
                 : []),
-              ['Localidad', formatPlace(profile.zone) || 'Sin dato'],
+              [
+                'Ubicación',
+                formatAreaLabel(profile.administrativeArea, profile.zone) || 'Sin dato',
+              ],
               ['Contacto', profile.contact ?? 'Sin dato'],
               [organization ? 'Responsable' : 'Solicitante', person?.name ?? 'Sin dato'],
               ['Usuario', person?.username ?? person?.email ?? 'Sin dato'],
