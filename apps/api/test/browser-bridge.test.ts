@@ -2406,7 +2406,72 @@ test(
       assert.ok(comFinal.items.some((n) => n.title.includes('La brigada llegó al punto')));
       assert.ok(comFinal.items.some((n) => n.title.includes('Retiro fallido en almacén')));
 
-      // Verify tables live in schema `identity` (compatible with Oracle production alivia_app grants)
+      // Verify security boundaries: unauthenticated 401, cross-site CSRF 403, IDOR mark-read blocked, email bypass blocked
+      for (const [method, endpoint] of [
+        ['GET', '/api/notifications/summary'],
+        ['GET', '/api/notifications'],
+        ['POST', '/api/notifications/read-all'],
+        ['GET', '/api/account/notification-preferences'],
+        ['POST', '/api/account/notification-preferences'],
+      ] as const) {
+        const unauth = await app.inject({ method, url: endpoint });
+        assert.equal(unauth.statusCode, 401, `Se esperaba 401 en ${method} ${endpoint}`);
+      }
+
+      const csrfNotif = await app.inject({
+        method: 'POST',
+        url: '/api/notifications/read-all',
+        headers: { cookie: ongPiuraCookie, 'sec-fetch-site': 'cross-site' },
+      });
+      assert.equal(csrfNotif.statusCode, 403);
+
+      const ongUnreadBeforeIdor = (await summaryNotifs(ongPiuraCookie)).unreadCount;
+      const victimNotif = ongFinal.items.find((n) => n.readAt === null);
+      assert.ok(victimNotif);
+      const idorAttempt = await app.inject({
+        method: 'POST',
+        url: `/api/notifications/${victimNotif.id}/read`,
+        headers: { cookie: ongCuscoCookie },
+      });
+      assert.equal(idorAttempt.statusCode, 200);
+      assert.equal(
+        (await summaryNotifs(ongPiuraCookie)).unreadCount,
+        ongUnreadBeforeIdor,
+        'Otra cuenta no debe poder marcar como leída una notificación ajena',
+      );
+
+      // Direct API bypass attempting to activate email while mailChannelAvailable=false is rejected
+      const bypassEmailEnable = await app.inject({
+        method: 'POST',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+        payload: {
+          categories: {},
+          departments: ['ALL'],
+          emailEnabled: true,
+          emailAddress: 'directo@ong.pe',
+          emailMode: 'smart',
+        },
+      });
+      assert.equal(bypassEmailEnable.statusCode, 422);
+
+      // Even if emailAddress is sent with emailEnabled=false while mailChannelAvailable=false, no PII email is stored
+      const noEmailPersist = await app.inject({
+        method: 'POST',
+        url: '/api/account/notification-preferences',
+        headers: { cookie: ongCuscoCookie },
+        payload: {
+          categories: {},
+          departments: ['ALL'],
+          emailEnabled: false,
+          emailAddress: 'no-guardar@ong.pe',
+          emailMode: 'smart',
+        },
+      });
+      assert.equal(noEmailPersist.statusCode, 200);
+      assert.equal(noEmailPersist.json().preferences.emailAddress, null);
+
+      // Verify tables live in schema `identity` AND work under Oracle-equivalent least-privilege role
       const schemaCheck = await pool.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = 'identity'
@@ -2417,6 +2482,42 @@ test(
         schemaCheck.rows.map((r) => r.table_name),
         ['notification_preferences', 'notifications'],
       );
+
+      const restrictedRole = 'alivia_app_test_' + randomUUID().replaceAll('-', '').slice(0, 12);
+      const client = await pool.connect();
+      try {
+        await client.query(`CREATE ROLE ${restrictedRole} NOLOGIN`);
+        await client.query(
+          `GRANT USAGE ON SCHEMA public, identity, org, logistics, audit, territory TO ${restrictedRole}`,
+        );
+        await client.query(`GRANT SELECT ON public.alivia_migrations TO ${restrictedRole}`);
+        await client.query(
+          `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity, org, logistics TO ${restrictedRole}`,
+        );
+        await client.query(
+          `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA identity, org, logistics TO ${restrictedRole}`,
+        );
+        await client.query('BEGIN');
+        await client.query(`SET LOCAL ROLE ${restrictedRole}`);
+        const {
+          rows: [privCheck],
+        } = await client.query<{ ready: boolean }>(
+          `SELECT
+             EXISTS (SELECT 1 FROM public.alivia_migrations WHERE name='0016_notifications.sql')
+             AND has_table_privilege('identity.notifications','SELECT,INSERT,UPDATE,DELETE')
+             AND has_table_privilege('identity.notification_preferences','SELECT,INSERT,UPDATE') AS ready`,
+        );
+        assert.equal(privCheck?.ready, true);
+        const {
+          rows: [sampleRow],
+        } = await client.query<{ id: string }>('SELECT id FROM identity.notifications LIMIT 1');
+        assert.ok(sampleRow?.id);
+        await client.query('ROLLBACK');
+      } finally {
+        await client.query(`DROP OWNED BY ${restrictedRole}`).catch(() => {});
+        await client.query(`DROP ROLE IF EXISTS ${restrictedRole}`).catch(() => {});
+        client.release();
+      }
     } finally {
       await app.close();
       await pool.end();

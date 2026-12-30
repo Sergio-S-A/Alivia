@@ -52,6 +52,9 @@ export default function NotificationBell({ data }: { data: Data }) {
   const panelId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const summarySeqRef = useRef(0);
+  const listSeqRef = useRef(0);
+  const lastFocusCheckRef = useRef(0);
 
   const scopeKey = `${data.user.id}:${data.user.role}:${data.user.entityId ?? ''}`;
   const revision = data.workspace.revision;
@@ -60,32 +63,45 @@ export default function NotificationBell({ data }: { data: Data }) {
 
   const fetchSummary = useCallback(async () => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const seq = ++summarySeqRef.current;
     try {
       const summary = await api<NotificationSummary>('/notifications/summary');
-      setUnreadCount(summary.unreadCount ?? 0);
+      if (seq === summarySeqRef.current) {
+        setUnreadCount(summary.unreadCount ?? 0);
+      }
     } catch {
       // Non-blocking background badge check
     }
   }, []);
 
   const fetchList = useCallback(async () => {
+    const seq = ++listSeqRef.current;
     setLoading(true);
     setLoadError('');
     try {
       const response = await api<NotificationListResponse>('/notifications?limit=25');
-      setItems(response.items ?? []);
-      setUnreadCount(response.unreadCount ?? 0);
+      if (seq === listSeqRef.current) {
+        setItems(response.items ?? []);
+        setUnreadCount(response.unreadCount ?? 0);
+      }
     } catch {
-      setLoadError(
-        'No pudimos cargar tus notificaciones. Revisa tu conexión e inténtalo de nuevo.',
-      );
+      if (seq === listSeqRef.current) {
+        setLoadError(
+          'No pudimos cargar tus notificaciones. Revisa tu conexión e inténtalo de nuevo.',
+        );
+      }
     } finally {
-      setLoading(false);
+      if (seq === listSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    summarySeqRef.current++;
+    listSeqRef.current++;
     setOpen(false);
+    setItems([]);
     void fetchSummary();
   }, [scopeKey, revision, fetchSummary]);
 
@@ -100,10 +116,19 @@ export default function NotificationBell({ data }: { data: Data }) {
         if (open) void fetchList();
       }
     };
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusCheckRef.current < 10_000) return;
+      lastFocusCheckRef.current = now;
+      void fetchSummary();
+      if (open) void fetchList();
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
     };
   }, [constrained, fetchSummary, fetchList, open]);
 
@@ -148,7 +173,9 @@ export default function NotificationBell({ data }: { data: Data }) {
         .then((res) => setUnreadCount(res.unreadCount))
         .catch(() => {});
     }
-    navigate(item.href);
+    if (item.href.startsWith('/') && !item.href.startsWith('//')) {
+      navigate(item.href);
+    }
   }
 
   async function markAllRead() {

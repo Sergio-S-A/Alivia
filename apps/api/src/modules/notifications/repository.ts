@@ -30,6 +30,10 @@ export const DEFAULT_NOTIFICATION_CATEGORIES: Record<NotificationCategory, boole
 
 const DEPARTMENT_TOKEN_RE = /^(?:ALL|0[1-9]|1[0-9]|2[0-5])$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAIL_CHANNEL_AVAILABLE = false;
+const PUSH_CHANNEL_AVAILABLE = false;
+const RETENTION_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let lastRetentionCleanupAt = 0;
 
 export const updateNotificationPreferencesSchema = z.strictObject({
   categories: z
@@ -152,11 +156,21 @@ export async function getNotificationSummary(db: Queryable, actor: Actor) {
     rows: [row],
   } = await db.query<{ unread_count: string; latest_id: string | null; latest_at: Date | null }>(
     `SELECT
-       count(*) FILTER (WHERE n.read_at IS NULL)::text AS unread_count,
-       (array_agg(n.id ORDER BY n.created_at DESC, n.id DESC))[1]::text AS latest_id,
-       max(n.created_at) AS latest_at
-     FROM identity.notifications n
-     WHERE n.user_id = $1 AND ${SCOPE_FILTER_SQL}`,
+       (
+         SELECT count(*)::text
+         FROM identity.notifications n
+         WHERE n.user_id = $1 AND n.read_at IS NULL AND ${SCOPE_FILTER_SQL}
+       ) AS unread_count,
+       latest.id::text AS latest_id,
+       latest.created_at AS latest_at
+     FROM (SELECT 1) AS _one
+     LEFT JOIN LATERAL (
+       SELECT n.id, n.created_at
+       FROM identity.notifications n
+       WHERE n.user_id = $1 AND ${SCOPE_FILTER_SQL}
+       ORDER BY n.created_at DESC, n.id DESC
+       LIMIT 1
+     ) latest ON true`,
     [actor.id, actor.role, actor.organizationId ?? null],
   );
   return {
@@ -263,8 +277,8 @@ export async function getNotificationPreferences(
     emailEnabled: pref?.email_enabled ?? false,
     emailAddress: pref?.email_address ?? null,
     emailMode: pref?.email_mode ?? 'smart',
-    mailChannelAvailable: false,
-    pushChannelAvailable: false,
+    mailChannelAvailable: MAIL_CHANNEL_AVAILABLE,
+    pushChannelAvailable: PUSH_CHANNEL_AVAILABLE,
   };
 }
 
@@ -281,11 +295,18 @@ export async function saveNotificationPreferences(
       emailAddress: 'Ingresa un correo electrónico válido.',
     });
   }
+  if (rawInput.emailEnabled && !MAIL_CHANNEL_AVAILABLE) {
+    fail(422, 'El canal de avisos por correo aún no está habilitado.', {
+      emailAddress: 'Los avisos por correo aún no están activos en esta versión.',
+    });
+  }
   if (rawInput.emailEnabled && !rawInput.emailAddress) {
     fail(422, 'Ingresa un correo electrónico para activar los avisos por correo.', {
       emailAddress: 'Indica tu correo electrónico antes de activar los avisos.',
     });
   }
+  const persistedEmailEnabled = MAIL_CHANNEL_AVAILABLE ? rawInput.emailEnabled : false;
+  const persistedEmailAddress = MAIL_CHANNEL_AVAILABLE ? rawInput.emailAddress : null;
   const existing = await db.query<{ categories: unknown }>(
     'SELECT categories FROM identity.notification_preferences WHERE user_id = $1',
     [actor.id],
@@ -310,8 +331,8 @@ export async function saveNotificationPreferences(
       actor.id,
       JSON.stringify(categories),
       normalizedDepartments,
-      rawInput.emailEnabled,
-      rawInput.emailAddress,
+      persistedEmailEnabled,
+      persistedEmailAddress,
       rawInput.emailMode,
     ],
   );
@@ -332,33 +353,61 @@ interface PendingNotification {
 
 async function insertNotifications(db: Queryable, entries: PendingNotification[]) {
   if (!entries.length) return;
+  // Deduplicate within the same batch so PostgreSQL ON CONFLICT never touches the same target row twice.
+  const deduped: PendingNotification[] = [];
+  const seenKeys = new Set<string>();
   for (const item of entries) {
-    await db.query(
-      `INSERT INTO identity.notifications
-        (user_id, role_scope, organization_id, category, tone, title, body, href, dedupe_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL AND read_at IS NULL
-       DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, tone = EXCLUDED.tone, created_at = now()`,
-      [
-        item.userId,
-        item.roleScope,
-        item.organizationId,
-        item.category,
-        item.tone,
-        item.title.slice(0, 180),
-        item.body.slice(0, 400),
-        item.href,
-        item.dedupeKey ?? null,
-      ],
-    );
+    if (item.dedupeKey) {
+      const composite = `${item.userId}:${item.dedupeKey}`;
+      if (seenKeys.has(composite)) continue;
+      seenKeys.add(composite);
+    }
+    deduped.push(item);
   }
-  // Opportunistic retention cleanup of old read notifications (> 60 days)
-  await db
-    .query(
-      `DELETE FROM identity.notifications
-       WHERE read_at IS NOT NULL AND read_at < now() - interval '60 days'`,
-    )
-    .catch(() => {});
+  await db.query(
+    `INSERT INTO identity.notifications
+      (user_id, role_scope, organization_id, category, tone, title, body, href, dedupe_key)
+     SELECT *
+     FROM unnest(
+       $1::uuid[],
+       $2::text[],
+       $3::uuid[],
+       $4::text[],
+       $5::text[],
+       $6::text[],
+       $7::text[],
+       $8::text[],
+       $9::text[]
+     )
+     ON CONFLICT (user_id, dedupe_key) WHERE dedupe_key IS NOT NULL AND read_at IS NULL
+     DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body, tone = EXCLUDED.tone, created_at = now()`,
+    [
+      deduped.map((item) => item.userId),
+      deduped.map((item) => item.roleScope),
+      deduped.map((item) => item.organizationId),
+      deduped.map((item) => item.category),
+      deduped.map((item) => item.tone),
+      deduped.map((item) => item.title.slice(0, 180)),
+      deduped.map((item) => item.body.slice(0, 400)),
+      deduped.map((item) => item.href),
+      deduped.map((item) => item.dedupeKey ?? null),
+    ],
+  );
+  // Bounded, throttled retention cleanup of old read notifications (> 60 days), at most once every 6 hours.
+  const nowMs = Date.now();
+  if (nowMs - lastRetentionCleanupAt >= RETENTION_CLEANUP_INTERVAL_MS) {
+    lastRetentionCleanupAt = nowMs;
+    await db
+      .query(
+        `DELETE FROM identity.notifications
+         WHERE ctid IN (
+           SELECT ctid FROM identity.notifications
+           WHERE read_at IS NOT NULL AND read_at < now() - interval '60 days'
+           LIMIT 500
+         )`,
+      )
+      .catch(() => {});
+  }
 }
 
 async function orgRecipients(
@@ -576,7 +625,7 @@ export async function dispatchActionNotifications(
         title: `Nueva solicitud en ${deptLabel}`,
         body: `${req.community_name} (${place}) · ${productsText} · ${req.public_code}`,
         href: `/ong/solicitudes/${req.id}`,
-        dedupeKey: `req:${req.id}`,
+        dedupeKey: `req:${req.id}:${member.organization_id}`,
       });
     }
     await insertNotifications(pool, entries);
@@ -691,7 +740,7 @@ export async function dispatchActionNotifications(
           title: `Carga lista para recoger (${titleCase(row.community_dept_name)})`,
           body: `${row.warehouse_name} (${row.ngo_name}) → ${row.community_name} (${destPlace})`,
           href: '/brigada/disponibles',
-          dedupeKey: `pickup:${row.assignment_id}`,
+          dedupeKey: `pickup:${row.assignment_id}:${member.organization_id}`,
         });
       }
     }
