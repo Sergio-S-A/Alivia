@@ -79,39 +79,26 @@ export function formatPeruTerritory(
   departmentRaw?: string | null,
   hasCommunity = true,
 ): string {
-  const district = districtRaw?.trim() ?? '';
-  const province = provinceRaw?.trim() ?? '';
   const department = departmentRaw?.trim() ?? '';
+  const alignAccent = (value?: string | null) => {
+    const clean = value?.trim() ?? '';
+    if (clean && department && samePlace(clean, department) && /[áéíóúñÁÉÍÓÚÑ]/.test(department)) {
+      return department;
+    }
+    return clean;
+  };
+  const district = alignAccent(districtRaw);
+  const province = alignAccent(provinceRaw);
 
   if (!hasCommunity) {
-    if (province && department) {
-      if (samePlace(province, department)) return `Provincia y Dpto. de ${department}`;
-      return `Provincia de ${province} · ${department}`;
-    }
+    if (province && department) return `Provincia de ${province} · ${department}`;
     if (province) return `Provincia de ${province}`;
-    if (department) return department;
-    return '';
+    return department;
   }
 
-  const unique: string[] = [];
-  for (const part of [district, province, department]) {
-    if (!part) continue;
-    const existingIndex = unique.findIndex((item) => samePlace(item, part));
-    if (existingIndex === -1) {
-      unique.push(part);
-    } else if (part !== unique[existingIndex] && /[áéíóúñÁÉÍÓÚÑ]/.test(part)) {
-      unique[existingIndex] = part;
-    }
-  }
-  if (unique.length === 0) return '';
-  if (unique.length === 1) {
-    if (district && department && samePlace(district, department)) {
-      return `Distrito de ${unique[0]} · Dpto. ${unique[0]}`;
-    }
-    return district ? `Distrito de ${unique[0]}` : unique[0];
-  }
-  if (unique.length === 2) return `${unique[0]}, ${unique[1]}`;
-  return `${unique[0]}, ${unique[1]} · ${unique[2]}`;
+  const local = [district, province].filter(Boolean).join(', ');
+  if (local && department) return `${local} · ${department}`;
+  return local || department;
 }
 
 export function formatAreaLabel(

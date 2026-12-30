@@ -40,13 +40,12 @@ describe('cobertura nacional Perú y filtros regionales', () => {
     expect(departmentLabel('15')).toBe('Lima');
     expect(departmentLabel('20')).toBe('Piura');
     expect(departmentLabel('16')).toBe('Loreto');
-    expect(formatPeruTerritory('Cusco', 'Cusco', 'Cusco', true)).toBe(
-      'Distrito de Cusco · Dpto. Cusco',
-    );
+    expect(formatPeruTerritory('Cusco', 'Cusco', 'Cusco', true)).toBe('Cusco, Cusco · Cusco');
     expect(formatPeruTerritory('Cusco', 'Cusco', 'Cusco', false)).toBe(
-      'Provincia y Dpto. de Cusco',
+      'Provincia de Cusco · Cusco',
     );
-    expect(formatPeruTerritory('Catacaos', 'Piura', 'Piura', true)).toBe('Catacaos, Piura');
+    expect(formatPeruTerritory('Catacaos', 'Piura', 'Piura', true)).toBe('Catacaos, Piura · Piura');
+    expect(formatPeruTerritory('Paita', 'Paita', 'Piura', true)).toBe('Paita, Paita · Piura');
     expect(formatPeruTerritory('Chulucanas', 'Morropón', 'Piura', true)).toBe(
       'Chulucanas, Morropón · Piura',
     );
@@ -57,7 +56,7 @@ describe('cobertura nacional Perú y filtros regionales', () => {
         departmentCode: '10',
         departmentName: 'HUANUCO',
       }),
-    ).toBe('Distrito de Huánuco · Dpto. Huánuco');
+    ).toBe('Huánuco, Huánuco · Huánuco');
   });
 
   it('RegionScopeBar inicia en departamento propio y ofrece botón Todo el Perú a 1 clic', () => {
@@ -220,7 +219,7 @@ describe('cobertura nacional Perú y filtros regionales', () => {
     await waitFor(() => {
       expect(screen.getByText('Comunidad San Blas')).toBeTruthy();
     });
-    expect(screen.getByText('Distrito de Cusco · Dpto. Cusco')).toBeTruthy();
+    expect(screen.getByText('Cusco, Cusco · Cusco')).toBeTruthy();
     expect(screen.getByText('Recogida: Almacén Cusco · ONG Andina (Cusco)')).toBeTruthy();
   });
 

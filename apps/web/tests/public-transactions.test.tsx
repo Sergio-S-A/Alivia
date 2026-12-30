@@ -134,7 +134,7 @@ it('renders 1-row-per-product read-only movement log with Peru timestamp, Reserv
   const [deliveryRow, partialRow, requestRow] = within(list).getAllByRole('article');
   expect(deliveryRow.textContent).toContain('Con observaciones');
   expect(deliveryRow.textContent).toContain('Comunidad San Jacinto');
-  expect(deliveryRow.textContent).toContain('La Union, Piura');
+  expect(deliveryRow.textContent).toContain('La Union, Piura · Piura');
   expect(deliveryRow.textContent).toContain('Agua potable');
   expect(deliveryRow.textContent).toContain('bidón de 20 L');
   expect(deliveryRow.textContent).toContain('17 recibidos');

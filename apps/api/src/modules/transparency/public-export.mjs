@@ -153,34 +153,24 @@ function samePlace(a, b) {
 }
 
 function formatTerritory(districtRaw, provinceRaw, departmentRaw, hasCommunity) {
-  const district = formatPlaceText(districtRaw);
-  const province = formatPlaceText(provinceRaw);
   const department = formatPlaceText(departmentRaw);
+  const alignAccent = (raw) => {
+    const clean = formatPlaceText(raw);
+    if (clean && department && samePlace(clean, department) && /[áéíóúñÁÉÍÓÚÑ]/.test(department)) {
+      return department;
+    }
+    return clean;
+  };
+  const district = alignAccent(districtRaw);
+  const province = alignAccent(provinceRaw);
   if (!hasCommunity) {
-    if (province && department) {
-      if (samePlace(province, department)) return `Provincia y Dpto. de ${department}`;
-      return `Provincia de ${province} · ${department}`;
-    }
+    if (province && department) return `Provincia de ${province} · ${department}`;
     if (province) return `Provincia de ${province}`;
-    if (department) return department;
-    return district;
+    return department || district;
   }
-  const unique = [];
-  for (const part of [district, province, department]) {
-    if (!part) continue;
-    const idx = unique.findIndex((item) => samePlace(item, part));
-    if (idx === -1) unique.push(part);
-    else if (part !== unique[idx] && /[áéíóúñÁÉÍÓÚÑ]/.test(part)) unique[idx] = part;
-  }
-  if (unique.length === 0) return '';
-  if (unique.length === 1) {
-    if (district && department && samePlace(district, department)) {
-      return `Distrito de ${unique[0]} · Dpto. ${unique[0]}`;
-    }
-    return district ? `Distrito de ${unique[0]}` : unique[0];
-  }
-  if (unique.length === 2) return `${unique[0]}, ${unique[1]}`;
-  return `${unique[0]}, ${unique[1]} · ${unique[2]}`;
+  const local = [district, province].filter(Boolean).join(', ');
+  if (local && department) return `${local} · ${department}`;
+  return local || department;
 }
 
 function slugifyToken(raw, maxLen = 24) {

@@ -660,7 +660,7 @@ it('displays community name above district, province and department without redu
     'article',
   )!;
   expect(within(sameDepRow).getByRole('heading', { name: 'Comunidad San Pablo' })).toBeTruthy();
-  expect(sameDepRow.querySelector('.rt-meta')?.textContent).toBe('Catacaos, Piura');
+  expect(sameDepRow.querySelector('.rt-meta')?.textContent).toBe('Catacaos, Piura · Piura');
   expect(sameDepRow.textContent).not.toMatch(/Agua|Frazada/);
 
   const multiTierRow = screen.getByRole('link', { name: /Comunidad Andina/ }).closest('article')!;
@@ -1271,7 +1271,7 @@ it('renders the 5-step circular stepper starting at Reservado for individual ENV
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Comunidad de revisión' }),
   ).toBeTruthy();
-  expect(screen.getByText('Envío de ayuda · Castilla, Piura')).toBeTruthy();
+  expect(screen.getByText('Envío de ayuda · Castilla, Piura · Piura')).toBeTruthy();
   const stepper = screen.getByRole('list', { name: 'Etapas del envío' });
   const labels = Array.from(stepper.querySelectorAll('.rt-step strong'), (el) => el.textContent);
   expect(labels).toEqual(['Reservado', 'Preparado', 'En camino', 'En destino', 'Confirmado']);

@@ -133,6 +133,7 @@ interface RawEventRow {
   target_org_kind: Role | null;
   request_community_name: string | null;
   request_district_name: string | null;
+  request_province_name: string | null;
   request_department_name: string | null;
   issuer_name: string | null;
   issuer_admin_level: AdminLevel | null;
@@ -367,19 +368,17 @@ function describeAccessEvent(
   }
 }
 
-function formatOperationPlace(districtRaw?: string | null, departmentRaw?: string | null) {
+function formatOperationPlace(
+  districtRaw?: string | null,
+  provinceRaw?: string | null,
+  departmentRaw?: string | null,
+) {
   const district = formatDistrict(districtRaw);
+  const province = formatDistrict(provinceRaw);
   const department = formatDistrict(departmentRaw);
-  if (!district && !department) return undefined;
-  if (!department) return district;
-  if (!district) return department;
-  const norm = (value: string) =>
-    value
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-  if (norm(district) === norm(department)) return `Distrito de ${district}, Dpto. ${department}`;
-  return `${district}, ${department}`;
+  const local = [district, province].filter(Boolean).join(', ');
+  if (local && department) return `${local} · ${department}`;
+  return local || department || undefined;
 }
 
 function describeOperationEvent(
@@ -390,7 +389,11 @@ function describeOperationEvent(
 > {
   const data = row.data ?? {};
   const community = row.request_community_name;
-  const place = formatOperationPlace(row.request_district_name, row.request_department_name);
+  const place = formatOperationPlace(
+    row.request_district_name,
+    row.request_province_name,
+    row.request_department_name,
+  );
   const placeSuffix = community
     ? ` para ${community}${place ? ` (${place})` : ''}`
     : place
@@ -670,6 +673,7 @@ export async function queryAdminActivity(
        target_o.kind AS target_org_kind,
        req_com.name AS request_community_name,
        req_dist.name AS request_district_name,
+       req_prov.name AS request_province_name,
        req_dep.name AS request_department_name,
        issuer_u.name AS issuer_name,
        issuer_u.admin_level AS issuer_admin_level
