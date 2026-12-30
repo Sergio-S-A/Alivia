@@ -1,20 +1,11 @@
 import { administrativeMetadata } from '../administrative-territory.mjs';
 import { enrollmentInvitation, signInvite } from '../modules/identity/repository.ts';
 import { rolePermissions } from '../modules/identity/permissions.ts';
-import { isPointWithinDistrict } from '../modules/territory/repository.ts';
 
 export const rows = async (db, text, values = []) => (await db.query(text, values)).rows;
 export const iso = (stamp) => (stamp instanceof Date ? stamp.toISOString() : (stamp ?? undefined));
 
 function area(record) {
-  const hasPoint =
-    record.latitude !== null &&
-    record.latitude !== undefined &&
-    record.longitude !== null &&
-    record.longitude !== undefined;
-  const pointWithinReference = hasPoint
-    ? isPointWithinDistrict(record.district_code, Number(record.latitude), Number(record.longitude))
-    : null;
   return {
     countryCode: 'PE',
     departmentCode: record.department_code ?? record.district_code.slice(0, 2),
@@ -24,7 +15,9 @@ function area(record) {
     districtCode: record.district_code,
     districtName: record.district_name,
     catalogVersion: administrativeMetadata.version,
-    ...(pointWithinReference !== null ? { pointWithinReference } : {}),
+    ...(typeof record.point_within_reference === 'boolean'
+      ? { pointWithinReference: record.point_within_reference }
+      : {}),
   };
 }
 
@@ -119,29 +112,100 @@ const group = {
   },
 };
 
-export async function directoryScope(db, actor, secret) {
+export async function directoryScope(db, actor, secret, options = {}) {
   const role = actor?.role ?? 'PUBLIC';
-  const organizations = await rows(
-    db,
-    `SELECT o.id,o.kind,o.name,o.district_code,o.active,o.version,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.contact END AS contact,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.latitude END AS latitude,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.longitude END AS longitude,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.location_reference END AS location_reference,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.locality END AS locality,
-    CASE WHEN $1 <> 'PUBLIC' THEN o.population END AS population,
-    d.name AS district_name,p.name AS province_name,p.department_code,dep.name AS department_name,m.user_id AS responsible
-    FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
-    JOIN territory.provinces p ON p.code=d.province_code
-    JOIN territory.departments dep ON dep.code=p.department_code
-    LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
-    ORDER BY o.created_at,o.id`,
-    [role],
+  const logistics = options.logistics;
+  const scopedOperational = Boolean(
+    actor && logistics && ['COM', 'ONG', 'BRI', 'PENDING'].includes(role),
   );
-  const places =
-    role === 'PUBLIC' || role === 'ADMIN' || role === 'PENDING'
-      ? []
-      : await rows(db, 'SELECT * FROM org.places ORDER BY created_at,id');
+  let organizations;
+  if (scopedOperational) {
+    const orgIds = new Set(
+      [
+        actor.organizationId,
+        ...(actor.contexts ?? []).map((ctx) => ctx.organizationId),
+        ...(logistics.requests ?? []).map((r) => r.communeId),
+        ...(logistics.assignments ?? []).map((a) => a.ngoId),
+        ...(logistics.dispatches ?? []).flatMap((d) => [
+          d.communeId,
+          d.ngoId,
+          d.brigadeId,
+          d.pendingHandoff?.brigadeId,
+        ]),
+      ].filter(Boolean),
+    );
+    const includeActiveBrigades = role === 'ONG' || role === 'BRI';
+    organizations = await rows(
+      db,
+      `SELECT o.id,o.kind,o.name,o.district_code,o.active,o.version,
+      o.contact,o.latitude,o.longitude,o.location_reference,o.point_within_reference,
+      o.locality,o.population,
+      d.name AS district_name,p.name AS province_name,p.department_code,dep.name AS department_name,m.user_id AS responsible
+      FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
+      JOIN territory.provinces p ON p.code=d.province_code
+      JOIN territory.departments dep ON dep.code=p.department_code
+      LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
+      WHERE o.id = ANY($1::uuid[])
+        OR ($2::boolean AND o.kind='BRI' AND o.active)
+        OR EXISTS (SELECT 1 FROM org.memberships um WHERE um.organization_id=o.id AND um.user_id=$3)
+        OR EXISTS (SELECT 1 FROM org.admissions ua WHERE ua.organization_id=o.id AND ua.applicant_id=$3)
+      ORDER BY o.created_at,o.id`,
+      [[...orgIds], includeActiveBrigades, actor.id],
+    );
+  } else {
+    organizations = await rows(
+      db,
+      `SELECT o.id,o.kind,o.name,o.district_code,o.active,o.version,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.contact END AS contact,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.latitude END AS latitude,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.longitude END AS longitude,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.location_reference END AS location_reference,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.point_within_reference END AS point_within_reference,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.locality END AS locality,
+      CASE WHEN $1 <> 'PUBLIC' THEN o.population END AS population,
+      d.name AS district_name,p.name AS province_name,p.department_code,dep.name AS department_name,m.user_id AS responsible
+      FROM org.organizations o JOIN territory.districts d ON d.code=o.district_code
+      JOIN territory.provinces p ON p.code=d.province_code
+      JOIN territory.departments dep ON dep.code=p.department_code
+      LEFT JOIN org.memberships m ON m.organization_id=o.id AND m.active AND m.responsible
+      ORDER BY o.created_at,o.id`,
+      [role],
+    );
+  }
+  let places = [];
+  if (role === 'COM' && actor?.organizationId) {
+    places = await rows(
+      db,
+      "SELECT * FROM org.places WHERE organization_id=$1 AND kind='COM' ORDER BY created_at,id",
+      [actor.organizationId],
+    );
+  } else if (role === 'ONG' && actor?.organizationId) {
+    places = await rows(
+      db,
+      "SELECT * FROM org.places WHERE organization_id=$1 AND kind='ONG' ORDER BY created_at,id",
+      [actor.organizationId],
+    );
+  } else if (role === 'BRI') {
+    if (logistics) {
+      const warehouseIds = [
+        ...new Set(
+          [
+            ...(logistics.assignments ?? []).map((a) => a.warehouseId),
+            ...(logistics.dispatches ?? []).map((d) => d.warehouseId),
+          ].filter(Boolean),
+        ),
+      ];
+      places = warehouseIds.length
+        ? await rows(
+            db,
+            "SELECT * FROM org.places WHERE kind='ONG' AND id=ANY($1::uuid[]) ORDER BY created_at,id",
+            [warehouseIds],
+          )
+        : [];
+    } else {
+      places = await rows(db, "SELECT * FROM org.places WHERE kind='ONG' ORDER BY created_at,id");
+    }
+  }
   const products =
     role === 'ADMIN' || role === 'PENDING'
       ? []

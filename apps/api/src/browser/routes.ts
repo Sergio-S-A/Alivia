@@ -201,10 +201,16 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     routingEnabled: Boolean(routingServiceUrl()),
   };
   const useActor = (request: FastifyRequest) => identity.readSession(pool, token(request));
-  const scope = async (db: PoolClient, actor?: Actor, includeLogistics = true) => ({
-    ...(await directoryScope(db, actor, secret)),
-    ...(includeLogistics ? await logisticsScope(db, actor) : emptyLogisticsScope()),
-  });
+  const scope = async (db: PoolClient, actor: Actor, screenUrl?: URL) => {
+    const pathname = screenUrl?.pathname ?? '';
+    const includeLogistics =
+      actor.role !== 'ADMIN' && actor.role !== 'PENDING' && pathname !== '/acceso-denegado';
+    const logistics = includeLogistics
+      ? await logisticsScope(db, actor, { screenUrl })
+      : emptyLogisticsScope();
+    const directory = await directoryScope(db, actor, secret, { screenUrl, logistics });
+    return { ...directory, ...logistics };
+  };
   const sendPublicJson = async (
     request: FastifyRequest,
     reply: FastifyReply,
@@ -768,9 +774,7 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
       const user = browserUser(actor);
       const path = workspaceLocation(screen, user);
       const stamp = await readWorkspaceStamp(db);
-      const includeLogistics =
-        actor.role !== 'ADMIN' && actor.role !== 'PENDING' && path.pathname !== '/acceso-denegado';
-      const data = await scope(db, actor, includeLogistics);
+      const data = await scope(db, actor, path);
       return {
         payload: {
           ...projectWorkspace(data, user, path, stamp.revision),
@@ -967,7 +971,14 @@ export function browserRoutes(app: FastifyInstance, options: BrowserOptions) {
     const { actor } = await authorizedDispatch(request, dispatchId);
     if (at) fail(404, 'Retiro sin recorrido archivado.');
     return readOnly(pool, async (db) => {
-      const data = await scope(db, actor);
+      const dispatchUrl =
+        actor.role === 'ONG' || actor.role === 'BRI'
+          ? new URL(
+              `/${actor.role === 'ONG' ? 'ong' : 'brigada'}/despachos/${dispatchId}`,
+              'http://workspace.local',
+            )
+          : undefined;
+      const data = await scope(db, actor, dispatchUrl);
       const item = data.dispatches.find((row: { id: string }) => row.id === dispatchId);
       if (!item) fail(404, 'Traslado no disponible.');
       return suggestedRoute(data, item);

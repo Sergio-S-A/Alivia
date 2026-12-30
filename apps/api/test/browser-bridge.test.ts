@@ -1721,7 +1721,17 @@ test(
         .admissions.find((a: { id: string }) => a.id === driftAdm.json().id);
       assert.equal(pendingDrift?.profile?.administrativeArea?.pointWithinReference, false);
 
-      // 3. ONG de Lima en /ong/solicitudes: por defecto filtra Lima (0 locales, 1 nacional), ?department=all muestra Cusco
+      // 0015 persiste point_within_reference en PostgreSQL (sin recalcular polígonos en cada lectura)
+      const persistedFlags = await pool.query<{ point_within_reference: boolean | null }>(
+        'SELECT point_within_reference FROM org.admissions WHERE id IN ($1, $2) ORDER BY created_at',
+        [admCusco.json().id, driftAdm.json().id],
+      );
+      assert.deepEqual(
+        persistedFlags.rows.map((r) => r.point_within_reference),
+        [true, false],
+      );
+
+      // 3. ONG de Lima en /ong/solicitudes y /ong/dashboard?map=1: push-down SQL filtra Lima (0 locales, 1 nacional), ?department=all muestra Cusco
       const wsDefault = await app.inject({
         method: 'GET',
         url: '/api/workspace?screen=%2Fong%2Fsolicitudes',
@@ -1746,7 +1756,45 @@ test(
       assert.equal(wsNational.json().requests.length, 1);
       assert.equal(wsNational.json().workspace.regionSummary.activeDepartment, 'all');
 
-      // 4. Transparencia pública filtrada por departamento (?department=08 vs ?department=20)
+      // Mapa operativo /ong/dashboard?map=1 respeta push-down departamental y botón Todo el Perú
+      const wsMapLocal = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fong%2Fdashboard%3Fmap%3D1',
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsMapLocal.statusCode, 200);
+      assert.equal(wsMapLocal.json().requests.length, 0);
+      assert.equal(wsMapLocal.json().workspace.regionSummary.nationalCount, 1);
+
+      const wsMapAll = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fong%2Fdashboard%3Fmap%3D1%26department%3Dall',
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsMapAll.statusCode, 200);
+      assert.equal(wsMapAll.json().requests.length, 1);
+
+      // Detalle individual y pantallas de inventario funcionan con push-down SQL
+      const singleReqId = wsNational.json().requests[0].id as string;
+      const wsSingleReq = await app.inject({
+        method: 'GET',
+        url: `/api/workspace?screen=${encodeURIComponent(`/ong/solicitudes/${singleReqId}`)}`,
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsSingleReq.statusCode, 200);
+      assert.equal(wsSingleReq.json().requests.length, 1);
+      assert.equal(wsSingleReq.json().requests[0].id, singleReqId);
+
+      const wsInventory = await app.inject({
+        method: 'GET',
+        url: '/api/workspace?screen=%2Fong%2Finventario',
+        headers: { cookie: ngoLimaCookie },
+      });
+      assert.equal(wsInventory.statusCode, 200);
+      assert.equal(wsInventory.json().requests.length, 0);
+      assert.equal(wsInventory.json().warehouses.length, 1);
+
+      // 4. Transparencia pública pre-filtrada por departamento (?department=08 vs ?department=20)
       const pubCuscoCases = await app.inject({
         method: 'GET',
         url: '/api/public/cases?department=08',
@@ -1754,6 +1802,7 @@ test(
       assert.equal(pubCuscoCases.statusCode, 200);
       assert.equal(pubCuscoCases.json().items.length, 1);
       assert.equal(pubCuscoCases.json().items[0].departmentName, 'CUSCO');
+      assert.equal(pubCuscoCases.json().facets.countsByStage.all, 1);
 
       const pubPiuraCases = await app.inject({
         method: 'GET',
@@ -1761,6 +1810,7 @@ test(
       });
       assert.equal(pubPiuraCases.statusCode, 200);
       assert.equal(pubPiuraCases.json().items.length, 0);
+      assert.equal(pubPiuraCases.json().facets.countsByStage.all, 0);
 
       const pubCuscoTx = await app.inject({
         method: 'GET',
@@ -1769,6 +1819,7 @@ test(
       assert.equal(pubCuscoTx.statusCode, 200);
       assert.equal(pubCuscoTx.json().items.length, 1);
       assert.equal(pubCuscoTx.json().items[0].departmentName, 'CUSCO');
+      assert.equal(pubCuscoTx.json().facets.countsByCategory.all, 1);
 
       const pubPiuraTx = await app.inject({
         method: 'GET',
@@ -1776,6 +1827,7 @@ test(
       });
       assert.equal(pubPiuraTx.statusCode, 200);
       assert.equal(pubPiuraTx.json().items.length, 0);
+      assert.equal(pubPiuraTx.json().facets.countsByCategory.all, 0);
     } finally {
       await app.close();
       await pool.end();

@@ -13,39 +13,199 @@ export function emptyLogisticsScope() {
   };
 }
 
-export async function logisticsScope(db, actor) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEPT_CODE_RE = /^(?:0[1-9]|1[0-9]|2[0-5])$/;
+
+const OPEN_REQUEST_EXISTS_SQL = `EXISTS (
+  SELECT 1 FROM logistics.request_lines rl
+  WHERE rl.request_id=r.id AND rl.quantity>0
+    AND rl.quantity > greatest(
+      coalesce((SELECT sum(al.quantity - al.released) FROM logistics.assignment_lines al
+        WHERE al.request_id=rl.request_id AND al.product_id=rl.product_id), 0)
+      - coalesce((SELECT sum(rep.quantity) FROM logistics.replacements rep
+        JOIN logistics.receipts rx ON rx.id=rep.receipt_id
+        JOIN logistics.dispatches dx ON dx.id=rx.dispatch_id
+        JOIN logistics.assignments ax ON ax.id=dx.assignment_id
+        WHERE ax.request_id=rl.request_id AND rep.product_id=rl.product_id), 0),
+      0
+    )
+)`;
+
+export async function logisticsScope(db, actor, options = {}) {
   const role = actor?.role ?? 'PUBLIC';
   const org = actor?.organizationId ?? null;
   if (role === 'ADMIN' || role === 'PENDING') return emptyLogisticsScope();
-  const requests = await rows(
-    db,
-    `SELECT r.id,r.public_code,r.community_id,r.center_id,r.destination_name,
-    r.destination_latitude,r.destination_longitude,r.destination_reference,r.population,r.situation,
-    r.justification,r.version,r.created_at,u.id AS author_id,u.name AS author_name
-    FROM logistics.requests r JOIN identity.users u ON u.id=r.created_by
-    WHERE $1='PUBLIC' OR $1='COM' AND r.community_id=$2 OR $1='ONG' AND (
-      EXISTS (
-        SELECT 1 FROM logistics.request_lines rl
-        WHERE rl.request_id=r.id AND rl.quantity>0
-          AND rl.quantity > greatest(
-            coalesce((SELECT sum(al.quantity - al.released) FROM logistics.assignment_lines al
-              WHERE al.request_id=rl.request_id AND al.product_id=rl.product_id), 0)
-            - coalesce((SELECT sum(rep.quantity) FROM logistics.replacements rep
-              JOIN logistics.receipts rx ON rx.id=rep.receipt_id
-              JOIN logistics.dispatches dx ON dx.id=rx.dispatch_id
-              JOIN logistics.assignments ax ON ax.id=dx.assignment_id
-              WHERE ax.request_id=rl.request_id AND rep.product_id=rl.product_id), 0),
-            0
+
+  const screenUrl = options.screenUrl;
+  const pathname = screenUrl?.pathname ?? '';
+  const searchParams = screenUrl?.searchParams;
+  const requestedDept = searchParams?.get('department') ?? '';
+  const validDept = DEPT_CODE_RE.test(requestedDept) ? requestedDept : '';
+
+  if (
+    (role === 'ONG' && /^\/ong\/(?:almacenes|equipo|perfil|organizacion)$/.test(pathname)) ||
+    (role === 'BRI' && /^\/brigada\/(?:equipo|perfil|organizacion)$/.test(pathname))
+  ) {
+    return emptyLogisticsScope();
+  }
+
+  const isInventoryScreen = role === 'ONG' && pathname.includes('/inventario');
+  const inventoryProductId = pathname.match(/\/inventario\/productos\/([^/]+)$/)?.[1] ?? null;
+
+  if (isInventoryScreen) {
+    const [lots, caps, ledger] = await Promise.all([
+      rows(db, 'SELECT l.* FROM logistics.lots l WHERE l.ngo_id=$1 ORDER BY l.created_at,l.id', [
+        org,
+      ]),
+      rows(db, 'SELECT ngo_id,product_id,max_quantity FROM logistics.caps WHERE ngo_id=$1', [org]),
+      inventoryProductId
+        ? rows(
+            db,
+            `SELECT e.seq::text,e.occurred_at,e.actor_role,e.actor_id,e.organization_id,e.event_type,e.entity_id,
+              e.request_id,e.data,u.name AS actor_name
+            FROM audit.events e LEFT JOIN identity.users u ON u.id=e.actor_id
+            WHERE e.entity_id IN (SELECT id FROM logistics.lots WHERE ngo_id=$1 AND product_id=$2)
+            ORDER BY e.seq`,
+            [org, inventoryProductId],
           )
+        : Promise.resolve([]),
+    ]);
+    return {
+      ...emptyLogisticsScope(),
+      lots: lots.map((row) => ({
+        id: row.id,
+        ngoId: row.ngo_id,
+        warehouseId: row.warehouse_id,
+        productId: row.product_id,
+        batch: row.batch,
+        expiry: iso(row.expiry)?.slice(0, 10) ?? null,
+        condition: row.condition,
+        physical: row.physical,
+        reserved: row.reserved,
+        version: row.version,
+        createdAt: iso(row.created_at),
+      })),
+      caps: Object.fromEntries(
+        caps.map((row) => [row.ngo_id + ':' + row.product_id, row.max_quantity]),
+      ),
+      audit: ledger.map((record) => browserEvent(record, role)),
+    };
+  }
+
+  const isOngNeedsList = role === 'ONG' && pathname.endsWith('/solicitudes');
+  const isOngMap =
+    role === 'ONG' && pathname.endsWith('/dashboard') && Boolean(searchParams?.has('map'));
+  const isBriPickupsList = role === 'BRI' && pathname.endsWith('/disponibles');
+
+  let regionCounts;
+  let departmentSqlFilter = null;
+  if ((isOngNeedsList || isOngMap || isBriPickupsList) && org) {
+    const [ownOrg] = await rows(
+      db,
+      'SELECT left(district_code, 2) AS dept FROM org.organizations WHERE id=$1',
+      [org],
+    );
+    const ownDept = ownOrg?.dept ?? '';
+    const activeDept = requestedDept === 'all' ? 'all' : validDept || ownDept || 'all';
+    if (activeDept !== 'all') departmentSqlFilter = activeDept;
+
+    if (isOngNeedsList || isOngMap) {
+      const [counts] = await rows(
+        db,
+        `SELECT
+          count(*)::int AS national_count,
+          count(*) FILTER (WHERE $1::text <> '' AND left(c.district_code, 2) = $1)::int AS local_count
+        FROM logistics.requests r
+        JOIN org.organizations c ON c.id = r.community_id
+        WHERE ${OPEN_REQUEST_EXISTS_SQL}`,
+        [ownDept],
+      );
+      regionCounts = {
+        localCount: counts?.local_count ?? 0,
+        nationalCount: counts?.national_count ?? 0,
+      };
+    } else if (isBriPickupsList) {
+      const [counts] = await rows(
+        db,
+        `SELECT
+          count(*)::int AS national_count,
+          count(*) FILTER (
+            WHERE $1::text <> '' AND (left(com.district_code, 2) = $1 OR left(ngo.district_code, 2) = $1)
+          )::int AS local_count
+        FROM logistics.assignments a
+        JOIN logistics.requests r ON r.id = a.request_id
+        JOIN org.organizations com ON com.id = r.community_id
+        JOIN org.organizations ngo ON ngo.id = a.ngo_id
+        WHERE a.state = 'PREPARADA'`,
+        [ownDept],
+      );
+      regionCounts = {
+        localCount: counts?.local_count ?? 0,
+        nationalCount: counts?.national_count ?? 0,
+      };
+    }
+  }
+
+  const detailMatch =
+    (role === 'ONG' || role === 'BRI') &&
+    pathname.match(/^\/(?:ong|brigada)\/(solicitudes|asignaciones|despachos)\/([^/]+)$/);
+  const detailKind = detailMatch && UUID_RE.test(detailMatch[2]) ? detailMatch[1] : null;
+  const detailId = detailKind ? detailMatch[2] : null;
+
+  let requests;
+  if (detailKind && detailId) {
+    const detailClause =
+      detailKind === 'solicitudes'
+        ? 'r.id = $3::uuid'
+        : detailKind === 'asignaciones'
+          ? 'r.id IN (SELECT request_id FROM logistics.assignments WHERE id = $3::uuid)'
+          : 'r.id IN (SELECT a.request_id FROM logistics.dispatches d JOIN logistics.assignments a ON a.id = d.assignment_id WHERE d.id = $3::uuid)';
+    requests = await rows(
+      db,
+      `SELECT r.id,r.public_code,r.community_id,r.center_id,r.destination_name,
+      r.destination_latitude,r.destination_longitude,r.destination_reference,r.population,r.situation,
+      r.justification,r.version,r.created_at,u.id AS author_id,u.name AS author_name
+      FROM logistics.requests r JOIN identity.users u ON u.id=r.created_by
+      WHERE ${detailClause} AND (
+        $1='ONG' AND (${OPEN_REQUEST_EXISTS_SQL} OR EXISTS (SELECT FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$2))
+        OR $1='BRI' AND EXISTS (SELECT FROM logistics.assignments a
+          LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id WHERE a.request_id=r.id AND
+          (a.state='PREPARADA' OR d.brigade_id=$2 OR EXISTS (SELECT FROM logistics.handoffs h
+            WHERE h.dispatch_id=d.id AND h.to_brigade=$2 AND h.accepted_by IS NULL)))
       )
-      OR EXISTS (SELECT FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$2))
-    OR $1='BRI' AND EXISTS (SELECT FROM logistics.assignments a
-      LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id WHERE a.request_id=r.id AND
-      (a.state='PREPARADA' OR d.brigade_id=$2 OR EXISTS (SELECT FROM logistics.handoffs h
-        WHERE h.dispatch_id=d.id AND h.to_brigade=$2 AND h.accepted_by IS NULL)))
-    ORDER BY r.created_at,r.id`,
-    [role, org],
-  );
+      ORDER BY r.created_at,r.id`,
+      [role, org, detailId],
+    );
+  } else {
+    requests = await rows(
+      db,
+      `SELECT r.id,r.public_code,r.community_id,r.center_id,r.destination_name,
+      r.destination_latitude,r.destination_longitude,r.destination_reference,r.population,r.situation,
+      r.justification,r.version,r.created_at,u.id AS author_id,u.name AS author_name
+      FROM logistics.requests r
+      JOIN identity.users u ON u.id=r.created_by
+      JOIN org.organizations com ON com.id=r.community_id
+      WHERE $1='PUBLIC'
+        OR ($1='COM' AND r.community_id=$2)
+        OR ($1='ONG' AND (
+          (${OPEN_REQUEST_EXISTS_SQL} AND ($3::text IS NULL OR left(com.district_code, 2) = $3))
+          OR EXISTS (SELECT FROM logistics.assignments a WHERE a.request_id=r.id AND a.ngo_id=$2)
+        ))
+        OR ($1='BRI' AND EXISTS (
+          SELECT FROM logistics.assignments a
+          JOIN org.organizations ngo ON ngo.id=a.ngo_id
+          LEFT JOIN logistics.dispatches d ON d.assignment_id=a.id
+          WHERE a.request_id=r.id AND (
+            (a.state='PREPARADA' AND ($3::text IS NULL OR left(com.district_code, 2) = $3 OR left(ngo.district_code, 2) = $3))
+            OR d.brigade_id=$2
+            OR EXISTS (SELECT FROM logistics.handoffs h
+              WHERE h.dispatch_id=d.id AND h.to_brigade=$2 AND h.accepted_by IS NULL)
+          )
+        ))
+      ORDER BY r.created_at,r.id`,
+      [role, org, departmentSqlFilter],
+    );
+  }
   const ids = requests.map((row) => row.id);
   const hasRequests = ids.length > 0;
   const params = [ids, org, role];
@@ -142,18 +302,18 @@ export async function logisticsScope(db, actor) {
           [org],
         )
       : [];
+  const dispatchIds = shipments.map((row) => row.id);
   const ledger =
-    hasRequests || role === 'ONG'
+    dispatchIds.length > 0
       ? await rows(
           db,
           `SELECT e.seq::text,e.occurred_at,e.actor_role,e.actor_id,e.organization_id,e.event_type,e.entity_id,
           e.request_id,e.data,u.name AS actor_name
         FROM audit.events e LEFT JOIN identity.users u ON u.id=e.actor_id
-        WHERE ($3='PUBLIC' AND e.public_category IS NOT NULL AND e.request_id=ANY($1::uuid[])) OR
-          ($3<>'PUBLIC' AND (e.request_id=ANY($1::uuid[]) OR $3='ONG' AND EXISTS
-            (SELECT FROM logistics.lots l WHERE l.id=e.entity_id AND l.ngo_id=$2)))
+        WHERE e.entity_id = ANY($1::uuid[])
+          AND e.event_type IN ('RETIRO_REGISTRADO', 'INCIDENCIA_REGISTRADA', 'DISPATCH_INCIDENT')
         ORDER BY e.seq`,
-          params,
+          [dispatchIds],
         )
       : [];
   const handoffs =
@@ -391,6 +551,7 @@ export async function logisticsScope(db, actor) {
     ),
     proposals: [],
     audit: events,
+    ...(regionCounts ? { regionCounts } : {}),
   };
 }
 

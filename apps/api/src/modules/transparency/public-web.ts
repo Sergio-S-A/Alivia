@@ -189,12 +189,26 @@ const STAGE_BUCKET_SQL = `CASE
   ELSE 'open'
 END`;
 
-const CASES_BASE_CTE = `
-WITH req_lines AS (
+function buildCasesBaseCte(scopeWhereSql = '') {
+  return `
+WITH scoped_requests AS (
+  SELECT
+    r.id,
+    r.public_code,
+    r.community_id,
+    r.created_at,
+    o.name AS community_name,
+    o.district_code
+  FROM logistics.requests r
+  JOIN org.organizations o ON o.id = r.community_id
+  ${scopeWhereSql ? `WHERE ${scopeWhereSql}` : ''}
+),
+req_lines AS (
   SELECT rl.request_id,
     sum(rl.quantity)::int AS units_requested,
     string_agg(rl.quantity::text || ' ' || p.name, ', ' ORDER BY rl.product_id) AS items_summary
   FROM logistics.request_lines rl
+  JOIN scoped_requests sr ON sr.id = rl.request_id
   JOIN logistics.products p ON p.id = rl.product_id
   WHERE rl.quantity > 0
   GROUP BY rl.request_id
@@ -205,12 +219,14 @@ assign_agg AS (
     bool_or(a.prepared_at IS NOT NULL) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA', 'CON_INCIDENCIA')) AS has_prepared_assign,
     max(coalesce(a.prepared_at, a.created_at)) FILTER (WHERE a.state NOT IN ('LIBERADA', 'CANCELADA')) AS last_assign_at
   FROM logistics.assignments a
+  JOIN scoped_requests sr ON sr.id = a.request_id
   GROUP BY a.request_id
 ),
 committed_agg AS (
   SELECT al.request_id,
     coalesce(sum(greatest(al.quantity - al.released - coalesce(rep.quantity, 0), 0)), 0)::int AS units_committed
   FROM logistics.assignment_lines al
+  JOIN scoped_requests sr ON sr.id = al.request_id
   JOIN logistics.request_lines rl ON rl.request_id = al.request_id AND rl.product_id = al.product_id AND rl.quantity > 0
   LEFT JOIN logistics.dispatches d ON d.assignment_id = al.assignment_id
   LEFT JOIN logistics.receipts x ON x.dispatch_id = d.id
@@ -223,6 +239,7 @@ withdrawn_agg AS (
   FROM logistics.dispatch_lines dl
   JOIN logistics.dispatches d ON d.id = dl.dispatch_id
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   JOIN logistics.request_lines rl ON rl.request_id = a.request_id AND rl.product_id = dl.product_id AND rl.quantity > 0
   WHERE d.withdrawn_at IS NOT NULL AND dl.sent > 0
   GROUP BY a.request_id
@@ -249,12 +266,17 @@ dispatch_agg AS (
     ) AS dispatch_refs
   FROM logistics.dispatches d
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   GROUP BY a.request_id
 ),
 receipt_line_agg AS (
   SELECT l.receipt_id,
     bool_or(l.damaged + l.wrong + l.missing > 0) AS has_diff
   FROM logistics.receipt_lines l
+  JOIN logistics.receipts x ON x.id = l.receipt_id
+  JOIN logistics.dispatches d ON d.id = x.dispatch_id
+  JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   GROUP BY l.receipt_id
 ),
 receipt_agg AS (
@@ -266,6 +288,7 @@ receipt_agg AS (
   FROM logistics.receipts x
   JOIN logistics.dispatches d ON d.id = x.dispatch_id
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   LEFT JOIN receipt_line_agg rla ON rla.receipt_id = x.id
   GROUP BY a.request_id
 ),
@@ -274,6 +297,7 @@ dispatch_prod_lines AS (
     greatest(dl.sent - dl.returned - dl.lost, 0) AS qty
   FROM logistics.dispatches d
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   JOIN logistics.dispatch_lines dl ON dl.dispatch_id = d.id AND dl.sent > dl.returned + dl.lost
   WHERE d.withdrawn_at IS NOT NULL
     AND d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')
@@ -282,6 +306,7 @@ dispatch_prod_lines AS (
   SELECT a.request_id, d.id AS dispatch_id, d.state, al.product_id, (al.quantity - al.released) AS qty
   FROM logistics.dispatches d
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   JOIN logistics.assignment_lines al ON al.assignment_id = d.assignment_id AND al.quantity > al.released
   WHERE d.withdrawn_at IS NULL
     AND d.state NOT IN ('CANCELADO', 'RETIRO_IMPOSIBLE', 'DEVUELTO', 'CONCILIADO')
@@ -303,6 +328,7 @@ commit_prod AS (
   SELECT a.request_id, al.product_id,
     coalesce(sum(greatest(al.quantity - al.released, 0)), 0)::int AS active_commit_qty
   FROM logistics.assignments a
+  JOIN scoped_requests sr ON sr.id = a.request_id
   JOIN logistics.assignment_lines al ON al.assignment_id = a.id
   WHERE a.state NOT IN ('LIBERADA', 'CANCELADA', 'CON_INCIDENCIA')
     AND NOT EXISTS (SELECT 1 FROM logistics.dispatches d WHERE d.assignment_id = a.id)
@@ -327,6 +353,7 @@ final_receipt_prod AS (
   JOIN logistics.dispatch_lines dl ON dl.dispatch_id = l.dispatch_id AND dl.product_id = l.product_id
   JOIN logistics.dispatches d ON d.id = x.dispatch_id
   JOIN logistics.assignments a ON a.id = d.assignment_id
+  JOIN scoped_requests sr ON sr.id = a.request_id
   LEFT JOIN logistics.replacements rep ON rep.receipt_id = x.id AND rep.product_id = l.product_id
   GROUP BY a.request_id, l.product_id
 ),
@@ -349,6 +376,7 @@ prod_buckets AS (
       + coalesce(cp.active_commit_qty, 0)
     ) AS covered
   FROM logistics.request_lines rl
+  JOIN scoped_requests sr ON sr.id = rl.request_id
   LEFT JOIN disp_prod dp ON dp.request_id = rl.request_id AND dp.product_id = rl.product_id
   LEFT JOIN commit_prod cp ON cp.request_id = rl.request_id AND cp.product_id = rl.product_id
   LEFT JOIN final_receipt_prod frp ON frp.request_id = rl.request_id AND frp.product_id = rl.product_id
@@ -372,7 +400,7 @@ case_rows AS (
     r.id,
     r.public_code AS code,
     r.community_id,
-    o.name AS community_name,
+    r.community_name,
     t.name AS commune_name,
     p.name AS province_name,
     dep.code AS department_code,
@@ -406,9 +434,8 @@ case_rows AS (
     coalesce(da.active_dispatches_count, 0) AS active_dispatches_count,
     coalesce(da.dispatch_refs, '[]'::jsonb) AS dispatch_refs,
     coalesce(rl.items_summary, '') AS items_summary
-  FROM logistics.requests r
-  JOIN org.organizations o ON o.id = r.community_id
-  JOIN territory.districts t ON t.code = o.district_code
+  FROM scoped_requests r
+  JOIN territory.districts t ON t.code = r.district_code
   JOIN territory.provinces p ON p.code = t.province_code
   JOIN territory.departments dep ON dep.code = p.department_code
   LEFT JOIN req_lines rl ON rl.request_id = r.id
@@ -421,6 +448,9 @@ case_rows AS (
 ),
 bucketed AS (SELECT *, ${STAGE_BUCKET_SQL} AS stage_bucket FROM case_rows)
 `;
+}
+
+const CASES_BASE_CTE = buildCasesBaseCte();
 
 function classifyCase(row: CaseRow) {
   const unitsConfirmed = Number(row.units_confirmed ?? 0);
@@ -677,8 +707,13 @@ export async function queryPublicCasesSql(
     delivered_count: number;
     receipt_confirmed_at: Date | null;
   };
+  const scopedCasesCte = buildCasesBaseCte(
+    `($5::date IS NULL OR r.created_at >= ($5::date::timestamp AT TIME ZONE 'America/Lima'))
+     AND ($6::date IS NULL OR r.created_at < (($6::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
+     AND ($7::text IS NULL OR left(o.district_code, 2) = $7)`,
+  );
   const { rows } = await db.query<PageRow>(
-    `${CASES_BASE_CTE},
+    `${scopedCasesCte},
     global_counts AS (
       SELECT count(*)::int AS all_count,
         count(*) FILTER (WHERE stage_bucket = 'open')::int AS open_count,
@@ -706,9 +741,6 @@ export async function queryPublicCasesSql(
               AND lower(d.public_code) LIKE $2 ESCAPE '\\'
           )
         )
-        AND ($5::date IS NULL OR created_at >= ($5::date::timestamp AT TIME ZONE 'America/Lima'))
-        AND ($6::date IS NULL OR created_at < (($6::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
-        AND ($7::text IS NULL OR department_code = $7)
     ),
     counted AS (SELECT count(*)::int AS total_count FROM filtered),
     bounds AS (
@@ -1514,7 +1546,8 @@ export async function queryPublicTransactionsSql(
      AND e.request_id IS NOT NULL
      AND e.event_type = ANY($1::text[])
      AND ($2::date IS NULL OR e.occurred_at >= ($2::date::timestamp AT TIME ZONE 'America/Lima'))
-     AND ($3::date IS NULL OR e.occurred_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Lima'))`,
+     AND ($3::date IS NULL OR e.occurred_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Lima'))
+     AND ($13::text IS NULL OR left(o.district_code, 2) = $13)`,
   );
 
   const countsByCategory: Record<string, number> = {
@@ -1527,7 +1560,6 @@ export async function queryPublicTransactionsSql(
   };
   const matchSql = `
     ($4::text IS NULL OR pr.public_category = $4)
-      AND ($13::text IS NULL OR pr.department_code = $13)
       AND (
         $5::text IS NULL
         OR lower(pr.request_code) LIKE $5 ESCAPE '\\'

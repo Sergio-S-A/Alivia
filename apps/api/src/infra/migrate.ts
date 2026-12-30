@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { publicTrackingCode } from '@alivia/contracts/public-code.mjs';
 import { transaction, type Pool, type PoolClient } from './database.ts';
-import { seedCatalog } from '../modules/territory/repository.ts';
+import { isPointWithinDistrict, seedCatalog } from '../modules/territory/repository.ts';
 
 const migrations = new URL('../../migrations/', import.meta.url);
 
@@ -24,6 +24,41 @@ async function preserveShortCodes(db: PoolClient, kind: 'request' | 'dispatch') 
     );
     after = rows[rows.length - 1].public_code;
   }
+}
+
+async function backfillPointWithinReference(
+  db: PoolClient,
+  table: 'org.organizations' | 'org.admissions',
+) {
+  const { rows } = await db.query<{
+    id: string;
+    district_code: string;
+    latitude: number;
+    longitude: number;
+  }>(
+    `SELECT id, district_code, latitude, longitude
+     FROM ${table}
+     WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND point_within_reference IS NULL
+     ORDER BY district_code, id`,
+  );
+  if (!rows.length) return;
+  const ids: string[] = [];
+  const flags: boolean[] = [];
+  for (const row of rows) {
+    const within = isPointWithinDistrict(row.district_code, row.latitude, row.longitude);
+    if (typeof within === 'boolean') {
+      ids.push(row.id);
+      flags.push(within);
+    }
+  }
+  if (!ids.length) return;
+  await db.query(
+    `UPDATE ${table} AS t
+     SET point_within_reference = v.within
+     FROM unnest($1::uuid[], $2::boolean[]) AS v(id, within)
+     WHERE t.id = v.id`,
+    [ids, flags],
+  );
 }
 
 export async function migrate(pool: Pool) {
@@ -69,6 +104,10 @@ export async function migrate(pool: Pool) {
         }
         await preserveShortCodes(db, 'request');
         await preserveShortCodes(db, 'dispatch');
+      }
+      if (name === '0015_national_scale.sql') {
+        await backfillPointWithinReference(db, 'org.organizations');
+        await backfillPointWithinReference(db, 'org.admissions');
       }
       await db.query('INSERT INTO public.alivia_migrations(name,checksum) VALUES ($1,$2)', [
         name,

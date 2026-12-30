@@ -24,6 +24,7 @@ import {
 import {
   checkDepartmentPoint,
   checkPeruPoint,
+  isPointWithinDistrict,
   validateTerritory,
 } from '../territory/repository.ts';
 import { fail, required, type PoolClient, type Queryable } from '../../infra/database.ts';
@@ -38,6 +39,7 @@ interface AdmissionRow {
   latitude: number | null;
   longitude: number | null;
   location_reference: string | null;
+  point_within_reference: boolean | null;
   state: string;
   population: number | null;
   locality: string | null;
@@ -92,11 +94,16 @@ async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
   );
   if (duplicate.rows.length)
     fail(409, 'Ya existe una organización activa con ese nombre en el mismo distrito.');
+  const pointWithinRef =
+    row.point_within_reference ??
+    (row.latitude !== null && row.longitude !== null
+      ? isPointWithinDistrict(row.district_code, row.latitude, row.longitude)
+      : null);
   const { id } = await required<{ id: string }>(
     db,
     `INSERT INTO org.organizations
-    (kind,name,district_code,contact,latitude,longitude,location_reference,population,locality)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    (kind,name,district_code,contact,latitude,longitude,location_reference,point_within_reference,population,locality)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
     RETURNING id`,
     [
       row.kind,
@@ -106,6 +113,7 @@ async function approve(db: PoolClient, row: AdmissionRow, reviewer: string) {
       row.latitude,
       row.longitude,
       row.location_reference,
+      pointWithinRef,
       row.population,
       row.locality,
     ],
@@ -133,11 +141,14 @@ export async function applyForOrganization(
 ) {
   if (actor.role === 'ADMIN') fail(403, 'Utiliza una cuenta personal para solicitar un alta.');
   const area = profile(input, input.kind);
+  const pointWithinRef = input.location
+    ? isPointWithinDistrict(area.code, input.location.latitude, input.location.longitude)
+    : null;
   const row = await required<AdmissionRow>(
     db,
     `INSERT INTO org.admissions
-    (applicant_id,kind,name,district_code,contact,latitude,longitude,location_reference,population,locality)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    (applicant_id,kind,name,district_code,contact,latitude,longitude,location_reference,point_within_reference,population,locality)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
     [
       actor.id,
       input.kind,
@@ -147,6 +158,7 @@ export async function applyForOrganization(
       input.location?.latitude ?? null,
       input.location?.longitude ?? null,
       input.location?.reference ?? null,
+      pointWithinRef,
       input.population ?? null,
       input.locality ?? null,
     ],
@@ -238,10 +250,13 @@ export async function updateOrganization(
     fail(403, 'La organización debe autorizar este cambio.');
   const org = await organization(db, id);
   const area = profile(input, org.kind);
+  const pointWithinRef = input.location
+    ? isPointWithinDistrict(area.code, input.location.latitude, input.location.longitude)
+    : null;
   const result = await db.query<{ version: number }>(
     `UPDATE org.organizations SET name=$3,district_code=$4,contact=$5,
-    latitude=$6,longitude=$7,location_reference=$8,
-    population=CASE WHEN $9 THEN $10 ELSE population END,locality=coalesce($11,locality),
+    latitude=$6,longitude=$7,location_reference=$8,point_within_reference=$9,
+    population=CASE WHEN $10 THEN $11 ELSE population END,locality=coalesce($12,locality),
     version=version+1 WHERE id=$1 AND version=$2 RETURNING version`,
     [
       id,
@@ -252,6 +267,7 @@ export async function updateOrganization(
       input.location?.latitude ?? null,
       input.location?.longitude ?? null,
       input.location?.reference ?? null,
+      pointWithinRef,
       input.population !== undefined,
       input.population ?? null,
       input.locality ?? null,

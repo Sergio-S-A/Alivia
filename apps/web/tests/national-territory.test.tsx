@@ -17,6 +17,7 @@ vi.mock('../src/navigation', () => ({
 }));
 
 import { NgoRequestsPage } from '../src/OngPages';
+import { OngNeedsMap } from '../src/OperationalMaps';
 import AvailablePickups from '../src/AvailablePickups';
 import { RegionScopeBar } from '../src/RegionScopeBar';
 import {
@@ -235,5 +236,50 @@ describe('cobertura nacional Perú y filtros regionales', () => {
     const validMov = movementFilters('?department=15&category=entregas');
     expect(validMov.department).toBe('15');
     expect(movementSuffix(validMov)).toBe('?category=entregas&department=15');
+  });
+
+  it('OngNeedsMap muestra barra regional y botón Todo el Perú cuando no hay solicitudes locales', () => {
+    window.history.replaceState({}, '', '/ong/dashboard?map=1');
+    const data = {
+      user: {
+        id: 'u1',
+        name: 'ONG Lima',
+        role: 'ONG',
+        entityId: 'ngo-1',
+        ngoPermissions: ['contributions'],
+      },
+      communes: [],
+      ngos: [{ id: 'ngo-1', name: 'ONG Lima' }],
+      warehouses: [],
+      requests: [],
+      assignments: [],
+      emergencies: [],
+      geographicScenarios: [],
+      products: [],
+      map: { bounds: [-81.3, -18.3, -68.6, 0], tileUrl: '', attribution: '' },
+      workspace: {
+        screen: '/ong/dashboard?map=1',
+        pagination: {},
+        totals: {},
+        summary: { requests: 0 },
+        regionSummary: {
+          ownDepartmentCode: '15',
+          ownDepartmentName: 'LIMA',
+          activeDepartment: '15',
+          localCount: 0,
+          nationalCount: 3,
+        },
+      },
+    } as unknown as Data;
+
+    render(
+      <MemoryRouter>
+        <OngNeedsMap data={data} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/No hay solicitudes en Lima/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Ver solicitudes de todo el Perú \(3\)/i }));
+    expect(navigateMock).toHaveBeenCalledWith('/ong/dashboard?map=1&department=all');
   });
 });

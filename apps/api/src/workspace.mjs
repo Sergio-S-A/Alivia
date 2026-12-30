@@ -353,12 +353,15 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
       ownDepartmentCode: ownDeptCode || null,
       ownDepartmentName: ownDeptName || null,
       activeDepartment,
-      localCount,
-      nationalCount: allPickups.length,
+      localCount: scope.regionCounts?.localCount ?? localCount,
+      nationalCount: scope.regionCounts?.nationalCount ?? allPickups.length,
     };
   }
   let tasks;
-  if (user.role === 'ONG' && path.endsWith('/solicitudes')) {
+  if (
+    user.role === 'ONG' &&
+    (path.endsWith('/solicitudes') || (path.endsWith('/dashboard') && search.has('map')))
+  ) {
     const openRequests = data.requests.filter(
       (r) => r.balance.some((l) => l.unassigned > 0) && isOpenRequest(scope, r),
     );
@@ -370,16 +373,22 @@ export function projectWorkspace(scope, user, url, revision, geographyVersion = 
       : openRequests.length;
     const activeDepartment =
       requestedDeptParam === 'all' ? 'all' : validDeptParam || (ownDeptCode ? ownDeptCode : 'all');
-    data.requests =
-      activeDepartment === 'all'
-        ? openRequests
-        : openRequests.filter((r) => communeDeptById.get(r.communeId) === activeDepartment);
+    if (path.endsWith('/solicitudes')) {
+      data.requests =
+        activeDepartment === 'all'
+          ? openRequests
+          : openRequests.filter((r) => communeDeptById.get(r.communeId) === activeDepartment);
+    } else if (activeDepartment !== 'all') {
+      data.requests = data.requests.filter(
+        (r) => communeDeptById.get(r.communeId) === activeDepartment,
+      );
+    }
     regionSummary = {
       ownDepartmentCode: ownDeptCode || null,
       ownDepartmentName: ownDeptName || null,
       activeDepartment,
-      localCount,
-      nationalCount: openRequests.length,
+      localCount: scope.regionCounts?.localCount ?? localCount,
+      nationalCount: scope.regionCounts?.nationalCount ?? openRequests.length,
     };
   }
   const detail = path.match(/\/(solicitudes|asignaciones|despachos|recepciones)\/([^/]+)$/);
