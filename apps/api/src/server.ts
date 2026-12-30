@@ -44,8 +44,30 @@ try {
     log: true,
   });
   app.addHook('onClose', close);
-  process.once('SIGTERM', () => void app.close());
-  process.once('SIGINT', () => void app.close());
+  let shuttingDown = false;
+  const shutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    app.log.info({ signal }, 'Iniciando cierre ordenado del servidor');
+    const guard = setTimeout(() => {
+      app.log.warn({ signal }, 'Cierre forzado tras agotarse el plazo de drenaje');
+      process.exit(1);
+    }, 12_000);
+    guard.unref();
+    void app
+      .close()
+      .then(() => {
+        clearTimeout(guard);
+        process.exit(0);
+      })
+      .catch((err) => {
+        clearTimeout(guard);
+        app.log.error({ err, signal }, 'Error durante el cierre ordenado');
+        process.exit(1);
+      });
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
   await app.listen({ host: options.host, port: options.port });
 } catch (error) {
   await close();

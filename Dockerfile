@@ -37,5 +37,5 @@ COPY apps/api/scripts ./apps/api/scripts
 COPY packages/contracts/src ./packages/contracts/src
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=10 CMD node -e "const port = process.env.ALIVIA_API_PORT || process.env.PORT || '8080'; fetch('http://127.0.0.1:' + port + '/api/live').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 CMD ["node", "apps/api/src/server.ts"]

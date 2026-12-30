@@ -27,4 +27,10 @@ Las nuevas altas de Comunidades, ONG y Brigadas requieren seleccionar una provin
 
 Las solicitudes nuevas se registran sin asignarlas a un evento. Las relaciones históricas y los comprobantes conservan sus referencias en las bases existentes. Administración consulta el diagnóstico de integridad y mantenimiento. Los cambios reiterados usan un identificador de envío y conservan la respuesta de la operación confirmada.
 
+## Despliegue seguro sin interrupciones
+
+- **Migraciones expand-only:** toda migración SQL en producción debe ser aditiva y no bloqueante (`CREATE TABLE IF NOT EXISTS`, índices compatibles) para aplicarse antes de reiniciar la aplicación sin bloquear registros ni operaciones en curso.
+- **Drenaje y cola en proxy:** la API drena conexiones activas al recibir `SIGTERM`, el `HEALTHCHECK` comprueba `/api/live` cada 5 s y el proxy inverso retiene/reintenta peticiones entrantes durante el recambio de contenedor (`lb_try_duration 20s`).
+- **Continuidad del cliente:** las lecturas seguras (`GET`) reintentan una vez ante `502`/`503`/`504` de pasarela; los envíos `POST` nunca se reintentan a ciegas, mantienen los datos escritos en pantalla y conservan recuperación idempotente por `X-Request-ID`.
+
 [Contrato de comandos y pantallas](especificacion/COMANDOS.md) · [Continuidad operativa](CONTINUIDAD_OPERATIVA.md)
